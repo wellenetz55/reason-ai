@@ -23,7 +23,7 @@ function Mark({ text }: { text: string | null }) {
 }
 
 /** ふわっと診断の一覧。辞書の印は即時、AIの点検は checked があるときだけ */
-export function VagueList({ rows, diags, dropped = [], redraftError = null }: { rows: Row[]; diags: Diag[]; dropped?: Row[]; redraftError?: string | null }) {
+export function VagueList({ rows, diags, dropped = [], redraftError = null, unreviewed = 0 }: { rows: Row[]; diags: Diag[]; dropped?: Row[]; redraftError?: string | null; unreviewed?: number }) {
   const [editing, setEditing] = useState<string | null>(null);
   // 「この組だけAIに頼む」を最後に押した組。失敗したとき、その組のすぐ下に知らせる
   const [asked, setAsked] = useState<string | null>(null);
@@ -115,7 +115,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null }: { 
     </details>
   );
 
-  if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">言い直しが必要な組はありません。</p>{aiOkBlock}{decidedBlock}{droppedBlock}</>;
+  if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。` : "言い直しが必要な組はありません。"}</p>{aiOkBlock}{decidedBlock}{droppedBlock}</>;
   return (
     <>
     <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。どれかを選ぶと下の「決めた組」に移ります</p>
