@@ -132,13 +132,17 @@ export async function requestDraft(formData: FormData) {
     existing: (rows ?? []).map((r) => [r.value_raw, r.experience_value_v1].filter(Boolean).join(" → ")).filter(Boolean) as string[],
   }));
   if (!drafts) { revalidatePath("/sheet/diverge"); return; }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: drafts.length } });
-  for (const d of drafts.slice(0, 5)) {
-    if (!d.value) continue;
-    await insertRow(supabase, company.id, {
+  // AIが1組も返さなかったときは、黙って終わらせず画面に出す（押したのに何も起きない、を起こさない）
+  const usable = drafts.slice(0, 5).filter((d) => d.value.trim());
+  let added = 0;
+  for (const d of usable) {
+    const seq = await insertRow(supabase, company.id, {
       value_raw: d.value, experience_value_v1: d.experience ?? null, target: d.target ?? null, one_liner: d.one_liner ?? null, target_tag: d.source ?? null, facet, round, created_by: "ai",
     });
+    if (seq !== null) added++;
   }
+  if (added > 0) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: added } });
+  else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: usable.length ? "error" : "empty_rows" } });
   revalidatePath("/sheet/diverge");
 }
 
@@ -154,9 +158,11 @@ export async function requestExperienceDrafts() {
   if (!targets.length) { revalidatePath("/sheet/diverge"); return; }
   const drafts = await aiGuard(supabase, company.id, user.id, "row.draft", () => draftExperiences({ companyName: company.name, summary, rows: targets }));
   if (!drafts) { revalidatePath("/sheet/diverge"); return; }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: drafts.length, kind: "experience" } });
-  for (const d of drafts) {
-    if (!d.experience || !targets.some((t) => t.id === d.id)) continue;
+  // 頼んだ行への下書きが1つも返らなかったときは、黙って終わらせず画面に出す
+  const usable = drafts.filter((d) => d.experience.trim() && targets.some((t) => t.id === d.id));
+  if (usable.length) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: usable.length, kind: "experience" } });
+  else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: "empty" } });
+  for (const d of usable) {
     // AIを待つ間にお客様が体験価値を書いていたら上書きしない
     await supabase.from("sheet_rows").update({ experience_value_v1: d.experience, target_tag: "仮説（体験価値はAI下書き）" }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.");
   }
