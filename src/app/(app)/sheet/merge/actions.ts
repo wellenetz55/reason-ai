@@ -67,7 +67,17 @@ export async function runVagueCheck() {
   if (!targets.length) { revalidatePath("/sheet/merge"); return; }
   const results = await aiGuard(supabase, company.id, user.id, "vague_check.run", () => diagnoseRows({ companyName: company.name, summary, rows: targets.map((t) => ({ id: t.id, value: t.value, experience: t.experience, target: t.target, avoid: t.avoid })) }));
   if (!results) { revalidatePath("/sheet/merge"); return; }
-  const ids = new Set(targets.map((t) => t.id));
+  // AIを待つ間（数十秒〜数分）に、別の人・別のタブが決めた組や文を直した組には、結果を書かない
+  //（書くと、決定が「未決」に戻り、直した文に古い文への言い直し案が付く）
+  const [{ data: nowRows }, { data: nowDiags }] = await Promise.all([
+    supabase.from("sheet_rows").select("id, value_raw, status").eq("company_id", company.id).in("id", targets.map((t) => t.id)),
+    supabase.from("row_diagnoses").select("row_id, resolved").in("row_id", targets.map((t) => t.id)),
+  ]);
+  const nowDecided = new Set((nowDiags ?? []).filter((d) => d.resolved != null).map((d) => d.row_id as string));
+  const sent = new Map(targets.map((t) => [t.id, t.value]));
+  // 読み直しに失敗したときは、これまでどおり返ってきた結果を書く（レビューの結果を黙って捨てない）
+  const ids = !nowRows || !nowDiags ? new Set(targets.map((t) => t.id)) : new Set(nowRows.filter((r) => r.status === "active" && !nowDecided.has(r.id) && nl(r.value_raw) === nl(sent.get(r.id))).map((r) => r.id as string));
+  const returned = results.filter((d) => sent.has(d.id)).length;
   const upserts = results.filter((d) => ids.has(d.id)).map((d) => ({
     row_id: d.id, vague_score: Math.max(0, Math.min(3, Number(d.vague_score) || 0)), issues: (d.issues ?? []).slice(0, 3),
     suggestion_value: d.suggestion_value || null, suggestion_experience: d.suggestion_experience || null, resolved: null, checked_at: new Date().toISOString(),
@@ -75,7 +85,8 @@ export async function runVagueCheck() {
   }));
   if (upserts.length) await supabase.from("row_diagnoses").upsert(upserts, { onConflict: "row_id" });
   // AIが1組も返さなかった（空の配列・別のidだけ）ときは、成功にせず知らせる（押したのに何も起きない、を避ける）
-  if (upserts.length) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run", payload: { n: upserts.length } });
+  // AIは返したが、待つ間にすべて決められていた・直されていたときも、失敗とは出さない
+  if (upserts.length || returned) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run", payload: { n: upserts.length } });
   else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run.error", payload: { msg: "empty_review" } });
   await notifyStep2Done(supabase, company.id, company.name, company.status, user.id);
   revalidatePath("/sheet/merge");
