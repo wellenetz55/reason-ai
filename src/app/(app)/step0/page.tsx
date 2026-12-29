@@ -44,7 +44,9 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
     supabase.from("competitors").select("id, name, product, website, is_reference, created_at").eq("company_id", company.id).order("is_reference").order("created_at"),
   ]);
   const competitors = compRes.data ?? [];
-  const drafted = (items ?? []).some((i) => i.status !== "empty");
+  // AIが一度でも下書きを作ったか。御社が書いただけの項目（直す・問いへの回答）は数えない（AIが資料を読んでいないのに「資料に見つかりませんでした」「作り直す」と出さないため）。
+  // AIの下書き作りは、見つからなかった項目も「空」の行として残すので、空の行があればAIが作ったあとと分かる
+  const drafted = (items ?? []).some((i) => i.status === "empty" || i.source !== "御社が書いた文");
   // 適合診断の記録（ベレネッツが聞き取った内容）があれば、資料が無くても下書きを作れる。中身はお客様に見せず、有無だけ見る
   const { count: intakeCount } = await createAdminClient().from("diagnosis_intakes").select("company_id", { count: "exact", head: true }).eq("company_id", company.id);
   const hasIntake = (intakeCount ?? 0) > 0;
