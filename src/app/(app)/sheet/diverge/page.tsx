@@ -76,7 +76,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
       <div className="mt-3"><ExportButton stageKey="diverge" /></div>
 
       <section className="mt-10">
-        <p className="text-xs text-ink-3">面（問いの角度）を選ぶ · {round}周目{facet.key === rec.facet.key ? "（まだ組が少ない面をおすすめしています）" : ""}</p>
+        <p className="text-xs text-ink-3">面（問いの角度）を選ぶ · {round}周目{facet.key === rec.facet.key ? "（まだ組が少ない面をおすすめしています）" : "（● は、まだ組が少ないおすすめの面です）"}</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {FACETS.map((f) => (
             <a key={f.key} href={`/sheet/diverge?facet=${f.key}`} className={`rounded-full border px-3 py-1 text-[13px] ${f.key === facet.key ? "bg-navy border-navy text-on-accent" : "border-hair text-ink-2 hover:text-ink"}`}>
@@ -93,6 +93,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
         <form action={addRow} className="mt-6 max-w-[880px]">
           <input type="hidden" name="facet" value={facet.key} />
           <input type="hidden" name="round" value={round} />
+          <input type="hidden" name="pinned" value={chosen ? "1" : ""} />
           <div className="grid gap-x-6 gap-y-3 md:grid-cols-[1fr_1fr]">
             <label className="block">
               <span className="text-xs text-ink-2">御社は、</span>
@@ -123,6 +124,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
           <form action={requestDraft} data-busy-timeout="300000">
             <input type="hidden" name="facet" value={facet.key} />
             <input type="hidden" name="round" value={round} />
+            <input type="hidden" name="pinned" value={chosen ? "1" : ""} />
             <button className="rounded-[var(--radius)] border-2 border-navy bg-paper text-navy px-4 py-2 text-[14px] font-semibold hover:bg-navy-soft transition-colors" type="submit">この面でAIに下書きを出させる（対で）</button>
           </form>
           {missingActive > 0 && (

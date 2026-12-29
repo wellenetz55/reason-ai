@@ -3,6 +3,7 @@ import { sealRetry, sealGate, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
 import { MAX, cut, nl } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
+import { redirect, RedirectType } from "next/navigation";
 import { requireStage } from "@/server/stageGuard";
 import { draftRows, draftExperiences, FACETS, type FacetKey } from "@/server/sheet";
 import { aiGuard } from "@/server/aiGuard";
@@ -28,6 +29,15 @@ async function insertRow(supabase: Sb, companyId: string, row: Record<string, un
   return null;
 }
 
+/**
+ * 面をURLで選んでいない画面（おすすめの面が出ている画面）から足したときは、押した面をURLに残す。
+ * 残さないと、足した直後に「まだ組が少ない面」が入れ替わり、見出しと問いが別の面に切り替わる。
+ */
+function stayOnFacet(formData: FormData, facet: FacetKey): void {
+  // 履歴は増やさない（「戻る」で面なしの画面に戻らないように）
+  if (!formData.get("pinned")) redirect(`/sheet/diverge?facet=${facet}`, RedirectType.replace);
+}
+
 export async function addRow(formData: FormData) {
   const { supabase, company, user } = await requireStage("diverge");
   const value = cut(String(formData.get("value") || "").trim(), MAX.value);
@@ -40,6 +50,7 @@ export async function addRow(formData: FormData) {
   const seq = await insertRow(supabase, company.id, { value_raw: value, experience_value_v1: experience, facet, round, target, created_by: "customer" });
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.add", payload: { seq, facet } });
   revalidatePath("/sheet/diverge");
+  stayOnFacet(formData, facet);
 }
 
 /** 行の承認・直す・保留・確定。直す画面からは結果を受け取り、断られたときは編集欄を閉じずに理由を出す */
@@ -145,6 +156,7 @@ export async function requestDraft(formData: FormData) {
   if (added > 0) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: added, first } });
   else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: usable.length ? "error" : "empty_rows" } });
   revalidatePath("/sheet/diverge");
+  stayOnFacet(formData, facet);
 }
 
 /** 体験価値が空の行に AI の下書きを付ける（顧客が直す／承認するまで「AIの下書き」表示） */
