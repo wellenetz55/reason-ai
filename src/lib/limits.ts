@@ -13,11 +13,17 @@ export const MAX = {
 /** 改行をLFにそろえる。ブラウザのフォーム送信は改行をCRLFにするため、保存前と、保存済みの文と比べる前に通す */
 export const nl = (s: string | null | undefined) => (s ?? "").replace(/\r\n?/g, "\n");
 
+/** 長さで切る。絵文字など2単位で1文字になる字の途中で切れたら、その半分を落とす（半分だけ残ると、データベースが保存を断るため） */
+const clip = (s: string, n: number) => {
+  const t = s.slice(0, n);
+  return /[\uD800-\uDBFF]$/.test(t) ? t.slice(0, -1) : t;
+};
+
 /** 入力を上限の長さで切る（改行もLFにそろえて保存する） */
-export const cut = (s: string, n: number) => nl(s).slice(0, n);
+export const cut = (s: string, n: number) => clip(nl(s), n);
 
 /** AIへ送る1項目を切る（DBに長い文が直接書かれていても、指示文が膨らみすぎないように） */
-export const q = (s: string | null | undefined, n: number = 500) => (s ?? "").slice(0, n);
+export const q = (s: string | null | undefined, n: number = 500) => clip(s ?? "", n);
 
 
 /**
