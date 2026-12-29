@@ -11,9 +11,28 @@ function arrayOrThrow<T>(v: T[] | null | undefined, name: string): T[] {
 export type RowForCheck = { id: string; value: string; experience: string | null; target: string | null; avoid?: string[] };
 export type Diagnosis = { id: string; vague_score: number; issues: string[]; suggestion_value?: string; suggestion_experience?: string };
 
-/** 提供価値・体験価値の「ふわっと度」を点検し、言い直し案を出す（1回に最大30組） */
+/**
+ * 1回のAIへの依頼に入れる組の上限。
+ * 30組を1回で頼むと、多くの組に言い直し案が付いたとき、返答が上限の長さ（maxTokens）で途中で切れて読み取れず、
+ * 押し直しても同じ失敗になる。15組までに分けて頼む。
+ */
+const PER_CALL = 15;
+
+/** 提供価値・体験価値の「ふわっと度」を点検し、言い直し案を出す（1回に最大30組。15組を超えたら分けて同時に頼む） */
 export async function diagnoseRows(opts: { companyName: string; summary: unknown; rows: RowForCheck[] }): Promise<Diagnosis[]> {
   if (opts.rows.length === 0) return [];
+  if (opts.rows.length > PER_CALL) {
+    const n = Math.ceil(opts.rows.length / PER_CALL);
+    const size = Math.ceil(opts.rows.length / n);
+    const parts = Array.from({ length: n }, (_, i) => opts.rows.slice(i * size, (i + 1) * size)).filter((p) => p.length > 0);
+    const done = await Promise.allSettled(parts.map((rows) => diagnoseRows({ ...opts, rows })));
+    const ok = done.filter((d): d is PromiseFulfilledResult<Diagnosis[]> => d.status === "fulfilled");
+    const ng = done.find((d): d is PromiseRejectedResult => d.status === "rejected");
+    // 全部だめなら失敗として返す。一部だけ返ったときは、返った分を使う（返らなかった組は未レビューのまま残り、もう一度押すとレビューされる）
+    if (ng && ok.length === 0) throw ng.reason;
+    if (ng) console.error("diagnose: 一部の組のレビューが返りませんでした", ng.reason instanceof Error ? `${ng.reason.name}: ${ng.reason.message}`.slice(0, 500) : "");
+    return ok.flatMap((d) => d.value);
+  }
   const user = `会社: ${opts.companyName}
 御社の説明（承認済みを優先）: ${JSON.stringify(opts.summary ?? {}, null, 0).slice(0, 7000)}
 
