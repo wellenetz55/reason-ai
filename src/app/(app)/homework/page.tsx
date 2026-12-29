@@ -2,10 +2,14 @@ import { requireCustomer } from "@/lib/session";
 import { answerHomework } from "./actions";
 import { ClearQuery } from "@/components/ClearQuery";
 
+const HW_QUERY_KEYS = ["e", "ok"];
+
 export default async function HomeworkPage({ searchParams }: PageProps<"/homework">) {
   const sp = await searchParams;
   // 文はURLから受け取らず、決まった記号から引く
-  const FORM_ERRORS: Record<string, string> = { whom: "「誰に聞いたか」を入れてください", pass: "パスする理由を回答欄に書いてください", answer: "回答を書いてください", save: "回答を保存できませんでした。お手数ですが、もう一度入力してお試しください" };
+  const FORM_ERRORS: Record<string, string> = { whom: "「誰に聞いたか」を入れてください", pass: "パスする理由を回答欄に書いてください", answer: "回答を書いてください", save: "回答を保存できませんでした。お手数ですが、もう一度入力してお試しください", gone: "この宿題は、すでに回答またはパスが済んでいます。下の「済んだ宿題」でご確認ください" };
+  const OK: Record<string, string> = { answered: "回答を保存しました", passed: "パスの理由を保存しました" };
+  const okNote = typeof sp?.ok === "string" && Object.hasOwn(OK, sp.ok) ? OK[sp.ok] : null;
   const formError = typeof sp?.e === "string" && Object.hasOwn(FORM_ERRORS, sp.e) ? FORM_ERRORS[sp.e] : null;
   const { supabase, company } = await requireCustomer();
   const { data: items } = await supabase.from("homeworks").select("*").eq("company_id", company.id).order("priority", { ascending: false }).order("due_at");
@@ -14,9 +18,10 @@ export default async function HomeworkPage({ searchParams }: PageProps<"/homewor
   const closed = ["diagnosed", "grace", "locked", "cancelled"].includes(company.status); // grace（閲覧のみ）も回答欄が隠れるので、理由を出す
   return (
     <div>
-      <ClearQuery keys={["e"]} />
+      <ClearQuery keys={HW_QUERY_KEYS} />
       <h1 className="serif text-[28px] leading-tight">宿題</h1>
-      {formError && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{formError}。{sp?.e === "save" ? "" : "入力した内容は送られていません。"}</p>}
+      {formError && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{formError}。{sp?.e === "save" ? "" : sp?.e === "gone" ? "今回の入力は保存していません。" : "入力した内容は送られていません。"}</p>}
+      {okNote && !formError && <p role="status" className="mt-4 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[40em]">{okNote}。{open.length > 0 ? `未回答の宿題は、あと${open.length}件です。` : "いま出ている宿題は、これですべて済みました。"}内容は下の「済んだ宿題」で確認できます。</p>}
       <p className="text-ink-2 text-sm mt-2 max-w-[40em]">一人で決めないでください。周りの人に聞いてから書いてください。誰に聞いたかも残します。</p>
       {open.length === 0 && <p className="mt-10 text-sm text-ink-3">いま出ている宿題はありません。</p>}
       <ul className="mt-8 divide-y divide-hair">
@@ -45,7 +50,7 @@ export default async function HomeworkPage({ searchParams }: PageProps<"/homewor
         ))}
       </ul>
       {done.length > 0 && (
-        <details className="mt-10">
+        <details className="mt-10" open={!!okNote || sp?.e === "gone"}>
           <summary className="text-sm text-ink-3 cursor-pointer">済んだ宿題 {done.length}</summary>
           <ul className="mt-3 divide-y divide-hair">
             {done.map((h) => (
