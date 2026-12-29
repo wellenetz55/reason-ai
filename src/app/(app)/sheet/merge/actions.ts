@@ -74,7 +74,9 @@ export async function runVagueCheck() {
     redraft_history: targets.find((t) => t.id === d.id)?.hist ?? [],
   }));
   if (upserts.length) await supabase.from("row_diagnoses").upsert(upserts, { onConflict: "row_id" });
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run", payload: { n: upserts.length } });
+  // AIが1組も返さなかった（空の配列・別のidだけ）ときは、成功にせず知らせる（押したのに何も起きない、を避ける）
+  if (upserts.length) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run", payload: { n: upserts.length } });
+  else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run.error", payload: { msg: "empty_review" } });
   await notifyStep2Done(supabase, company.id, company.name, company.status, user.id);
   revalidatePath("/sheet/merge");
   revalidatePath("/sheet/diverge");
