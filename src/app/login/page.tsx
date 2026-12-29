@@ -28,6 +28,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <p>届かないときは、まず<strong className="text-ink">迷惑メールフォルダ</strong>をご確認ください（送信元：noreply@reason-ai.wellenetz.co.jp）。</p>
         <p>数分待ってもサインイン用のリンクが来ない場合は、<Link href="/login" className="text-navy underline underline-offset-4">もう一度メールアドレスを入力して下さい</Link>。</p>
         <p>招待を受けたメールアドレスと違うアドレスを入れた場合も、メールは届きません。入力したアドレスをご確認ください。</p>
+        <p>短い時間に何度も送り直すと、しばらくのあいだメールが送られなくなります（同じメールアドレスへは1時間に5回まで）。何度か送り直したあとは、1時間ほどおいてからお試しください。</p>
         <p>それでも届かない場合は、ベレネッツにご連絡ください。</p>
       </div>
     </div>
