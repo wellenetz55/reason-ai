@@ -46,8 +46,9 @@ export async function lastAiError(supabase: SupabaseClient, companyId: string, e
   if (msg === "rate_limited") return "短い時間にAIへの依頼が続いたため、いったん止めています。10分ほど置いてから、もう一度お試しください。";
   if (msg === "timeout" || /timeout|timed out/i.test(msg)) return "時間内に下書きを作れませんでした。資料を減らすか、しばらくしてからもう一度お試しください。";
   // 0件だったお知らせは、30分たったら出さない（そのあと自分で書き足しても、次にAIへ頼むまで残り続けないように）
-  if (msg === "empty_rows" || msg === "empty") {
+  if (msg === "empty_rows" || msg === "empty" || msg === "no_text") {
     if (Date.now() - new Date(data.created_at).getTime() > 30 * 60_000) return null;
+    if (msg === "no_text") return "登録した資料から文字を読み取れなかったため、下書きを作れませんでした（画像だけの資料や、開けないURLは読めません）。会社案内やWebサイトの文章を「テキストを貼る」に貼るか、文字を選べるPDFを上げてから、もう一度お試しください。";
     return msg === "empty_rows" ? "AIに頼みましたが、新しい案が出ませんでした。別の面を選んでもう一度試すか、御社の言葉で1組足してください。" : "AIに頼みましたが、下書きが出ませんでした。もう一度試すか、御社の言葉で書いてください。";
   }
   return "下書きを作れませんでした。しばらくしてからもう一度お試しください。続くときは「エラーレポート」からお知らせください。";

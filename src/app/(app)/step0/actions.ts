@@ -192,6 +192,13 @@ export async function requestProfileDraft() {
   const res = await aiGuard(supabase, company.id, user.id, "profile.draft", () => draftProfile(company.id, company.name));
   if (!res) { revalidatePath("/step0"); return; }
   const { items, skipped, errors } = res;
+  // 下書きが1項目も出なかったとき（読める資料が無い・AIが全項目を空で返した）は、成功として黙って終わらせず、その旨を画面に出す。
+  // いまある下書きも空で上書きしない
+  if (!items.some((i) => String(i.draft ?? "").trim())) {
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.draft.error", payload: { msg: res.materialCount === 0 ? "no_text" : "empty" } });
+    revalidatePath("/step0");
+    return;
+  }
   const { data: existing } = await supabase.from("profile_items").select("key, status, source").eq("company_id", company.id);
   // 承認・直した・保留の項目に加え、「戻す」で下書きに戻した御社の文も上書きしない
   const locked = new Set((existing ?? []).filter((e) => ["approved", "fixed", "held"].includes(e.status) || isKept(e.source)).map((e) => e.key));
