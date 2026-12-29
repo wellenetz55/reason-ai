@@ -184,7 +184,7 @@ export async function removeDocument(formData: FormData) {
   if (isMember(profile)) { revalidatePath("/step0"); return; } // 資料の取り下げ（ファイルも消える）は担当者だけ
   const id = String(formData.get("id"));
   const { data: doc } = await supabase.from("company_documents").select("id, storage_path").eq("id", id).eq("company_id", company.id).maybeSingle();
-  if (!doc) return;
+  if (!doc) { revalidatePath("/step0"); return; } // 別のタブで先に取り下げた資料。画面を描き直して、一覧から消す（送信中の表示が残らないように）
   // 最後の1件を取り下げると STEP 0 が空になり、STEP 1 以降が開けなくなる。御社の説明を1項目も承認していなければ止める
   const [{ count: docs }, { count: items }] = await Promise.all([
     supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id),
@@ -246,7 +246,7 @@ export async function reviewProfileItem(formData: FormData) {
   const after = cut(String(formData.get("after") || "").trim(), MAX.profile);
   // 決まった項目だけ受け付ける。「一言で言うと」など固定の項目はここでは変えない
   const def = PROFILE_ITEMS.find((d) => d.key === key);
-  if (!def || def.fixed) return;
+  if (!def || def.fixed) { revalidatePath("/step0"); return; }
   const { data: cur } = await supabase.from("profile_items").select("*").eq("company_id", company.id).eq("key", key).maybeSingle();
   const patch: Record<string, unknown> = { company_id: company.id, key, updated_at: new Date().toISOString() };
   // メンバーは承認・保留・戻すができない。直した文・答えは担当者の承認待ちとして残す。
@@ -278,7 +278,7 @@ export async function reviewProfileItem(formData: FormData) {
   // 直す・答える（メンバーの修正案を採用するときも、この文で直す）。下書きは空にする（承認・修正済みの項目に残った下書き＝メンバーの修正案、と見分けるため）
   else if (action === "fix" || action === "answer") { if (!after) await fail("文が空です。文を入れてから、もう一度押してください。"); patch.value = after; patch.draft = null; patch.status = "fixed"; patch.source = OWN_SOURCE; if (action === "answer") patch.tag = "fact"; }
   // メンバーの修正案を見送る（確定した文はそのまま）
-  else if (action === "dismiss") { if (!["approved", "fixed"].includes(cur?.status ?? "") && !cur?.value) return; patch.draft = null; }
+  else if (action === "dismiss") { if (!["approved", "fixed"].includes(cur?.status ?? "") && !cur?.value) { revalidatePath("/step0"); return; } patch.draft = null; }
   else if (action === "hold") { patch.status = "held"; }
   // 戻す：自分で書いた（または承認した）文は残す
   // 戻す：確定・承認した文は消さずに下書きへ戻す（状態は「下書き」。もう一度承認・修正できる）
