@@ -23,8 +23,10 @@ function Mark({ text }: { text: string | null }) {
 }
 
 /** ふわっと診断の一覧。辞書の印は即時、AIの点検は checked があるときだけ */
-export function VagueList({ rows, diags, dropped = [] }: { rows: Row[]; diags: Diag[]; dropped?: Row[] }) {
+export function VagueList({ rows, diags, dropped = [], redraftError = null }: { rows: Row[]; diags: Diag[]; dropped?: Row[]; redraftError?: string | null }) {
   const [editing, setEditing] = useState<string | null>(null);
+  // 「この組だけAIに頼む」を最後に押した組。失敗したとき、その組のすぐ下に知らせる
+  const [asked, setAsked] = useState<string | null>(null);
   const dmap = new Map(diags.map((d) => [d.row_id, d]));
   const flagged = rows.map((r) => {
     const d = dmap.get(r.id);
@@ -181,11 +183,12 @@ export function VagueList({ rows, diags, dropped = [] }: { rows: Row[]; diags: D
                     <div className="mt-3 flex flex-wrap gap-2">
                       {d?.suggestion_value && <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><input type="hidden" name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={d.suggestion_value} /><input type="hidden" name="after_experience" data-sealed data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={d.suggestion_experience ?? r.experience_value_v1 ?? ""} />{r.sealed && <SealReason />}<button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">この案で決定する</button></form>}
                       <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><button className={OPT + " border-ink-3 bg-paper text-ink hover:bg-paper-2"} type="submit">初期案（自社入力）のままにする</button></form>
-                      <form action={redraftDiagnosis} data-busy-timeout="300000"><input type="hidden" name="row_id" value={r.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}</button></form>
+                      <form action={async (fd) => { setAsked(r.id); await redraftDiagnosis(fd); }} data-busy-timeout="300000"><input type="hidden" name="row_id" value={r.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}</button></form>
                       <button type="button" data-admin-only data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => setEditing(r.id)}>一部自社で直す</button>
                       {!r.sealed && <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">保留にする</button></form>}
                       {!r.sealed && <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="drop" /><button className={OPT + " border-ink-3 bg-paper text-ink-3 hover:bg-paper-2 hover:text-ink"} type="submit" title="インパクトに欠ける・使わない組を外します。シートには残り、あとで戻せます">却下する</button></form>}
                     </div>
+                    {redraftError && asked === r.id && <p className="mt-3 text-[13px] leading-relaxed"><span className="font-semibold text-warm">AI：</span>{redraftError}</p>}
                   </div>
                 )
               )}

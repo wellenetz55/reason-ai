@@ -33,7 +33,7 @@ export async function aiGuard<T>(supabase: SupabaseClient, companyId: string, us
 }
 
 /** 直近のAIエラーを顧客向けの文にする */
-export async function lastAiError(supabase: SupabaseClient, companyId: string, event: string): Promise<string | null> {
+export async function lastAiError(supabase: SupabaseClient, companyId: string, event: string, opts?: { maxAgeMin?: number }): Promise<string | null> {
   const { data } = await supabase.from("activity_log").select("event, payload, created_at").eq("company_id", companyId).in("event", [event, `${event}.error`, `${event}.start`, `${event}.done`]).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
   // 始めた記録だけが残り、6分たっても結果が無い＝サーバの時間切れで打ち切られた（エラーの記録も残らない）
@@ -41,6 +41,8 @@ export async function lastAiError(supabase: SupabaseClient, companyId: string, e
     return Date.now() - new Date(data.created_at).getTime() > 6 * 60_000 ? "時間内に下書きを作れませんでした。資料やURLを減らすか、しばらくしてからもう一度お試しください。" : null;
   }
   if (data.event !== `${event}.error`) return null;
+  // 行ごとの小さな頼みごと（1組だけの言い直し案など）の失敗は、古くなったら出さない
+  if (opts?.maxAgeMin && Date.now() - new Date(data.created_at).getTime() > opts.maxAgeMin * 60_000) return null;
   const msg = String((data.payload as { msg?: string })?.msg ?? "");
   if (msg === "credit" || /credit balance/i.test(msg)) return "AIの利用枠が不足しているため、下書きを作れませんでした。ベレネッツ側で補充します。お手数ですが「ベレネッツに質問を残す」からお知らせください。";
   if (msg === "rate_limited") return "短い時間にAIへの依頼が続いたため、いったん止めています。10分ほど置いてから、もう一度お試しください。";

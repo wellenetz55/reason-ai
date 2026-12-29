@@ -40,6 +40,8 @@ export default async function Page() {
   ]);
   const gate = stepGate("merge", ctx);
   const aiErr = await lastAiError(supabase, company.id, "vague_check.run");
+  // 「この組だけAIに頼む」の失敗（30分たったら出さない）
+  const redraftErr = await lastAiError(supabase, company.id, "vague_check.redraft", { maxAgeMin: 30 });
   const seals = await loadSeals(supabase, company.id);
   // STEP 1・2 で体験価値を直すと STEP 5 の体験価値（確認セッション②）にもそろうので、そちらの封も見る
   const sealLabel = (at: string, exp?: string | null) => { const x = sealOn(seals, "sheet_rows.value_raw", at) ?? (exp ? sealOn(seals, "sheet_rows.experience_value", at) : null); return x ? SEAL_LABEL[x.session] : null; };
@@ -82,7 +84,7 @@ export default async function Page() {
           {active.length > 0 && reviewable === 0 && <p className="text-[12px] text-ink-2 mt-2 max-w-[40em]">AIにレビューを頼める組は、いまありません（御社が決めた組と、AIが「このままで通用する」と判断した組は、もう一度レビューしません）。<span data-admin-only>AIの言い直し案が出ていた組は、下の「決めた組」で「もう一度見直す」を押すと、もう一度頼めます。</span></p>}
           <AiNotice message={aiErr} />
           {lastChecked && <p className="text-[12px] text-ink-3 mt-2 num">最終レビュー {fmtMeeting(lastChecked)}　未対応 {open} 組</p>}
-          <VagueList rows={active} diags={dlist} dropped={dropped} />
+          <VagueList rows={active} diags={dlist} dropped={dropped} redraftError={redraftErr} />
         </section>
 
         <section>

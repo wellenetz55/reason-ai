@@ -143,7 +143,12 @@ export async function redraftDiagnosis(formData: FormData) {
   const prev = histWithCurrent(d?.redraft_history, d?.suggestion_value as string | null, d?.suggestion_experience as string | null);
   const results = await aiGuard(supabase, company.id, user.id, "vague_check.redraft", () => diagnoseRows({ companyName: company.name, summary, rows: [{ id: row.id, value: row.value_raw as string, experience: row.experience_value_v1, target: row.target, avoid: prev.map((h) => h.v) }] }));
   const r = results?.find((x) => x.id === row.id);
-  if (!r) { revalidatePath("/sheet/merge"); return; }
+  if (!r) {
+    // AIは答えたが、この組の案が入っていなかったときも知らせる（AIの失敗そのものは aiGuard が記録している）
+    if (results) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.redraft.error", payload: { msg: "empty_review" } });
+    revalidatePath("/sheet/merge");
+    return;
+  }
   const rec = {
     row_id: row.id, vague_score: Math.max(1, Math.min(3, Number(r.vague_score) || 1)), issues: (r.issues ?? []).slice(0, 3),
     suggestion_value: r.suggestion_value || d?.suggestion_value || null, suggestion_experience: r.suggestion_experience || d?.suggestion_experience || null,
