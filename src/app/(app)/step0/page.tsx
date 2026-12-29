@@ -27,9 +27,12 @@ const KIND_LABEL: Record<string, string> = {
 const fmtSize = (n?: number | null) => (n ? (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`) : "");
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" });
 
+const STEP0_FLAGS = ["error", "ok"];
+
 export default async function Page({ searchParams }: PageProps<"/step0">) {
   const sp = await searchParams;
   const docError = sp?.error === "1" ? await readFlash("step0") : null;
+  const docOk = sp?.ok === "1" ? await readFlash("step0_ok") : null;
   const { supabase, company } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "step0")!, company.status)) return <ClosedStage stageKey="step0" status={company.status} />;
   const [{ data: docs }, ctx, { data: items }, { data: summary }, bq, compRes] = await Promise.all([
@@ -69,9 +72,14 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
 
   return (
     <div>
-      <ClearQuery keys={["error"]} />
+      <ClearQuery keys={STEP0_FLAGS} />
       <h1 className="serif text-[28px] leading-tight">会社を知る</h1>
       {docError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{docError}</p>}
+      {docOk && !docError && (
+        <p role="status" className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[40em] break-all">
+          {docOk}<a href="#docs" className="ml-2 underline underline-offset-4 whitespace-nowrap">登録した資料を見る</a>
+        </p>
+      )}
       <StepGuide stageKey="step0" />
       <div className="mt-3"><ExportButton stageKey="step0" /></div>
 
@@ -111,7 +119,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
         <span className="font-semibold text-warm">上げないもの：</span>決算書・税務情報・顧客リスト・契約書・給与や人事の情報。これらは提供価値づくりに使いません。
       </p>
 
-      <section className="mt-12">
+      <section id="docs" className="mt-12 scroll-mt-6">
         <h2 className="serif text-[18px]">登録した資料 <span className="num text-ink-3 text-[14px]">{docs?.length ?? 0}</span></h2>
         <p className="text-[12px] text-ink-3 mt-1 num">ファイル {u.files}/{LIMITS.files}（{(u.bytes / MB).toFixed(0)}/{Math.round(LIMITS.totalBytes / MB)} MB）・URL {u.urls}/{LIMITS.urls}・テキスト {u.texts}/{LIMITS.texts}</p>
         {!docs?.length ? (

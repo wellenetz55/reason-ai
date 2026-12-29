@@ -6,6 +6,9 @@ import { redirect } from "next/navigation";
 import { setFlash } from "@/server/flash";
 // 文は cookie で渡し、URLには印だけを載せる（URLの文をそのまま出す画面にしないため）
 const fail = async (msg: string): Promise<never> => { await setFlash("step0", msg); redirect("/step0?error=1"); };
+// 登録できたことを画面の上に出す（一覧はフォームより下にあり、押したあと欄が空に戻るだけでは登録できたか分からないため）
+const done = async (msg: string): Promise<never> => { await setFlash("step0_ok", msg); redirect("/step0?ok=1"); };
+const short = (s: string, n = 40) => (cut(s, n).length < s.length ? `${cut(s, n)}…` : s);
 import { randomUUID } from "node:crypto";
 import { requireCustomer, isMember } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -132,15 +135,21 @@ export async function addUrl(formData: FormData) {
   const url = normalizeWebUrl(raw);
   if (!url) await fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
   if ((await usage(supabase, company.id)).urls >= LIMITS.urls) await fail("登録できるURLの数の上限に達しています。");
-  await supabase.from("company_documents").insert({
+  const title = cut(String(formData.get("title") || url).trim() || url!, MAX.title);
+  const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
     kind: kindOf(formData.get("kind")),
-    title: cut(String(formData.get("title") || url).trim() || url!, MAX.title),
+    title,
     url,
     uploaded_by: user.id,
   });
+  if (insErr) {
+    console.error("[step0.addUrl]", insErr.message);
+    await fail("登録できませんでした。時間をおいてもう一度お試しください。");
+  }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "doc.url" });
   revalidatePath("/step0");
+  await done(`URLを登録しました：${short(title)}`);
 }
 
 /** テキストを貼り付けて登録（議事録・営業トーク・メモなど） */
@@ -150,10 +159,11 @@ export async function addText(formData: FormData) {
   const text = cut(whole, MAX.pasted);
   if (!text) await fail("貼り付けるテキストが空です。文章を入れてから「登録する」を押してください。");
   if ((await usage(supabase, company.id)).texts >= LIMITS.texts) await fail("登録できるテキストの数の上限に達しています。");
+  const title = cut(String(formData.get("title") || text.slice(0, 30)).trim() || "テキスト", MAX.title);
   const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
     kind: kindOf(formData.get("kind")),
-    title: cut(String(formData.get("title") || text.slice(0, 30)).trim() || "テキスト", MAX.title),
+    title,
     text_content: text.slice(0, 200_000),
     uploaded_by: user.id,
   });
@@ -165,6 +175,7 @@ export async function addText(formData: FormData) {
   revalidatePath("/step0");
   // 上限を超えた分は登録していない。黙って切らず、分けて貼るよう知らせる
   if (whole.length > MAX.pasted) await fail(`長いテキストのため、先頭の5万字だけを登録しました（全体は${whole.length.toLocaleString("ja-JP")}字）。続きは分けて、もう1件として貼ってください。`);
+  await done(`テキストを登録しました（${text.length.toLocaleString("ja-JP")}字）：${short(title.replace(/\s+/g, " "))}`);
 }
 
 /** 資料を取り下げる（ファイルも削除） */
