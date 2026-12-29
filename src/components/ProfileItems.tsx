@@ -54,7 +54,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
               </div>
             )}
             <p className={`tag-line ${status === "empty" ? "tag-none" : tagCls[tag] ?? "tag-hypo"} pl-4 mt-2 text-sm leading-relaxed whitespace-pre-line ${shown ? "" : "text-ink-3"}`}>
-              {shown || (def.fixed ? "適合診断の記録がまだありません" : drafted ? "資料に見つかりませんでした。「直す」から書けます" : "まだ下書きがありません。上の「下書きを作る」を押すか、「直す」から書けます")}
+              {shown || (def.fixed ? "適合診断の記録がまだありません" : drafted ? "資料に見つかりませんでした。「直す」から書けます" : "まだ下書きがありません。資料を登録して上の「資料から下書きを作る」を押すか、「直す」から書けます")}
             </p>
             {!def.fixed && (
               <div className="mt-2 flex gap-1">
