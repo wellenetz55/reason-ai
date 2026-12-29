@@ -39,7 +39,7 @@ export function FacetBars({ facets }: { facets: { key: string; label: string; sh
           <p className="serif text-[14px] leading-snug">このグラフの読み方</p>
           <p className="text-[13px] text-ink-2 leading-relaxed mt-2">
             提供価値は、7つの「面」（問いの角度）から順番に書き出します。棒は、面ごとにいま何行出ているかです。
-            同じ角度に偏らないように、いちばん薄い面から次の問いが出ます。
+            同じ角度に偏らないように、まだ組が少ない面から次の問いをおすすめします。
           </p>
           <ul className="text-[12px] text-ink-2 leading-relaxed mt-2 space-y-0.5">
             {facets.map((f) => (
