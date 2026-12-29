@@ -86,7 +86,7 @@ export default async function Page() {
           {active.length > 0 && reviewable === 0 && <p className="text-[12px] text-ink-2 mt-2 max-w-[40em]">AIにレビューを頼める組は、いまありません（御社が決めた組と、AIが「このままで通用する」と判断した組は、もう一度レビューしません）。<span data-admin-only>AIの言い直し案が出ていた組は、下の「決めた組」で「もう一度見直す」を押すと、もう一度頼めます。</span></p>}
           <AiNotice message={aiErr} />
           {lastChecked && <p className="text-[12px] text-ink-3 mt-2 num">最終レビュー {fmtMeeting(lastChecked)}　未対応 {open} 組</p>}
-          {lastChecked && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、あと <span className="num font-semibold">{unreviewed}</span> 組あります（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）。上の「AIにもう一度レビューしてもらう」を押すと、残りの組をレビューします。すべての組のレビューが済むと、次の面談の案内が出ます。</p>}
+          {lastChecked && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、あと <span className="num font-semibold">{unreviewed}</span> 組あります（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）。上の「AIにもう一度レビューしてもらう」を押すと、残りの組をレビューします。すべての組のレビューが済み、印のついた組をすべて決めると、次に進む案内が出ます。</p>}
           <VagueList rows={active} diags={dlist} dropped={dropped} redraftError={redraftErr} unreviewed={unreviewed} />
         </section>
 

@@ -25,8 +25,6 @@ function Mark({ text }: { text: string | null }) {
 /** ふわっと診断の一覧。辞書の印は即時、AIの点検は checked があるときだけ */
 export function VagueList({ rows, diags, dropped = [], redraftError = null, unreviewed = 0 }: { rows: Row[]; diags: Diag[]; dropped?: Row[]; redraftError?: string | null; unreviewed?: number }) {
   const [editing, setEditing] = useState<string | null>(null);
-  // 「一部自社で直す」で提供価値を空のまま送ろうとした組（欄を閉じずに知らせる）
-  const [emptyErr, setEmptyErr] = useState<string | null>(null);
   // 「この組だけAIに頼む」を最後に押した組。失敗したとき、その組のすぐ下に知らせる
   const [asked, setAsked] = useState<string | null>(null);
   const dmap = new Map(diags.map((d) => [d.row_id, d]));
@@ -117,7 +115,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
     </details>
   );
 
-  if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。` : "言い直しが必要な組はありません。"}</p>{aiOkBlock}{decidedBlock}{droppedBlock}</>;
+  if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? (rows.some((r) => dmap.has(r.id)) ? "いま決める組はありません。" : `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。`) : "言い直しが必要な組はありません。"}</p>{aiOkBlock}{decidedBlock}{droppedBlock}</>;
   return (
     <>
     <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。どれかを選ぶと下の「決めた組」に移ります</p>
@@ -142,17 +140,16 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
               </p>
               {(!d || d.resolved == null) && (
                 editing === r.id ? (
-                  <form action={async (fd) => { if (!String(fd.get("after") ?? "").trim()) { setEmptyErr(r.id); return; } setEmptyErr(null); await resolveDiagnosis(fd); setEditing(null); }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
+                  <form action={async (fd) => { await resolveDiagnosis(fd); setEditing(null); }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" />
                     <label className="block text-[11px] text-navy">{d?.suggestion_value ? "AIの案を元に、御社の言葉で直す（加筆・修正してから決定）" : "御社の言葉で直す（数字・固有名詞・条件を足すと強くなります）"}</label>
                     <p className="text-[11px] text-ink-3 mt-1">御社は</p>
-                    <textarea name="after" data-sealed data-seal-base={r.value_raw ?? ""} defaultValue={d?.suggestion_value ?? r.value_raw ?? ""} rows={2} required maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" />
+                    <textarea name="after" data-sealed data-seal-base={r.value_raw ?? ""} defaultValue={d?.suggestion_value ?? r.value_raw ?? ""} rows={2} required maxLength={500} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "提供価値を書いてください（空のままでは決定できません）")} className="w-full border-b hairline py-1 text-sm bg-transparent" />
                     <p className="text-[11px] text-ink-3 mt-2">だから、お客様は</p>
                     <textarea name="after_experience" data-sealed data-seal-empty-keeps data-seal-base={r.experience_value_v1 || r.experience_value || ""} defaultValue={d?.suggestion_experience ?? r.experience_value_v1 ?? ""} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" placeholder="…と感じることができる" />
                     <p className="text-[11px] text-ink-3 mt-1">それぞれ500字まで</p>
                     {r.sealed && <SealReason />}
-                    {emptyErr === r.id && <p className="mt-2 text-[13px] text-warm font-semibold">「御社は」の欄が空のため、決定していません。提供価値を書いてから、もう一度押してください。</p>}
-                    <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">この内容で決定する</button><button type="button" className="btn-text" onClick={() => { setEmptyErr(null); setEditing(null); }}>やめる</button></div>
+                    <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">この内容で決定する</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
                   </form>
                 ) : (
                   <div className={`mt-3 rounded-[var(--radius)] px-4 py-3 ${d?.suggestion_value ? "bg-navy-soft" : "bg-paper-2"}`}>
