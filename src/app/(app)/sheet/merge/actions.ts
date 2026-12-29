@@ -91,14 +91,21 @@ export async function resolveDiagnosis(formData: FormData) {
   const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   const { data: d0 } = await supabase.from("row_diagnoses").select("*").eq("row_id", rowId).maybeSingle();
   if (!row) return;
+  // 「一部自社で直す」で提供価値の欄を空（空白だけ）にして送られたときは、何も変えない。
+  // AIの案に置き換えて決定にしない。下でレビュー行を作る前に止める（作ると「AIは問題なし」と同じ形の行が残るため）
+  const fAfter = formData.get("after");
+  if (action === "accept" && fAfter != null && !nl(String(fAfter)).trim()) { revalidatePath("/sheet/merge"); return; }
   // 辞書の印だけでAIのレビュー行が無い組でも決められるよう、無ければ作る
   const d = d0 ?? (await supabase.from("row_diagnoses").upsert({ row_id: rowId, vague_score: 0, issues: [], suggestion_value: null, suggestion_experience: null, resolved: null, checked_at: new Date().toISOString() }, { onConflict: "row_id" }).select("*").single()).data;
   if (!d) return;
   // 封（確認セッション①）：封の時点であった組は、保留・却下にできず、言葉を変えるときは理由が要る
   if ((action === "hold" || action === "drop") && (await isSealed(supabase, company.id, "sheet_rows.status", row.created_at))) { revalidatePath("/sheet/merge"); return; }
   if (action === "accept") {
-    const after = cut(nl(String(formData.get("after") || d.suggestion_value || "")).trim(), MAX.value);
-    const afterExp = cut(nl(String(formData.get("after_experience") || d.suggestion_experience || row.experience_value_v1 || "")).trim(), MAX.value);
+    const after = cut(nl(String(fAfter ?? d.suggestion_value ?? "")).trim(), MAX.value);
+    // 体験価値の欄を空にして送られたときは、元の文のままにする（AIの案に置き換えない）。欄そのものが無い送信だけ、AIの案を使う
+    const fExp = formData.get("after_experience");
+    const expIn = fExp == null ? String(d.suggestion_experience || row.experience_value_v1 || "") : nl(String(fExp)).trim() ? String(fExp) : String(row.experience_value_v1 || "");
+    const afterExp = cut(nl(expIn).trim(), MAX.value);
     if (!after) return;
     const ok = await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "sheet_rows.value_raw", rowId, createdAt: row.created_at, before: row.value_raw, after },
