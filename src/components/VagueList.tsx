@@ -118,7 +118,8 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? (rows.some((r) => dmap.has(r.id)) ? "いま決める組はありません。" : `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。`) : "言い直しが必要な組はありません。"}</p>{aiOkBlock}{decidedBlock}{droppedBlock}</>;
   return (
     <>
-    <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。どれかを選ぶと下の「決めた組」に移ります</p>
+    <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。<span data-admin-only>どれかを選ぶと下の「決めた組」に移ります</span></p>
+    <p data-member-only className="mt-2 rounded-[var(--radius)] border hairline bg-paper px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">決定・保留・却下と、決めた組の見直しは、御社の担当者（主担当）が行います。メンバーの方は、内容を確かめて、AIに別の言い直し案を頼めます。</p>
     <ol className="mt-2 divide-y divide-hair">
       {flaggedList.map(({ r, d, dict, concrete, score }) => (
         <li key={r.id} className="py-4 pl-4 tag-line tag-hypo">
@@ -178,7 +179,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                             </li>
                           ))}
                         </ul>
-                        <p className="text-[11px] text-ink-3 mt-1.5">戻すと、いまの案はここ（前に出た案）に移ります。戻した案は、上の「この案で決定する」で決めてください。</p>
+                        <p className="text-[11px] text-ink-3 mt-1.5">戻すと、いまの案はここ（前に出た案）に移ります。<span data-admin-only>戻した案は、上の「この案で決定する」で決めてください。</span><span data-member-only>決定は、御社の担当者（主担当）が行います。</span></p>
                       </details>
                     )}
                     <div className="mt-3 flex flex-wrap gap-2">
