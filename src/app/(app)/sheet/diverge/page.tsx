@@ -97,7 +97,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
           <div className="grid gap-x-6 gap-y-3 md:grid-cols-[1fr_1fr]">
             <label className="block">
               <span className="text-xs text-ink-2">御社は、</span>
-              <input name="value" required maxLength={500} placeholder="〜できる（提供価値）" className="block w-full border-b hairline py-2 text-base" />
+              <input name="value" required pattern=".*\S.*" title="提供価値（御社は〜できる）を入力してください" maxLength={500} placeholder="〜できる（提供価値）" className="block w-full border-b hairline py-2 text-base" />
             </label>
             <label className="block">
               <span className="text-xs text-ink-2">だから、お客様は、</span>

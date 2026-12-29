@@ -46,7 +46,8 @@ export async function addRow(formData: FormData) {
   const r0 = Math.trunc(Number(formData.get("round"))); const round = r0 >= 1 && r0 <= 20 ? r0 : 1;
   const target = cut(String(formData.get("target") || "").trim(), MAX.target) || null;
   const experience = cut(String(formData.get("experience") || "").trim(), MAX.value) || null;
-  if (!value) return;
+  // 空白だけのときは足さない（画面側の入力チェックで先に止まる）。早く戻るときも画面を描き直す（送信中の表示が残らないように）
+  if (!value) { revalidatePath("/sheet/diverge"); return; }
   const seq = await insertRow(supabase, company.id, { value_raw: value, experience_value_v1: experience, facet, round, target, created_by: "customer" });
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.add", payload: { seq, facet } });
   revalidatePath("/sheet/diverge");
