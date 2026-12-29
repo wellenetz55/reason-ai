@@ -224,8 +224,17 @@ export async function requestProfileDraft() {
     company_id: company.id, key: i.key, draft: i.draft || null, tag: i.tag || "hypothesis", source: i.source || null,
     status: i.draft ? "draft" : "empty", updated_at: new Date().toISOString(),
   }));
-  if (rows.length) await supabase.from("profile_items").upsert(rows, { onConflict: "company_id,key" });
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.draft", payload: { n: rows.length, skipped, errors } });
+  if (rows.length) {
+    const { error } = await supabase.from("profile_items").upsert(rows, { onConflict: "company_id,key" });
+    // 保存に失敗したら「下書きを入れました」と出さず、失敗として画面に出す
+    if (error) {
+      console.error("profile.draft.save", error.message);
+      await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.draft.error", payload: { msg: "error" } });
+      revalidatePath("/step0");
+      return;
+    }
+  }
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.draft", payload: { n: rows.length, filled: rows.filter((r) => r.draft).length, skipped, errors } });
   revalidatePath("/step0");
 }
 

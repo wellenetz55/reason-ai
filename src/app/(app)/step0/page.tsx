@@ -13,7 +13,7 @@ import { LIMITS } from "@/lib/limits";
 import { requestProfileDraft, reviewProfileItem } from "./actions";
 import { ProfileItems } from "@/components/ProfileItems";
 import { loadBQuestions } from "@/server/profile";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastProfileNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readFlash } from "@/server/flash";
@@ -33,7 +33,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
   const sp = await searchParams;
   const docError = sp?.error === "1" ? await readFlash("step0") : null;
   const docOk = sp?.ok === "1" ? await readFlash("step0_ok") : null;
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "step0")!, company.status)) return <ClosedStage stageKey="step0" status={company.status} />;
   const [{ data: docs }, ctx, { data: items }, { data: summary }, bq, compRes] = await Promise.all([
     supabase.from("company_documents").select("id, kind, title, storage_path, url, text_content, mime_type, size_bytes, created_at").eq("company_id", company.id).order("created_at", { ascending: false }),
@@ -49,6 +49,8 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
   const { count: intakeCount } = await createAdminClient().from("diagnosis_intakes").select("company_id", { count: "exact", head: true }).eq("company_id", company.id);
   const hasIntake = (intakeCount ?? 0) > 0;
   const aiErr = await lastAiError(supabase, company.id, "profile.draft");
+  // 下書き作りが終わったことを、ボタンのそばに出す（エラー文が出ているときは出さない）
+  const draftDone = aiErr ? null : await lastProfileNotice(supabase, company.id, user.id);
   // 最後に終わった下書き作りが始まった時刻。それより前に登録したのに文字が入っていない資料は「AIが読めなかった」と分かる
   // （始めた時刻だけを基準にすると、作っている最中や時間切れの回で、まだ読んでいない資料まで「読めなかった」と出てしまう）
   const { data: runs } = await supabase.from("activity_log").select("event, created_at").eq("company_id", company.id).in("event", ["profile.draft.start", "profile.draft.done"]).order("created_at", { ascending: false }).limit(20);
@@ -185,6 +187,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
         </div>
         {!docs?.length && !hasIntake && <p className="text-[12px] text-warm mt-2">まず資料を1つ以上登録してください。</p>}
         <AiNotice message={aiErr} />
+        {draftDone && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{draftDone}</p>}
         {drafted && <p className="text-[12px] text-ink-3 mt-2">作り直しても、承認済み・直した・保留の項目と、「戻す」で直し中の御社の文は変わりません。画像の資料は読めないので、文字はテキストで貼ってください。</p>}
         <div className="mt-6 max-w-[880px]">
           <ProfileItems items={items ?? []} bq={bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} />

@@ -80,3 +80,20 @@ export async function lastRowNotice(supabase: SupabaseClient, companyId: string,
   const first = Number(p.first) || undefined;
   return { text: `AIが下書きを${n}行足しました。下の一覧のいちばん下${first ? `（No.${first}から）` : ""}に入れてあります。${rule}`, seq: first };
 }
+
+/**
+ * STEP 0 で、いま自分が頼んだ「御社の説明」の下書き作りの結果を1行で返す（作り直しでは、承認済みなどの項目は変わらず、
+ * 待ったあと画面に変化が見えないことがあるため）。2分たったら出さない。
+ */
+export async function lastProfileNotice(supabase: SupabaseClient, companyId: string, userId: string): Promise<string | null> {
+  const since = new Date(Date.now() - 2 * 60_000).toISOString();
+  const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", "profile.draft").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (!data) return null;
+  const p = (data.payload ?? {}) as { n?: unknown; filled?: unknown };
+  const n = Number(p.n) || 0;
+  const filled = Number(p.filled ?? p.n) || 0;
+  const kept = "承認済み・直した・保留の項目と、「戻す」で直し中の御社の文は変えていません。";
+  if (filled > 0) return `AIが${filled}項目に下書きを入れました。下で1項目ずつ確かめてください（承認済み・直した・保留の項目は変えていません）。`;
+  if (n > 0) return `下書きを作りましたが、新しく下書きが入った項目はありません（資料に見つかりませんでした）。${kept}`;
+  return `下書きを作りましたが、書き換える項目がありませんでした。${kept}項目を変えたいときは、その項目の「直す」から書けます。`;
+}
