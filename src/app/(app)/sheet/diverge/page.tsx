@@ -94,20 +94,20 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
           <div className="grid gap-x-6 gap-y-3 md:grid-cols-[1fr_1fr]">
             <label className="block">
               <span className="text-xs text-ink-2">御社は、</span>
-              <input name="value" required placeholder="〜できる（提供価値）" className="block w-full border-b hairline py-2 text-base" />
+              <input name="value" required maxLength={500} placeholder="〜できる（提供価値）" className="block w-full border-b hairline py-2 text-base" />
             </label>
             <label className="block">
               <span className="text-xs text-ink-2">だから、お客様は、</span>
-              <input name="experience" placeholder="〜と感じることができる（体験価値）" className="block w-full border-b hairline py-2 text-base" />
+              <input name="experience" maxLength={500} placeholder="〜と感じることができる（体験価値）" className="block w-full border-b hairline py-2 text-base" />
             </label>
           </div>
           <div className="mt-3 flex flex-wrap gap-3 items-end">
             <label className="w-full sm:w-48">
               <span className="text-xs text-ink-2">誰向け（任意）</span>
-              <input name="target" className="block w-full border-b hairline py-2 text-sm" />
+              <input name="target" maxLength={200} className="block w-full border-b hairline py-2 text-sm" />
             </label>
             <button className="btn-primary" type="submit">1組足す</button>
-            <span className="text-[12px] text-ink-3">体験価値は後から埋めてもかまいません</span>
+            <span className="text-[12px] text-ink-3">体験価値は後から埋めてもかまいません（提供価値・体験価値はそれぞれ500字まで）</span>
           </div>
         </form>
 

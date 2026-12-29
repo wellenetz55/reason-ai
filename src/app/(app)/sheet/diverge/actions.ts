@@ -137,7 +137,7 @@ export async function requestDraft(formData: FormData) {
   let added = 0;
   for (const d of usable) {
     const seq = await insertRow(supabase, company.id, {
-      value_raw: d.value, experience_value_v1: d.experience ?? null, target: d.target ?? null, one_liner: d.one_liner ?? null, target_tag: d.source ?? null, facet, round, created_by: "ai",
+      value_raw: cut(d.value.trim(), MAX.value), experience_value_v1: (typeof d.experience === "string" && cut(d.experience.trim(), MAX.value)) || null, target: d.target ?? null, one_liner: d.one_liner ?? null, target_tag: d.source ?? null, facet, round, created_by: "ai",
     });
     if (seq !== null) added++;
   }
@@ -165,7 +165,7 @@ export async function requestExperienceDrafts() {
   for (const d of usable) {
     // AIを待つ間にお客様が体験価値を書いていたら上書きしない。
     // 体験価値が空のまま確定していた行は、確定を外す（AIが書いた体験価値を御社が見て、もう一度「確定」を押すまで組に数えないため）
-    await supabase.from("sheet_rows").update({ experience_value_v1: d.experience, target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.");
+    await supabase.from("sheet_rows").update({ experience_value_v1: cut(d.experience.trim(), MAX.value), target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.");
   }
   revalidatePath("/sheet/diverge");
 }
