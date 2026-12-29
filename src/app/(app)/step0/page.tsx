@@ -96,7 +96,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
 
         <form action={addText} className="space-y-3">
           <p className="serif text-[16px]">テキストを貼る</p>
-          <p className="text-[12px] text-ink-3">議事録・営業トーク・社内メモなど、そのまま貼り付け。</p>
+          <p className="text-[12px] text-ink-3">議事録・営業トーク・社内メモなど、そのまま貼り付け。1件5万字まで（長いものは分けて貼ってください）。</p>
           <p className={`text-[12px] num ${full(left.texts) ? "text-warm" : "text-ink-3"}`}>{full(left.texts) ? "上限の20件に達しています。" : `あと ${left.texts} 件`}</p>
           <input name="title" placeholder="名前（空なら冒頭30字）" className="block w-full border-b hairline py-2 text-sm" />
           <textarea name="text" required rows={5} placeholder="ここに貼り付け" className="block w-full border-b hairline py-2 text-sm" />

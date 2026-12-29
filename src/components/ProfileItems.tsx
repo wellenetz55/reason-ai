@@ -37,7 +37,8 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
         {open ? (
           <form action={async (fd) => { await review(fd); setEditing(null); }} className="mt-2">
             <input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="fix" />
-            <textarea name="after" defaultValue={shown ?? ""} rows={4} className="w-full border-b hairline py-2 text-sm" autoFocus />
+            <textarea name="after" defaultValue={shown ?? ""} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus />
+            <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
           </form>
         ) : (
@@ -103,7 +104,8 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
         {open ? (
           <form action={async (fd) => { await review(fd); setEditing(null); }} className="mt-2">
             <input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="answer" />
-            <textarea name="after" defaultValue={it?.value ?? (it?.source === "御社が書いた文" ? it?.draft ?? "" : "")} rows={4} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder="御社の言葉で" />
+            <textarea name="after" defaultValue={it?.value ?? (it?.source === "御社が書いた文" ? it?.draft ?? "" : "")} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder="御社の言葉で" />
+            <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">保存</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
           </form>
         ) : (

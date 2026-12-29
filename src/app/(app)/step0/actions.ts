@@ -146,18 +146,25 @@ export async function addUrl(formData: FormData) {
 /** テキストを貼り付けて登録（議事録・営業トーク・メモなど） */
 export async function addText(formData: FormData) {
   const { company, user, supabase } = await requireStage("step0");
-  const text = cut(String(formData.get("text") || "").trim(), MAX.pasted);
-  if (!text) return;
+  const whole = nl(String(formData.get("text") || "").trim());
+  const text = cut(whole, MAX.pasted);
+  if (!text) await fail("貼り付けるテキストが空です。文章を入れてから「登録する」を押してください。");
   if ((await usage(supabase, company.id)).texts >= LIMITS.texts) await fail("登録できるテキストの数の上限に達しています。");
-  await supabase.from("company_documents").insert({
+  const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
     kind: kindOf(formData.get("kind")),
     title: cut(String(formData.get("title") || text.slice(0, 30)).trim() || "テキスト", MAX.title),
     text_content: text.slice(0, 200_000),
     uploaded_by: user.id,
   });
+  if (insErr) {
+    console.error("[step0.addText]", insErr.message);
+    await fail("登録できませんでした。時間をおいてもう一度お試しください。");
+  }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "doc.text" });
   revalidatePath("/step0");
+  // 上限を超えた分は登録していない。黙って切らず、分けて貼るよう知らせる
+  if (whole.length > MAX.pasted) await fail(`長いテキストのため、先頭の5万字だけを登録しました（全体は${whole.length.toLocaleString("ja-JP")}字）。続きは分けて、もう1件として貼ってください。`);
 }
 
 /** 資料を取り下げる（ファイルも削除） */
@@ -226,7 +233,7 @@ export async function reviewProfileItem(formData: FormData) {
   // 承認・修正済みの項目なら、確定した文（value）と状態はそのままにして、修正案を draft に置く（STEP 0 が空になって先が閉じることも、確定した文が消えることもない）
   if (isMember(profile)) {
     if (action !== "fix" && action !== "answer") { revalidatePath("/step0"); return; }
-    if (!after) return;
+    if (!after) await fail("文が空です。文を入れてから、もう一度押してください。");
     const settled = ["approved", "fixed"].includes(cur?.status ?? "") || !!cur?.value; // 保留中でも確定した文があれば消さない
     await supabase.from("profile_items").upsert(settled
       ? { ...(cur ?? {}), ...patch, draft: after }
@@ -249,7 +256,7 @@ export async function reviewProfileItem(formData: FormData) {
     patch.value = cur?.draft ?? null; patch.status = "approved";
   }
   // 直す・答える（メンバーの修正案を採用するときも、この文で直す）。下書きは空にする（承認・修正済みの項目に残った下書き＝メンバーの修正案、と見分けるため）
-  else if (action === "fix" || action === "answer") { if (!after) return; patch.value = after; patch.draft = null; patch.status = "fixed"; patch.source = OWN_SOURCE; if (action === "answer") patch.tag = "fact"; }
+  else if (action === "fix" || action === "answer") { if (!after) await fail("文が空です。文を入れてから、もう一度押してください。"); patch.value = after; patch.draft = null; patch.status = "fixed"; patch.source = OWN_SOURCE; if (action === "answer") patch.tag = "fact"; }
   // メンバーの修正案を見送る（確定した文はそのまま）
   else if (action === "dismiss") { if (!["approved", "fixed"].includes(cur?.status ?? "") && !cur?.value) return; patch.draft = null; }
   else if (action === "hold") { patch.status = "held"; }
