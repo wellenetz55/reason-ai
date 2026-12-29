@@ -86,7 +86,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
           <p className="serif text-[16px]">URLを登録する</p>
           <p className="text-[12px] text-ink-3">Webサイト・採用ページ・レビューページなど。</p>
           <p className={`text-[12px] num ${full(left.urls) ? "text-warm" : "text-ink-3"}`}>{full(left.urls) ? "上限の20件に達しています。" : `あと ${left.urls} 件`}</p>
-          <input type="url" name="url" required placeholder="https://" className="block w-full border-b hairline py-2 text-sm num" />
+          <input type="text" inputMode="url" autoCapitalize="none" spellCheck={false} name="url" required placeholder="https://" className="block w-full border-b hairline py-2 text-sm num" />
           <input name="title" placeholder="名前（空ならURL）" className="block w-full border-b hairline py-2 text-sm" />
           <select name="kind" className="border-b hairline py-2 text-sm" defaultValue="website">
             {Object.entries(KIND_LABEL).filter(([k]) => k !== "diagnosis_memo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}

@@ -128,7 +128,7 @@ export async function finishUpload(formData: FormData): Promise<{ ok: boolean; e
 export async function addUrl(formData: FormData) {
   const { company, user, supabase } = await requireStage("step0");
   const raw = String(formData.get("url") || "").trim();
-  if (!raw) return;
+  if (!raw) await fail("URLが空です。URLを入れてから「登録する」を押してください。");
   const url = normalizeWebUrl(raw);
   if (!url) await fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
   if ((await usage(supabase, company.id)).urls >= LIMITS.urls) await fail("登録できるURLの数の上限に達しています。");
