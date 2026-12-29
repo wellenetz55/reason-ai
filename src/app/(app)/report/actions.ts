@@ -5,34 +5,56 @@ import { randomUUID } from "node:crypto";
 import { requireCustomer } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyOperators } from "@/server/notify";
+import { setFlash } from "@/server/flash";
+import { cut } from "@/lib/limits";
+
+// 文は cookie で渡し、URLには印だけを載せる（決まった文だけ。お客様の文は混ぜない）
+const fail = async (msg: string): Promise<never> => { await setFlash("report", msg); redirect("/report?error=1"); };
 
 export async function sendErrorReport(formData: FormData) {
   const { company, user, supabase, viewing } = await requireCustomer();
   if (viewing) redirect("/"); // ベレネッツの閲覧モードでは書き込まない
-  const body = String(formData.get("body") || "").trim();
-  if (!body) return;
+  // 改行をLFにそろえてから数える（欄の「5000字まで」と同じ数え方にする）
+  const body = cut(String(formData.get("body") || "").trim(), 5000).trim();
+  if (!body) await fail("本文が空です。何が起きたかを書いてから、もう一度押してください。");
   let screenshot_path: string | null = null;
   const file = formData.get("screenshot");
   // 画像は写真の形式だけ（SVG などは中にスクリプトを持てるため受け付けない）。1日の枚数にも上限を設ける（保管場所を埋められないように）
   const IMG_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }; // 保管場所が受け付ける形式と同じ（SQL 0024。GIF は受け付けない）
   const ext = file instanceof File ? IMG_EXT[file.type] : undefined;
   const { count: today } = await supabase.from("error_reports").select("id", { count: "exact", head: true }).eq("company_id", company.id).not("screenshot_path", "is", null).gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString());
-  if (file instanceof File && ext && file.size > 0 && file.size <= 10 * 1024 * 1024 && (today ?? 0) < 20) {
+  // 画像が選ばれていたのに添付できなかったときは、本文を送ったあとで理由を知らせる
+  const picked = file instanceof File && file.size > 0;
+  let shotNote: string | null = null;
+  if (picked && !ext) shotNote = "本文は送りました。スクリーンショットは添付できませんでした（添付できるのは PNG・JPEG・WebP の画像だけです）。";
+  else if (picked && (today ?? 0) >= 20) shotNote = "本文は送りました。スクリーンショットは、24時間に添付できる枚数の上限（20枚）に達しているため添付できませんでした。";
+  else if (picked && file.size > 10 * 1024 * 1024) shotNote = "本文は送りました。スクリーンショットは大きすぎて添付できませんでした。";
+  else if (picked && ext) {
     const path = `${company.id}/error-reports/${randomUUID()}.${ext}`;
     const { error } = await createAdminClient().storage.from("company-docs").upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type });
     if (!error) screenshot_path = path;
+    else shotNote = "本文は送りました。スクリーンショットは添付できませんでした。必要なら、時間をおいて、ひとこと添えたレポートに付けてもう一度お送りください。";
   }
-  await supabase.from("error_reports").insert({
+  const { error: insErr } = await supabase.from("error_reports").insert({
     company_id: company.id,
     user_id: user.id,
-    page: String(formData.get("page") || "").slice(0, 500) || null,
-    user_agent: String(formData.get("user_agent") || "").slice(0, 500) || null,
-    body: body.slice(0, 5000),
+    page: cut(String(formData.get("page") || ""), 500) || null,
+    user_agent: cut(String(formData.get("user_agent") || ""), 500) || null,
+    body,
     screenshot_path,
   });
+  if (insErr) {
+    // データベースの生のエラー文はお客様に見せず、サーバの記録に残す（本文は残さない）。保管した画像は置きっぱなしにしない
+    console.error("[report.sendErrorReport]", insErr.code);
+    if (screenshot_path) await createAdminClient().storage.from("company-docs").remove([screenshot_path]).catch(() => {});
+    await fail("レポートを送れませんでした。お手数ですが、時間をおいて、もう一度入力してお送りください。");
+  }
   // 短時間に何通も送られたときは、メールは最初の3通まで（レポートそのものは管理画面に全部残る）
   const since = new Date(Date.now() - 10 * 60_000).toISOString();
   const { count } = await supabase.from("error_reports").select("id", { count: "exact", head: true }).eq("company_id", company.id).gte("created_at", since);
   if ((count ?? 0) <= 3) await notifyOperators({ subject: `${company.name} からエラーレポート`, lines: [`${company.name} の担当者からエラーレポートが届きました。`, body.length > 300 ? body.slice(0, 300) + "…" : body, screenshot_path ? "スクリーンショットあり" : ""].filter(Boolean), path: `/admin/${company.id}` });
   revalidatePath("/report");
+  if (shotNote) await fail(shotNote);
+  // 直前のお知らせの印（?error=1）がURLに残っていても、古い文が出直さないよう、印の無いURLへ戻す
+  redirect("/report");
 }

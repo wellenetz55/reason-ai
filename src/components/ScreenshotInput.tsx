@@ -37,7 +37,16 @@ export function ScreenshotInput({ name }: { name: string }) {
     const el = ref.current;
     const f = el?.files?.[0];
     setNote(null);
-    if (!el || !f || f.size <= LIMIT) return;
+    if (!el || !f) return;
+    if (f.size <= LIMIT) {
+      // 選択画面で「すべてのファイル」に切り替えると、受け付けない形式も選べてしまう。送る前に知らせる
+      // （大きい画像は、下の縮小で JPEG に直るので、ここでは断らない）
+      if (!["image/png", "image/jpeg", "image/webp"].includes(f.type)) {
+        el.value = "";
+        setNote("この形式は添付できません。PNG・JPEG・WebP の画像を選んでください。");
+      }
+      return;
+    }
     setNote("画像を縮小しています…");
     const small = await shrink(f);
     if (small) {
