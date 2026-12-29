@@ -44,7 +44,7 @@ export function stepGate(key: string, c: GateCtx): Gate {
       }
       return c.rows >= 20
         ? { next, ready: true, note: c.rows >= 30 ? `${c.rows}組。出し切りました。` : `${c.rows}組。目標の30組まで出すと、絞ったあとに残る言葉が強くなります。進んでから戻って足すこともできます。` }
-        : { next, ready: false, note: `あと${20 - c.rows}組で進めます（目標30組）。${c.rowsAll > c.rows ? `体験価値が空の行が${c.rowsAll - c.rows}行あります。「だから、お客様は…」を埋めると組になります。` : ""}` };
+        : { next, ready: false, note: `あと${20 - c.rows}組で進めます（目標30組）。${c.rowsAll > c.rows ? `組に数えていない行が${c.rowsAll - c.rows}行あります（体験価値が空の行と、まだ承認・確定していないAIの下書き）。体験価値を埋めるか、AIの下書きを承認・確定すると組になります。` : ""}` };
     case "merge":
       return atLeast(c.status, "week3_5")
         ? { next, ready: true, note: `絞った言葉をベレネッツが確認済みです。${next?.label ?? "次の段階"}に進めます。` }
