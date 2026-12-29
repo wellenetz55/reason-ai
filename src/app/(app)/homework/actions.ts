@@ -19,7 +19,7 @@ export async function answerHomework(formData: FormData) {
   if (!askedWhom || !answer) {
     redirect(`/homework?e=${!askedWhom ? "whom" : mode === "pass" ? "pass" : "answer"}`);
   }
-  await supabase
+  const { error } = await supabase
     .from("homeworks")
     .update({
       status: mode === "pass" ? "passed" : "answered",
@@ -32,6 +32,8 @@ export async function answerHomework(formData: FormData) {
     .eq("id", id)
     .eq("company_id", company.id)
     .eq("status", "open"); // 答えた・パスした宿題は上書きしない（古いタブ・二度押し）
+  // 保存に失敗したら、黙って終わらせず画面に出す
+  if (error) redirect("/homework?e=save");
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "homework.answer" });
   revalidatePath("/homework");
 }
