@@ -9,7 +9,7 @@ import { loadProfileContext } from "@/server/profile";
 import { aiGuard } from "@/server/aiGuard";
 import { BRAKE_KINDS, BRAKE_SOURCES } from "@/lib/brakes";
 import { encodeCounter } from "@/lib/history";
-import { nl } from "@/lib/limits";
+import { cut, nl } from "@/lib/limits";
 
 const KINDS = new Set<string>(BRAKE_KINDS.map((k) => k.key));
 const SOURCES = new Set<string>(BRAKE_SOURCES.map((s) => s.key));
@@ -65,7 +65,7 @@ export async function saveBrake(formData: FormData) {
   if ((action === "drop" || action === "restore") && (await isSealed(supabase, company.id, "brakes.status", b.created_at))) { revalidatePath("/sheet/brakes"); return; }
   const patch: Record<string, unknown> = {};
   if (action === "fix") {
-    const words = nl(String(formData.get("words") || "")).trim().slice(0, 400);
+    const words = cut(String(formData.get("words") || "").trim(), 400);
     if (!words) return;
     // 言葉が変わると STEP 4 の答え（④⑥）も外れるので、答えの封も一緒に確かめ、変更の記録に残す
     const clears = words !== nl(b.customer_words) && !!b.counter_message?.trim();
@@ -115,7 +115,7 @@ export async function addBrake(formData: FormData) {
   const { supabase, company, user, profile } = await requireStage("brakes");
   const rowId = String(formData.get("row_id"));
   const kind = String(formData.get("kind") || "");
-  const words = nl(String(formData.get("words") || "")).trim().slice(0, 400);
+  const words = cut(String(formData.get("words") || "").trim(), 400);
   const source = String(formData.get("source") || "own");
   const tag = String(formData.get("tag") || "hypothesis");
   if (!KINDS.has(kind) || !words) return;

@@ -1,5 +1,5 @@
 import "server-only";
-import { q } from "@/lib/limits";
+import { cut, q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
 import { BRAKE_KINDS, BRAKE_SOURCES } from "@/lib/brakes";
 
@@ -43,6 +43,6 @@ JSONのみで返す: [{"id":"...","kind":"distrust","words":"...","source":"meet
   if (!Array.isArray(parsed)) throw new Error("brakes_draft: AIの返答を読み取れませんでした");
   return parsed
     .filter((d) => d && typeof d.id === "string" && KINDS.has(d.kind) && typeof d.words === "string" && d.words.trim())
-    .map((d) => ({ ...d, words: d.words.trim().slice(0, 400), source: SOURCES.has(d.source) ? d.source : "ai", tag: TAGS.has(d.tag) ? d.tag : "hypothesis" }))
+    .map((d) => ({ ...d, words: cut(d.words.trim(), 400), source: SOURCES.has(d.source) ? d.source : "ai", tag: TAGS.has(d.tag) ? d.tag : "hypothesis" }))
     .map((d) => (d.source === "ai" ? { ...d, tag: "hypothesis" as const } : d));
 }
