@@ -135,13 +135,14 @@ export async function requestDraft(formData: FormData) {
   // AIが1組も返さなかったときは、黙って終わらせず画面に出す（押したのに何も起きない、を起こさない）
   const usable = drafts.slice(0, 5).filter((d) => d.value.trim());
   let added = 0;
+  let first: number | null = null; // 足した最初の行の番号（画面のお知らせで場所を示す）
   for (const d of usable) {
     const seq = await insertRow(supabase, company.id, {
       value_raw: cut(d.value.trim(), MAX.value), experience_value_v1: (typeof d.experience === "string" && cut(d.experience.trim(), MAX.value)) || null, target: d.target ?? null, one_liner: d.one_liner ?? null, target_tag: d.source ?? null, facet, round, created_by: "ai",
     });
-    if (seq !== null) added++;
+    if (seq !== null) { added++; first ??= seq; }
   }
-  if (added > 0) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: added } });
+  if (added > 0) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: added, first } });
   else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: usable.length ? "error" : "empty_rows" } });
   revalidatePath("/sheet/diverge");
 }

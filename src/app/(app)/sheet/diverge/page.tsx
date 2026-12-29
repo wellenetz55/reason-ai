@@ -15,14 +15,14 @@ import { FacetBars } from "@/components/FacetBars";
 import { StepGuide } from "@/components/StepGuide";
 import { loadSeals } from "@/server/seals";
 import { sealOn, SEAL_LABEL } from "@/lib/seals";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastRowNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 
 export const maxDuration = 300; // AIの下書きが画面側の待ち時間より先に打ち切られないように
 
 export default async function DivergePage({ searchParams }: PageProps<"/sheet/diverge">) {
   const sp = await searchParams;
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "diverge")!, company.status)) return <ClosedStage stageKey="diverge" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="diverge" />;
   const [{ data: rows }, seals, { data: progress }, fixed] = await Promise.all([
@@ -48,6 +48,8 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
   const tpl = await loadFacetPrompt(facet.key, round);
   const gate = stepGate("diverge", await loadGateCtx(supabase, company.id, company.status));
   const aiErr = await lastAiError(supabase, company.id, "row.draft");
+  // 押したあと何が起きたかを、ボタンのそばに出す（AIのエラーが出ているときは、AIの下書きのお知らせは出さない）
+  const done = await lastRowNotice(supabase, company.id, user.id, { addOnly: !!aiErr });
 
   return (
     <div>
@@ -112,6 +114,11 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
         </form>
 
         <AiNotice message={aiErr} />
+        {done && (
+          <p role="status" className={`mt-3 rounded-[var(--radius)] px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em] ${done.failed ? "bg-warm-soft" : "bg-navy-soft"}`}>
+            {done.text}{done.seq ? <a href={`#row-${done.seq}`} className="ml-2 underline underline-offset-4 whitespace-nowrap">その行を見る</a> : null}
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap gap-3">
           <form action={requestDraft} data-busy-timeout="300000">
             <input type="hidden" name="facet" value={facet.key} />
