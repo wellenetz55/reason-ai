@@ -46,6 +46,15 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
   const { count: intakeCount } = await createAdminClient().from("diagnosis_intakes").select("company_id", { count: "exact", head: true }).eq("company_id", company.id);
   const hasIntake = (intakeCount ?? 0) > 0;
   const aiErr = await lastAiError(supabase, company.id, "profile.draft");
+  // 最後に終わった下書き作りが始まった時刻。それより前に登録したのに文字が入っていない資料は「AIが読めなかった」と分かる
+  // （始めた時刻だけを基準にすると、作っている最中や時間切れの回で、まだ読んでいない資料まで「読めなかった」と出てしまう）
+  const { data: runs } = await supabase.from("activity_log").select("event, created_at").eq("company_id", company.id).in("event", ["profile.draft.start", "profile.draft.done"]).order("created_at", { ascending: false }).limit(20);
+  const doneAt = (runs ?? []).findIndex((r) => r.event === "profile.draft.done");
+  const readAt = doneAt < 0 ? null : (runs ?? []).slice(doneAt + 1).find((r) => r.event === "profile.draft.start")?.created_at ?? null;
+  const isImage = (d: { storage_path: string | null; mime_type: string | null }) => !!d.storage_path && String(d.mime_type ?? "").startsWith("image/");
+  const unread = (d: { storage_path: string | null; url: string | null; text_content: string | null; mime_type: string | null; created_at: string }) =>
+    !!readAt && (!!d.storage_path || !!d.url) && !isImage(d) && !d.text_content && new Date(d.created_at).getTime() < new Date(readAt).getTime();
+  const anyUnread = (docs ?? []).some(unread);
   const gate = stepGate("step0", ctx);
   const u = await getUsage();
   const left = { files: LIMITS.files - u.files, urls: LIMITS.urls - u.urls, texts: LIMITS.texts - u.texts };
@@ -118,12 +127,14 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
                     : <span title={d.text_content?.slice(0, 200)}>{d.title}</span>}
                 </span>
                 <span className="num text-[11px] text-ink-3 shrink-0">{d.storage_path ? fmtSize(d.size_bytes) : d.url ? "URL" : `テキスト ${d.text_content?.length ?? 0}字`}</span>
+                {isImage(d) ? <span className="text-[11px] text-ink-3 shrink-0">画像（AIは読みません）</span> : unread(d) ? <span className="text-[11px] text-warm shrink-0">AIは文字を読み取れませんでした</span> : null}
                 <span className="num text-[11px] text-ink-3 shrink-0">{fmtDate(d.created_at)}</span>
                 <form action={removeDocument} data-admin-only><input type="hidden" name="id" value={d.id} /><button className="btn-text" type="submit">取り下げ</button></form>
               </li>
             ))}
           </ul>
         )}
+        {anyUnread && <p className="text-[12px] text-ink-2 mt-2 max-w-[44em]">「読み取れませんでした」と出ている資料は、下書きに使われていません。その文章を上の「テキストを貼る」に貼ると使えます。</p>}
       </section>
 
       <section className="mt-14">
