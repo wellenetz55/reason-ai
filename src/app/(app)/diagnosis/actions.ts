@@ -20,10 +20,14 @@ export async function applyProgram() {
   // 判定が「適合」のときだけ受け付ける（公開後に判定を変えた場合の取りこぼしを止める）
   if (!(await inviteGate(company.id, company.status)).ok) { revalidatePath("/diagnosis"); return; }
   // 二度押しでも1回だけ：まだ申込が入っていない行だけを更新し、更新できたときだけ知らせる
-  const { data: won } = await admin.from("companies").update({ applied_at: new Date().toISOString() }).eq("id", company.id).is("applied_at", null).select("id");
+  const { data: won, error: applyErr } = await admin.from("companies").update({ applied_at: new Date().toISOString() }).eq("id", company.id).is("applied_at", null).select("id");
+  // 保存に失敗したときは、申込の欄を残したままにする（もう一度押せる）
+  if (applyErr) { revalidatePath("/diagnosis"); return; }
   if (!won?.length) {
+    // すでに申込済み（二度押し）：受付の表示があるホームへ
     revalidatePath("/diagnosis");
-    return;
+    revalidatePath("/");
+    redirect("/");
   }
   await admin.from("alerts").insert({ company_id: company.id, kind: "escalation", payload: { type: "program_applied", by: user.id } });
   // 押した本人に受付メール
@@ -46,6 +50,9 @@ export async function applyProgram() {
   }
   await notifyOperators({ subject: `${company.name} から申込がありました`, lines: [`${company.name} の担当者が、診断結果ページで「このプログラムに申し込む」を押しました。`, "申込書・契約書と請求書をメールでお送りください。契約・入金を確認したら、管理画面で「契約済」「入金済」を記録してください。"], path: `/admin/${company.id}` });
   revalidatePath("/diagnosis");
+  revalidatePath("/");
+  // 申込後の結果ページは申込の欄が消えるだけになるので、「お申し込みを受け付けました」と進み具合が出るホームへ送る
+  redirect("/");
 }
 
 /** 顧客がキックオフ候補日を選ぶ（契約・入金の確認後のみ） → 面談として登録し、ベレネッツに知らせる */
