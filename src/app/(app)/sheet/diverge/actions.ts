@@ -179,12 +179,17 @@ export async function requestExperienceDrafts() {
   if (!drafts) { revalidatePath("/sheet/diverge"); return; }
   // 頼んだ行への下書きが1つも返らなかったときは、黙って終わらせず画面に出す
   const usable = drafts.filter((d) => d.experience.trim() && targets.some((t) => t.id === d.id));
-  if (usable.length) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: usable.length, kind: "experience" } });
-  else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: "empty" } });
+  // お知らせの行数は、実際に下書きが入った行だけを数える（AIを待つ間に御社が書いた行、AIが同じ行を2度返した分、保存できなかった行は数えない）
+  let done = 0;
+  let failed = false;
   for (const d of usable) {
     // AIを待つ間にお客様が体験価値を書いていたら上書きしない。
     // 体験価値が空のまま確定していた行は、確定を外す（AIが書いた体験価値を御社が見て、もう一度「確定」を押すまで組に数えないため）
-    await supabase.from("sheet_rows").update({ experience_value_v1: cut(d.experience.trim(), MAX.value), target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.");
+    const { data: upd, error } = await supabase.from("sheet_rows").update({ experience_value_v1: cut(d.experience.trim(), MAX.value), target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.").select("id");
+    if (error) failed = true;
+    else if (upd?.length) done++;
   }
+  if (done) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: done, kind: "experience" } });
+  else if (!usable.length || failed) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: usable.length ? "error" : "empty" } });
   revalidatePath("/sheet/diverge");
 }
