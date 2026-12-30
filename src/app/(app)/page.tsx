@@ -10,6 +10,7 @@ import { KickoffPicker } from "@/components/KickoffPicker";
 import { chooseMeeting, requestOtherDates } from "@/app/(app)/meetings/actions";
 import { chooseKickoff } from "@/app/(app)/diagnosis/actions";
 import { ClearQuery } from "@/components/ClearQuery";
+import { PROFILE_ITEMS } from "@/lib/profileItems";
 
 const HOME_QUERY_KEYS = ["meeting", "kind"];
 
@@ -69,6 +70,43 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const step = step0Ready
     ? await loadNowStep(supabase, company.id, company.status, rows)
     : { key: "step0", title: "会社資料を上げる", body: "まず、会社案内やWebサイトを登録するか、御社の説明を入れてください。AIはここを土台に下書きを作るので、空のままでは次の段階（提供価値の書き出し）が開きません。" };
+  // キックオフ前（onboarding）は、STEP 0 の進み具合で案内を変える（資料を上げ終えた会社に、済んだことを次の一歩として出し続けない）
+  if (step0Ready && company.status === "onboarding") {
+    const { data: pi, error: piErr } = await supabase.from("profile_items").select("key, status, source").eq("company_id", company.id);
+    if (!piErr) {
+      // a〜 はAIが下書きする項目（直す／承認／保留）、b〜 は御社が答える問い（承認は無く、答えると fixed になる）
+      const a = (pi ?? []).filter((i) => i.key.startsWith("a"));
+      const waiting = a.filter((i) => i.status === "draft").length;
+      // メンバーの回答は、担当者が「この回答にする」を押すまで draft（御社が書いた文）のまま。未回答とは分けて数える
+      const bDefs = PROFILE_ITEMS.filter((d) => d.group === "B");
+      const bState = (k: string) => { const it = (pi ?? []).find((i) => i.key === k); return it?.status === "fixed" ? "done" : it?.status === "draft" && it.source === "御社が書いた文" ? "waiting" : "left"; };
+      const bLeft = bDefs.filter((d) => bState(d.key) === "left").length;
+      const bWaiting = bDefs.filter((d) => bState(d.key) === "waiting").length;
+      const seen = (pi ?? []).some((i) => ["approved", "fixed", "held"].includes(i.status));
+      // AIが一度でも下書きを作ったか（STEP 0 の画面と同じ見方：空の行があるか、御社が書いた文でない行があるか）
+      const drafted = (pi ?? []).some((i) => i.status === "empty" || i.source !== "御社が書いた文");
+      if (!drafted) {
+        // まだAIの下書きが無い。資料があれば「下書きを作る」を案内し、無ければ従来の「会社資料を上げる」のまま
+        const { count: docCount } = await supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id);
+        if ((docCount ?? 0) > 0) {
+          step.title = "御社の説明の下書きを作る";
+          step.body = "資料の登録ができました。次は、STEP 0 の「御社の説明」にある「資料から下書きを作る」を押してください。AIが資料を読んで下書きを作るので、それを直すところから始まります。";
+        }
+      } else if (waiting > 0) {
+        step.title = "御社の説明を確かめる";
+        step.body = `STEP 0 の「御社の説明」に、確認待ちの下書きが${waiting}項目あります。項目ごとに読んで、${isMember(profile) ? "違うところは「直す」から修正案を出せます（承認は主担当の方が行います）。" : "合っていれば「承認」、違うところは「直す」を選んでください。"}`;
+      } else if (seen && bLeft > 0) {
+        step.title = "御社への問いに答える";
+        step.body = `STEP 0 の「御社にお聞きしたいこと」に、まだ答えていない問いが${bLeft}問あります。分かる範囲で、御社の言葉で答えてください。キックオフ面談のあと、ベレネッツが次のステップ（STEP 1）を開きます。`;
+      } else if (seen && bWaiting > 0 && !isMember(profile)) {
+        step.title = "メンバーの回答を確かめる";
+        step.body = `STEP 0 の「御社にお聞きしたいこと」に、メンバーの回答が${bWaiting}問、承認待ちです。読んで、よければ「この回答にする」を選んでください。`;
+      } else if (seen) {
+        step.title = "御社の説明を見直す";
+        step.body = "御社の説明に、確認待ちの下書きはありません。キックオフ面談のあと、ベレネッツが次のステップ（STEP 1）を開きます。それまでは、資料の追加や説明の見直しができます。";
+      }
+    }
+  }
   const stage = STAGES.find((s) => s.key === step.key);
   const closed = company.status === "locked" || company.status === "cancelled";
   // このホームで面談の日を選んだ・別日を希望した直後のお知らせ。文はURLから受け取らず、記号と実際の予定・記録から作る
