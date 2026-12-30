@@ -21,7 +21,7 @@ export function NextStepBar({ gate, meeting }: { gate: Gate; meeting?: { label: 
             <span className="serif text-[17px]">{meeting.label}</span>
           </p>
           <p className="text-[13px] mt-1 max-w-[40em] text-warm">
-            {meeting.at ? `${fmtMeeting(meeting.at)} に行います。` : (meeting.candidates?.length ?? 0) > 1 ? "候補日から1つ選んでください（上の欄）。" : "日程はベレネッツからご連絡します。お待ちください。"}
+            {meeting.at ? `${fmtMeeting(meeting.at)} に行います。` : (meeting.candidates?.length ?? 0) > 1 ? <><span data-admin-only>候補日から1つ選んでください（上の欄）。</span><span data-member-only>候補日が届いています。日程は御社の担当者（主担当）が選びます。</span></> : "日程はベレネッツからご連絡します。お待ちください。"}
             {n && `面談のあと、${n.step} ${n.label} が開きます。`}
           </p>
         </div>

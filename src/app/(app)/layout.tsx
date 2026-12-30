@@ -138,7 +138,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             <Link href={candidateMeeting.href} className="block rounded-[var(--radius)] bg-warm-soft border-2 border-warm px-4 py-3 -mx-1 hover:brightness-[0.98]">
               <p className="text-[11px] font-semibold tracking-wide text-warm">次の面談 · {MEETING_LABEL[candidateMeeting.kind] ?? candidateMeeting.kind}</p>
               <p className="text-[15px] font-semibold text-ink mt-1 leading-tight">候補日が <span className="num">{candidateMeeting.count}</span> 件届いています</p>
-              <p className="text-[12px] text-warm mt-1.5 font-medium">ご都合のよい日を1つ選んでください →</p>
+              <p className="text-[12px] text-warm mt-1.5 font-medium">{profile.role === "customer_member" ? "日程は御社の担当者（主担当）が選びます →" : "ご都合のよい日を1つ選んでください →"}</p>
             </Link>
           ) : shownMeeting ? (
             <div className="rounded-[var(--radius)] bg-warm-soft px-4 py-3 -mx-1">
