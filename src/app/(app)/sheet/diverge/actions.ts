@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealCheck, isSealed } from "@/server/seals";
+import { sealCheck, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
 import { MAX, cut, nl } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
@@ -84,7 +84,9 @@ async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: s
       // 体験価値を変えると STEP 5 の体験価値も同じ文にそろえるので、そちらの封（確認セッション②）も確かめる
       ...(afterExp !== null && afterExp !== cut(nl(row.experience_value_v1).trim(), MAX.value) ? [{ column: "sheet_rows.experience_value", rowId, createdAt: row.created_at, before: row.experience_value, after: afterExp }] : []),
     ] });
-    if (!ok) sealRetry("/sheet/diverge");
+    // 画面を開いたあとに封がされたときなど、理由なしで届いたとき。別の画面へ飛ばさず（選んでいた面と書いた文を残す）、
+    // 描き直して編集欄の中に「変更の理由」欄を出し、その場で知らせる（「直す」は編集欄からだけ呼ばれる）
+    if (!ok) { revalidatePath("/sheet/diverge"); return { ok: false, error: "確認セッションで封をした言葉です。上の「変更の理由」を書いてから、もう一度押してください。" }; }
     recordSeal = record;
   }
   const update: Record<string, unknown> = {};
