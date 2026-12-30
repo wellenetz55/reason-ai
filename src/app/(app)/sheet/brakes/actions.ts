@@ -38,7 +38,15 @@ export async function requestBrakeDrafts() {
   const taken = new Set((after ?? []).map((b) => b.row_id));
   const ids = new Set(targets.map((t) => t.id).filter((id) => !taken.has(id)));
   const inserts = drafts.filter((d) => ids.has(d.id)).map((d) => ({ row_id: d.id, kind: d.kind, customer_words: d.words, source_tag: d.source, evidence_tag: d.tag, created_by: "ai", status: "active" }));
-  if (inserts.length) await supabase.from("brakes").insert(inserts);
+  if (inserts.length) {
+    // 保存できなかったときは、入ったことにしない（押しても何も起きなかったように見えないよう、画面で知らせる）
+    const { error: insErr } = await supabase.from("brakes").insert(inserts);
+    if (insErr) {
+      await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "brakes.draft.error", payload: { msg: "save" } });
+      revalidatePath("/sheet/brakes");
+      return;
+    }
+  }
   const got = new Set(inserts.map((x) => x.row_id));
   const skippedNow = [...ids].filter((id) => !got.has(id));
   // AIが1枚も返さなかった組は「ブレーキなし（AIが材料から見つけられなかった）」として残り続けるので、その旨を記録して画面で伝える
