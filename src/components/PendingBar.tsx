@@ -8,6 +8,7 @@ const WAIT = "少々お待ちください…";
  * 押したボタンに「少々お待ちください…」を重ねて表示し（CSS: button[data-busy]）、画面上端に紺のバーと案内を出す。
  * 二度押しは、送信中のフォームの submit を止めて防ぐ。
  * ボタンの文字や disabled は書き換えない（React が描き直した新しい文言・状態を上書きしないため）。
+ * フォームに data-busy-label があれば、上端の案内はその文にする（ボタンの上の文は変えない）。
  * `stamp` はサーバ描画のたびに変わる値。変わったら処理が終わったとみなして戻す。
  */
 function clearBusy(root: ParentNode = document) {
@@ -19,6 +20,8 @@ function clearBusy(root: ParentNode = document) {
 
 export function PendingBar({ stamp }: { stamp: number }) {
   const [pending, setPending] = useState(false);
+  // 上端の案内の文。AIを待つフォーム（data-busy-label）では、何を待っているかと目安の時間を出す（「少々」のまま1分以上待たせない）
+  const [note, setNote] = useState(WAIT);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     setPending(false);
@@ -45,6 +48,7 @@ export function PendingBar({ stamp }: { stamp: number }) {
         e.stopImmediatePropagation();
         return;
       }
+      setNote(form.dataset.busyLabel || WAIT);
       setPending(true);
       form.dataset.busy = "1";
       const submitter = (e as SubmitEvent).submitter as HTMLElement | null;
@@ -70,9 +74,9 @@ export function PendingBar({ stamp }: { stamp: number }) {
   return (
     <div aria-live="polite" className="fixed inset-x-0 top-0 z-50 pointer-events-none">
       <div className="h-[3px] bg-navy pending-bar" />
-      <p className="mt-3 mx-auto w-fit rounded-full bg-navy text-on-accent text-[13px] px-4 py-1.5 shadow-md flex items-center gap-2">
-        <span className="inline-block w-3 h-3 rounded-full border-2 border-on-accent/40 border-t-on-accent animate-spin" />
-        {WAIT}
+      <p className={`mt-3 mx-auto w-fit max-w-[92vw] bg-navy text-on-accent text-[13px] px-4 py-1.5 shadow-md flex items-center gap-2 ${note === WAIT ? "rounded-full" : "rounded-[var(--radius)]"}`}>
+        <span className="inline-block shrink-0 w-3 h-3 rounded-full border-2 border-on-accent/40 border-t-on-accent animate-spin" />
+        {note}
       </p>
     </div>
   );
