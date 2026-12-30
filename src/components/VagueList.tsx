@@ -125,7 +125,8 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? (rows.some((r) => dmap.has(r.id)) ? "いま決める組はありません。" : `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。`) : "言い直しが必要な組はありません。"}</p>{aiOkBlock}{decidedBlock}{droppedBlock}</>;
   return (
     <>
-    <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。<span data-admin-only>どれかを選ぶと下の「決めた組」に移ります</span></p>
+    <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。</p>
+    <p data-admin-only className="mt-2 text-[12px] text-ink-3 leading-relaxed max-w-[52em]">各組のボタン：「この案で決定する」（AIの言い直し案が出ている組に出ます）は、AIの案に置き換えて決めます。「初期案（自社入力）のままにする」は、いまの文のまま決めます。「一部自社で直す」は、御社が書き直して決めます。この3つで決めた組は、下の「決めた組」に移り、そこから見直せます。「保留にする」は、いったん脇に置きます（この画面からは外れ、STEP 1 の一覧に「保留」として残ります）。「却下する」は、使わないと決めた組です（組の数から外れ、下の「却下した組」に移ります。そこから戻せます）。確認セッションで封をした組には、「保留にする」「却下する」は出ません。</p>
     <p data-member-only className="mt-2 rounded-[var(--radius)] border hairline bg-paper px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">決定・保留・却下と、決めた組の見直しは、御社の担当者（主担当）が行います。メンバーの方は、内容を確かめて、AIに別の言い直し案を頼めます。</p>
     <ol className="mt-2 divide-y divide-hair">
       {flaggedList.map(({ r, d, dict, concrete, score }) => (

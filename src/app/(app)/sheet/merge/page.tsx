@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ClosedStage } from "@/components/ClosedStage";
 import { Step0Required } from "@/components/Step0Required";
 import { isStep0Ready } from "@/server/gates";
@@ -33,7 +34,7 @@ export default async function Page() {
     if (n < 20 && !started) return <ClosedStage stageKey="merge" status={company.status} note={`STEP 1 で、提供価値と体験価値の組があと${20 - n}組そろうと開きます（いま${n}組）。`} />;
   }
   const [{ data: rows }, { data: diags }, ctx, meeting] = await Promise.all([
-    supabase.from("sheet_rows").select("id, seq, facet, target, value_raw, experience_value_v1, experience_value, status, created_at").eq("company_id", company.id).in("status", ["active", "dropped"]).order("seq"),
+    supabase.from("sheet_rows").select("id, seq, facet, target, value_raw, experience_value_v1, experience_value, status, created_at").eq("company_id", company.id).in("status", ["active", "dropped", "held"]).order("seq"),
     supabase.from("row_diagnoses").select("row_id, vague_score, issues, suggestion_value, suggestion_experience, resolved, checked_at, redraft_history, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     loadGateCtx(supabase, company.id, company.status),
     loadMeetingAfter(supabase, company.id, "merge"),
@@ -47,6 +48,8 @@ export default async function Page() {
   const sealLabel = (at: string, exp?: string | null) => { const x = sealOn(seals, "sheet_rows.value_raw", at) ?? (exp ? sealOn(seals, "sheet_rows.experience_value", at) : null); return x ? SEAL_LABEL[x.session] : null; };
   const active = (rows ?? []).filter((r) => r.status === "active").map((r) => ({ ...r, sealed: sealLabel(r.created_at, r.experience_value) }));
   const dropped = (rows ?? []).filter((r) => r.status === "dropped");
+  // 保留にした組は、この画面の一覧には出ない（STEP 1 の一覧に「保留」として残る）。押したあと消えたように見えないよう、数と行き先を知らせる
+  const heldCount = (rows ?? []).filter((r) => r.status === "held").length;
   const shownIds = new Set(active.map((r) => r.id));
   const dlist = (diags ?? []).filter((d) => shownIds.has(d.row_id)).map((d) => ({ ...d, issues: (d.issues ?? []) as string[] }));
   // 「最終レビュー」は、AIが実際にレビューした記録だけで数える。AIのレビュー前に御社が決めた組にも記録の行ができ、決めた時刻が入るが、
@@ -92,6 +95,7 @@ export default async function Page() {
           {lastChecked && <p className="text-[12px] text-ink-3 mt-2 num">最終レビュー {fmtMeeting(lastChecked)}　未対応 {open} 組</p>}
           {dlist.length > 0 && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、{lastChecked ? "あと " : ""}<span className="num font-semibold">{unreviewed}</span> 組あります{lastChecked ? "（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）" : ""}。上の「{reviewLabel}」を押すと、{lastChecked ? "残りの組をレビューします" : "AIがレビューします（1回に30組まで）"}。すべての組のレビューが済み、印のついた組をすべて決めると、次に進む案内が出ます。</p>}
           <VagueList rows={active} diags={dlist} dropped={dropped} redraftError={redraftErr} unreviewed={unreviewed} />
+          {heldCount > 0 && <p className="mt-6 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">保留にした組が <span className="num font-semibold text-ink">{heldCount}</span> 組あります。この画面には出ませんが、消えてはいません。<Link href="/sheet/diverge" className="text-navy underline underline-offset-4">STEP 1 の一覧</Link>に「保留」として残っています。<span data-admin-only>使うことにしたら、STEP 1 でその組の「戻す」を押してください（確認セッションで封をした時点で保留だった組は、戻せません）。</span><span data-member-only>使う組に戻す操作は、御社の担当者（主担当）が行います。</span></p>}
         </section>
 
         <section>
