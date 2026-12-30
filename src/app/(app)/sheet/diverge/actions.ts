@@ -108,7 +108,9 @@ async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: s
   }
   // approving an AI draft converts it to a customer-owned row
   if (action !== "hold") update.created_by = "customer";
-  await supabase.from("sheet_rows").update(update).eq("id", rowId);
+  // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す
+  const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update(update).eq("id", rowId).select("id");
+  if (saveErr || !saved?.length) { revalidatePath("/sheet/diverge"); return { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" }; }
   // 保留・却下から STEP 1 で戻した組は、STEP 2 のレビューでも「未決」に戻す（決めたまま操作ボタンが出ない行を作らない）
   if (update.status === "active" && (row.status === "held" || row.status === "dropped")) {
     await supabase.from("row_diagnoses").update({ resolved: null }).eq("row_id", rowId).in("resolved", ["held", "dropped"]);
