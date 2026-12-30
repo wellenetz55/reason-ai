@@ -109,12 +109,15 @@ export async function markClaimFact(formData: FormData) {
   if (!count) { back(); return; }
   if (ref === "row") {
     const { data: r } = await supabase.from("sheet_rows").select("because_tag, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
-    await supabase.from("sheet_rows").update({ because_tag: "fact" }).eq("id", rowId).eq("company_id", company.id);
+    // 印を変えられなかったとき（失敗、または1行も変わらなかった）は、封の記録にも操作の記録にも「事実に変更」と残さない
+    const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ because_tag: "fact" }).eq("id", rowId).eq("company_id", company.id).select("id");
+    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.fact save", saveErr.code, saveErr.message); back(); return; }
     // 「事実」になると封の対象に入る。いつ・なぜ封の中に入ったかを、封の記録に残す
     if (r && r.because_tag !== "fact") await recordSealChange(supabase, company.id, user.id, { column: "sheet_rows.because_tag", rowId, createdAt: r.created_at, before: r.because_tag, after: "fact", tag: "fact" }, "証拠がそろったため「事実」に変更");
   } else {
     const { data: br } = await supabase.from("brakes").select("because_tag, created_at").eq("id", ref.slice(6)).eq("row_id", rowId).maybeSingle();
-    await supabase.from("brakes").update({ because_tag: "fact" }).eq("id", ref.slice(6)).eq("row_id", rowId);
+    const { data: saved, error: saveErr } = await supabase.from("brakes").update({ because_tag: "fact" }).eq("id", ref.slice(6)).eq("row_id", rowId).select("id");
+    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.fact save", saveErr.code, saveErr.message); back(); return; }
     if (br && br.because_tag !== "fact") await recordSealChange(supabase, company.id, user.id, { column: "brakes.because_tag", rowId, createdAt: br.created_at, before: br.because_tag, after: "fact", tag: "fact" }, "証拠がそろったため「事実」に変更");
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.fact", payload: { ref } });
