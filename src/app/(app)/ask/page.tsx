@@ -16,7 +16,7 @@ export default async function AskPage({ searchParams }: { searchParams: Promise<
       <p className="text-ink-2 text-sm mt-2 max-w-[40em]">迷ったところ、判断に困ったところを書いてください。次の面談か、それより前にベレネッツブランディングチームがご返答いたします。</p>
       {error && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{error}</p>}
       <form action={askOperator} data-keep className="mt-8 max-w-[40em] space-y-3">
-        <textarea name="body" required rows={4} maxLength={5000} className="w-full border-b hairline py-2 text-sm" placeholder="例：行12と行18は同じことを言っている気がします。どちらを残すべきですか。" />
+        <textarea name="body" required rows={4} maxLength={5000} className="w-full border-b hairline py-2 text-sm" placeholder="例：STEP 1 の12番の組と18番の組は、同じことを言っている気がします。どちらを残すべきですか。" />
         <p className="text-[11px] text-ink-3">5000字まで</p>
         <button className="btn-primary" type="submit">質問を残す</button>
       </form>
