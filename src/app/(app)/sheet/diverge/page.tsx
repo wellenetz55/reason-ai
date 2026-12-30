@@ -36,7 +36,8 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
   const total = progress?.row_count ?? 0;       // 行数（体験価値が空も含む）
   // AIの下書きを付けられるのは、使っている（保留・却下でない）行だけ。ボタンはその数で出す
   const missingActive = (rows ?? []).filter((r) => r.status === "active" && r.value_raw && !r.experience_value_v1?.trim()).length;
-  const confirmed = (rows ?? []).filter((r) => r.confirmed_at && r.status === "active").length;
+  // 見出しの「確定 n組」は、組（提供価値・体験価値の両方がある行）だけを数える。体験価値が空のまま「確定」を押した行は、まだ組ではない
+  const confirmed = (rows ?? []).filter((r) => r.confirmed_at && r.status === "active" && r.experience_value_v1?.trim()).length;
   // まだ見ていないAIの下書きは、承認・確定・直すまで「〇組」に数えない（SQL 0046）
   // 御社が書いた行にAIが体験価値だけを下書きした行（印つき）も、承認・確定するまで数えない（SQL 0050）ので、ここに含める
   const aiPending = (rows ?? []).filter((r) => (r.created_by === "ai" || r.target_tag === "仮説（体験価値はAI下書き）") && (r.status === "active" || r.status === "held") && r.experience_value_v1?.trim()).length;
