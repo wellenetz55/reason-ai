@@ -72,12 +72,18 @@ export async function decideEvidence(formData: FormData) {
   if (!ev) { back(); return; }
   if (action === "accept" && ev.status === "candidate") {
     const kind = String(formData.get("kind") ?? "");
-    await supabase.from("evidences").update({ status: "adopted", ...(KIND_SET.has(kind) ? { kind, strength: STRENGTH_OF[kind] } : {}) }).eq("id", id);
+    // 保存できなかったとき（失敗、または1行も変わらなかった）は、採用したことにしない（操作の記録も残さない）
+    const { data: saved, error: saveErr } = await supabase.from("evidences").update({ status: "adopted", ...(KIND_SET.has(kind) ? { kind, strength: STRENGTH_OF[kind] } : {}) }).eq("id", id).select("id");
+    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.accept save", saveErr.code, saveErr.message); back(); return; }
   } else if (action === "drop") {
     // 確認セッション③で封をした証拠（封の時点で採用済み）は取り下げない
     if (ev.status === "adopted" && (await isSealed(supabase, company.id, "evidences.status", ev.created_at))) { back(); return; }
     // 証拠は組（sheet_rows）ではないので、見送り・取り下げは消してよい
-    await supabase.from("evidences").delete().eq("id", id);
+    // 消せなかったとき（失敗、または1行も消えなかった）は、見送り・取り下げをしたことにしない（操作の記録を残さない）。
+    // 下の印の見直しは、いまの証拠を数え直すだけなので、そのまま行う（消せていなければ印は下がらない）
+    const { data: gone, error: delErr } = await supabase.from("evidences").delete().eq("id", id).select("id");
+    const dropped = !delErr && !!gone?.length;
+    if (delErr) console.error("evidence.drop save", delErr.code, delErr.message);
     // 採用済みの証拠を取り下げて、その主張の証拠が無くなったら、「事実」の印を「要確認」に戻す
     const ref = claimRefOf(ev.claim_ref);
     if (ev.status === "adopted" && ref && ev.claim_ref) {
@@ -91,6 +97,7 @@ export async function decideEvidence(formData: FormData) {
         else await supabase.from("brakes").update({ because_tag: "verify" }).eq("id", ref.slice(6)).eq("row_id", ev.row_id).eq("because_tag", "fact");
       }
     }
+    if (!dropped) { back(); return; }
   } else { back(); return; }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: `evidence.${action}` });
   back();
