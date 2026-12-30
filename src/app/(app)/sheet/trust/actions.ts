@@ -35,15 +35,23 @@ export async function requestBecauseDrafts() {
   revalidatePath("/sheet/trust");
 }
 
-/** 三連を直す／承認する */
-export async function saveTriple(formData: FormData) {
+type Result = { ok: boolean; error?: string };
+const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
+
+/** 三連を直す／承認する。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
+export async function saveTriple(formData: FormData) { await doSaveTriple(formData); }
+export async function saveTripleWithResult(formData: FormData): Promise<Result> { return doSaveTriple(formData); }
+
+async function doSaveTriple(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("trust");
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // fix | approve
-  if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/trust"); return; } // 承認は担当者だけ
+  if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/trust"); return { ok: false, error: "承認は担当者が行います。" }; } // 承認は担当者だけ
   const { data: row } = await supabase.from("sheet_rows").select("id, experience_value, experience_value_v1, because_phrase, because_tag, because_by, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
-  if (!row) return;
+  if (!row) { revalidatePath("/sheet/trust"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
   const member = isMember(profile);
+  // 見直しの記録は、保存できたあとに書く（保存に失敗したのに「直した」という記録だけが残らないように）
+  let review: { action: string; after: string | null };
   // メンバーの修正は承認待ち（because_by を "ai" のままにして「承認」ボタンを残す）。印を「事実」にするのは担当者だけ
   const patch: Record<string, unknown> = { because_by: member ? "ai" : "customer" };
   if (action === "fix") {
@@ -75,14 +83,18 @@ export async function saveTriple(formData: FormData) {
     }
     patch.because_only_us = formData.get("only_us") === "1";
     patch.trust_axis = String(formData.get("type") || "") || null;
-    await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "because_phrase", action: "fix", before_text: row.because_phrase, after_text: because, reviewer_id: user.id });
+    review = { action: "fix", after: because };
   } else {
     // 画面で見ていた「なぜなら」と、いまの文が違う（別の画面でメンバーが直した等）ときは承認しない
-    if (nl(String(formData.get("shown") ?? "")) !== nl(row.because_phrase)) { revalidatePath("/sheet/trust"); return; }
+    if (nl(String(formData.get("shown") ?? "")) !== nl(row.because_phrase)) { revalidatePath("/sheet/trust"); return { ok: false }; }
     if (!row.experience_value) patch.experience_value = row.experience_value_v1;
-    await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "because_phrase", action: "approve", before_text: row.because_phrase, after_text: row.because_phrase, reviewer_id: user.id });
+    review = { action: "approve", after: row.because_phrase };
   }
-  await supabase.from("sheet_rows").update(patch).eq("id", rowId);
+  // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す
+  const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update(patch).eq("id", rowId).select("id");
+  if (saveErr || !saved?.length) { revalidatePath("/sheet/trust"); return { ok: false, error: SAVE_FAILED }; }
+  await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "because_phrase", action: review.action, before_text: row.because_phrase, after_text: review.after, reviewer_id: user.id });
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.save" });
   revalidatePath("/sheet/trust");
+  return { ok: true };
 }

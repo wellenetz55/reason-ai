@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { saveTriple } from "@/app/(app)/sheet/trust/actions";
+import { saveTriple, saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
 import { BECAUSE_TYPES } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
 
@@ -12,9 +12,38 @@ type Row = {
 const TAG: Record<string, string> = { fact: "事実", verify: "要確認", hypothesis: "仮説" };
 const tagCls: Record<string, string> = { fact: "tag-fact", verify: "tag-verify", hypothesis: "tag-hypo" };
 
+/** 「直す」の欄。中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文・選んだ値が消えないように。select・チェックは、失敗のたびに、選んだ値を初期値にして作り直す） */
+function EditFields({ r, rev }: { r: Row; /** 保存に失敗するたびに変わる数 */ rev: number }) {
+  const [exp, setExp] = useState(r.experience_value ?? r.experience_value_v1 ?? "");
+  const [bec, setBec] = useState(r.because_phrase ?? "");
+  const [type, setType] = useState(r.trust_axis ?? "");
+  const [tag, setTag] = useState(r.because_tag ?? "hypothesis");
+  const [only, setOnly] = useState(r.because_only_us);
+  const sealedB = r.because_by !== "ai" && r.because_tag === "fact" ? "" : undefined;
+  return (
+    <>
+      <label className="block"><span className="text-[11px] text-ink-3">だから、お客様は</span>
+        <textarea name="experience" data-sealed data-seal-base={r.experience_value ?? ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
+      <label className="block"><span className="text-[11px] text-ink-3">なぜなら</span>
+        <textarea name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
+      <div className="flex flex-wrap gap-4 items-center text-[13px]">
+        <select key={`y${rev}`} name="type" defaultValue={type} onChange={(e) => setType(e.target.value)} className="border-b hairline py-1">
+          <option value="">根拠の種類</option>
+          {BECAUSE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+        </select>
+        <select key={`t${rev}`} name="tag" data-sealed={sealedB} data-seal-base={r.because_tag ?? "hypothesis"} defaultValue={tag} onChange={(e) => setTag(e.target.value)} className="border-b hairline py-1">
+          <option value="fact">事実</option><option value="verify">要確認</option><option value="hypothesis">仮説</option>
+        </select>
+        <label className="flex items-center gap-1.5"><input key={`o${rev}`} type="checkbox" name="only_us" value="1" defaultChecked={only} onChange={(e) => setOnly(e.target.checked)} />「当社しかありません」と言える</label>
+      </div>
+    </>
+  );
+}
+
 /** 三連（提供価値／体験価値／なぜなら）の一覧と編集 */
 export function TripleList({ rows }: { rows: Row[] }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
   if (rows.length === 0) return <p className="text-sm text-ink-3">まだ組がありません。STEP 1 で提供価値・体験価値を出してください。</p>;
   return (
     <ol className="divide-y divide-hair">
@@ -30,24 +59,12 @@ export function TripleList({ rows }: { rows: Row[] }) {
               <div className="flex-1 min-w-0">
                 <p className="serif text-[17px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
                 {open ? (
-                  <form action={async (fd) => { await saveTriple(fd); setEditing(null); }} className="mt-3 space-y-3">
+                  <form action={async (fd) => { const res = await saveTripleWithResult(fd); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: r.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="mt-3 space-y-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="fix" />
-                    <label className="block"><span className="text-[11px] text-ink-3">だから、お客様は</span>
-                      <textarea name="experience" data-sealed data-seal-base={r.experience_value ?? ""} defaultValue={exp ?? ""} rows={2} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
-                    <label className="block"><span className="text-[11px] text-ink-3">なぜなら</span>
-                      <textarea name="because" data-sealed={r.because_by !== "ai" && r.because_tag === "fact" ? "" : undefined} data-seal-base={r.because_phrase ?? ""} defaultValue={r.because_phrase ?? ""} rows={2} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
-                    <div className="flex flex-wrap gap-4 items-center text-[13px]">
-                      <select name="type" defaultValue={r.trust_axis ?? ""} className="border-b hairline py-1">
-                        <option value="">根拠の種類</option>
-                        {BECAUSE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-                      </select>
-                      <select name="tag" data-sealed={r.because_by !== "ai" && r.because_tag === "fact" ? "" : undefined} data-seal-base={r.because_tag ?? "hypothesis"} defaultValue={r.because_tag ?? "hypothesis"} className="border-b hairline py-1">
-                        <option value="fact">事実</option><option value="verify">要確認</option><option value="hypothesis">仮説</option>
-                      </select>
-                      <label className="flex items-center gap-1.5"><input type="checkbox" name="only_us" value="1" defaultChecked={r.because_only_us} />「当社しかありません」と言える</label>
-                    </div>
+                    <EditFields r={r} rev={err?.at === r.id ? err.n : 0} />
                     {r.sealed && <SealReason />}
-                    <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
+                    {err?.at === r.id && <p role="alert" className="text-[13px] text-warm">{err.text}</p>}
+                    <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => { setErr(null); setEditing(null); }}>やめる</button></div>
                   </form>
                 ) : (
                   <>
@@ -55,7 +72,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                     {hasB ? (
                       <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span>{r.because_phrase}</p>
                     ) : (
-                      <button type="button" data-edit onClick={() => setEditing(r.id)} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">なぜなら…？　← 根拠を書くと三連になります</button>
+                      <button type="button" data-edit onClick={() => { setErr(null); setEditing(r.id); }} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">なぜなら…？　← 根拠を書くと三連になります</button>
                     )}
                     <p className="text-[11px] text-ink-3 mt-1.5 flex flex-wrap gap-x-3">
                       {hasB && <span>{TAG[r.because_tag ?? "hypothesis"]}</span>}
@@ -65,7 +82,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                       {r.because_only_us && <span className="text-navy font-medium">当社しかありません</span>}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1">
-                      <button type="button" data-edit className="btn-text" onClick={() => setEditing(r.id)}>直す</button>
+                      <button type="button" data-edit className="btn-text" onClick={() => { setErr(null); setEditing(r.id); }}>直す</button>
                       {aiB && (
                         <form action={saveTriple}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={r.because_phrase ?? ""} /><button className="btn-text text-navy" type="submit">承認</button></form>
                       )}
