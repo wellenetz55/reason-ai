@@ -134,14 +134,17 @@ export async function requestDraft(formData: FormData) {
   if (!FACETS.some((f) => f.key === facet)) return;
   const [summary, { data: rows }] = await Promise.all([
     loadProfileContext(supabase, company.id),
-    supabase.from("sheet_rows").select("value_raw, experience_value_v1").eq("company_id", company.id).in("status", ["active", "held"]),
+    // 却下した組もAIに伝える（伝えないと、いらないと決めた内容をAIがもう一度出しうる）。番号順に取り、渡す順を決めておく
+    supabase.from("sheet_rows").select("value_raw, experience_value_v1, status").eq("company_id", company.id).order("seq"),
   ]);
+  // AIへ渡るのは末尾の60件（draftRows）。使っている組・保留の組を後ろに置いて優先し、却下した組は新しいものから空きに入れる
+  const known = [...(rows ?? []).filter((r) => r.status === "dropped").slice(-20), ...(rows ?? []).filter((r) => r.status !== "dropped")];
   const drafts = await aiGuard(supabase, company.id, user.id, "row.draft", () => draftRows({
     companyName: company.name,
     summary,
     facet,
     round,
-    existing: (rows ?? []).map((r) => [r.value_raw, r.experience_value_v1].filter(Boolean).join(" → ")).filter(Boolean) as string[],
+    existing: known.map((r) => [r.value_raw, r.experience_value_v1].filter(Boolean).join(" → ")).filter(Boolean) as string[],
   }));
   if (!drafts) { revalidatePath("/sheet/diverge"); return; }
   // AIが1組も返さなかったときは、黙って終わらせず画面に出す（押したのに何も起きない、を起こさない）
