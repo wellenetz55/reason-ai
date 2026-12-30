@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * 封をした言葉を直すときの「変更の理由」欄。封のある組・ブレーキの「直す」フォームの中に置く。
@@ -9,6 +9,10 @@ import { useEffect, useRef } from "react";
  */
 export function SealReason({ label, optional = false }: { label?: string; optional?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  // 「直す」の編集欄（optional でない方）では、書いた理由を state で持つ。保存できずに編集欄が開いたまま残ったとき、
+  // 送信後のフォームの初期化で理由だけが消え、書き直しになるのを防ぐ（保存できたときは編集欄ごと閉じるので残らない）。
+  // optional の欄（答え・点数のフォーム）は保存のあとも開いたままなので、これまでどおり送信後に空へ戻す
+  const [reason, setReason] = useState("");
   useEffect(() => {
     const ta = ref.current;
     const form = ta?.form;
@@ -42,6 +46,7 @@ export function SealReason({ label, optional = false }: { label?: string; option
       <textarea
         ref={ref}
         name="seal_reason" rows={2} maxLength={1000}
+        {...(optional ? {} : { value: reason, onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setReason(e.target.value) })}
         className="mt-1 w-full border-b hairline py-1 text-[13px] bg-transparent"
         placeholder="例：お客様3社に聞いたところ、この言い方の方が伝わったため"
         onInput={(e) => e.currentTarget.setCustomValidity("")}
