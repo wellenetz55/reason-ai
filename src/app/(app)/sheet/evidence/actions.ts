@@ -31,26 +31,33 @@ async function claimsOf(supabase: Sb, companyId: string, rowId: string) {
   return row ? buildClaims(row, brakes ?? []) : [];
 }
 
-/** 証拠を自分で入れる（採用済みとして保存） */
-export async function addEvidence(formData: FormData) {
+/** 証拠を自分で入れる（採用済みとして保存）。保存できなかったときは理由を返す（フォームは書いた文を残して知らせる） */
+export async function addEvidence(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const { supabase, company, user, profile } = await requireStage("evidence");
   const rowId = String(formData.get("row_id") ?? "");
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残る）
-  if (!(await ownRow(supabase, company.id, rowId))) { back(); return; }
+  if (!(await ownRow(supabase, company.id, rowId))) { back(); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
   const content = cut(String(formData.get("content") ?? "").trim(), 2000);
   const kind = String(formData.get("kind") ?? "");
-  if (!content || !KIND_SET.has(kind)) { back(); return; }
+  if (!content || !KIND_SET.has(kind)) { back(); return { ok: false, error: "証拠の内容を入力してください（空白だけでは足せません）。" }; }
   const ref = String(formData.get("claim_ref") ?? "");
   const what = cut(String(formData.get("what") ?? "").trim(), 600);
   // どの主張かは、その組のいまの主張から決める（他の組のブレーキは選べない。主張の文の指紋もつける）
   const claim = CLAIM_RE.test(ref) ? (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref) : undefined;
-  await supabase.from("evidences").insert({
+  const { error } = await supabase.from("evidences").insert({
     row_id: rowId, content, kind, strength: STRENGTH_OF[kind], status: isMember(profile) ? "candidate" : "adopted", created_by: "customer", // メンバーが足した証拠は担当者の採用待ち
     source: cut(String(formData.get("source") ?? "").trim(), 300) || null,
     claim_ref: claim ? claimKey(claim.ref, claim.text) : null, what: what || null,
   });
+  // 保存できなかったときは、足したことにしない（記録も残さない）。DBのエラー文はお客様に見せず、サーバのログにだけ残す
+  if (error) {
+    console.error("evidence.add save", error.code, error.message);
+    back();
+    return { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" };
+  }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.add" });
   back();
+  return { ok: true };
 }
 
 /** AIの候補を採用する／見送る、採用した証拠を取り下げる（担当者だけ） */
