@@ -111,7 +111,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {aiOkRows.map(({ r, dict, concrete }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `辞書の印：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
             <span className="flex gap-1">
               <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><button className="btn-text text-xs" type="submit">このままでよい</button></form>
               {!r.sealed && <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><button className="btn-text text-xs" type="submit">保留</button></form>}
@@ -169,7 +169,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                         {d.suggestion_experience && <p className="text-sm text-ink-2 mt-0.5">だから、お客様は {d.suggestion_experience}</p>}
                       </>
                     ) : (
-                      <p className="text-[12px] text-ink-2">{d ? "AIは言い直し案を出していません（印の理由を見て、御社で直すか、AIに案を頼めます）" : "まだAIのレビュー前です（辞書の印だけ）。上の「レビューしてもらう」で案が出ます"}</p>
+                      <p className="text-[12px] text-ink-2">{d ? "AIは言い直し案を出していません（印の理由を見て、御社で直すか、AIに案を頼めます）" : "まだAIのレビュー前です。いまの印は、言葉の特徴から自動で付けたものです。上のボタンでAIにレビューを頼むと、AIの見立てと、ふわっとしている組には言い直し案が出ます"}</p>
                     )}
                     {(d?.redraft_history?.length ?? 0) > 0 && (
                       <details className="mt-3 text-[12px]">
