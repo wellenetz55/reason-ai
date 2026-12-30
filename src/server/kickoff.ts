@@ -8,14 +8,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * どちらに入れても、お客様には同じように候補として出る。
  * 候補が1つだけで未選択なら「確定」とみなす（電話などで決めたあと、ベレネッツが面談に入れた場合）。
  */
-export async function loadKickoff(companyId: string): Promise<{ candidates: string[]; chosen: string | null }> {
+export async function loadKickoff(companyId: string): Promise<{ candidates: string[]; chosen: string | null; chosenAt?: string | null }> {
   const admin = createAdminClient();
   const now = Date.now();
   const [{ data: d }, { data: ms }] = await Promise.all([
-    admin.from("diagnosis_results").select("candidate_dates, chosen_date").eq("company_id", companyId).maybeSingle(),
+    admin.from("diagnosis_results").select("candidate_dates, chosen_date, chosen_at").eq("company_id", companyId).maybeSingle(),
     admin.from("company_meetings").select("scheduled_at").eq("company_id", companyId).eq("kind", "kickoff").is("held_at", null),
   ]);
-  if (d?.chosen_date) return { candidates: [], chosen: d.chosen_date as string };
+  if (d?.chosen_date) return { candidates: [], chosen: d.chosen_date as string, chosenAt: (d.chosen_at as string | null) ?? null }; // chosenAt：お客様が画面で選んだ時刻
   const fromResults = ((d?.candidate_dates ?? []) as string[]).map((x) => new Date(x)).filter((t) => t.getTime() > now);
   const fromMeetings = (ms ?? []).map((m) => new Date(m.scheduled_at as string)).filter((t) => t.getTime() > now);
   const all = [...new Set([...fromResults, ...fromMeetings].map((t) => t.toISOString()))].sort();

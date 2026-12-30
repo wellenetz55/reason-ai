@@ -5,10 +5,13 @@ import { STAGES, NOT_READY } from "@/lib/stages";
 import { ProgramStart } from "@/components/ProgramStart";
 import { loadKickoff } from "@/server/kickoff";
 import { isStep0Ready, loadNowStep } from "@/server/gates";
-import { loadPendingCandidates } from "@/server/meetingNext";
+import { loadPendingCandidates, loadMeetingNote } from "@/server/meetingNext";
 import { KickoffPicker } from "@/components/KickoffPicker";
 import { chooseMeeting, requestOtherDates } from "@/app/(app)/meetings/actions";
 import { chooseKickoff } from "@/app/(app)/diagnosis/actions";
+import { ClearQuery } from "@/components/ClearQuery";
+
+const HOME_QUERY_KEYS = ["meeting", "kind"];
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat("ja-JP", { hour: "numeric", hour12: false, timeZone: "Asia/Tokyo" }).format(new Date()));
@@ -17,7 +20,8 @@ function greeting() {
   return "こんばんは";
 }
 
-export default async function Home() {
+export default async function Home({ searchParams }: PageProps<"/">) {
+  const sp = await searchParams;
   const { company, supabase, profile } = await requireCustomer();
   if (company.status === "diagnosed") {
     // 申込前：診断結果が最初の画面。申込後：ここで「契約→入金→キックオフ日」の進み具合を見せ、診断結果は振り返り用のリンクに
@@ -67,16 +71,22 @@ export default async function Home() {
     : { key: "step0", title: "会社資料を上げる", body: "まず、会社案内やWebサイトを登録するか、御社の説明を入れてください。AIはここを土台に下書きを作るので、空のままでは次の段階（提供価値の書き出し）が開きません。" };
   const stage = STAGES.find((s) => s.key === step.key);
   const closed = company.status === "locked" || company.status === "cancelled";
+  // このホームで面談の日を選んだ・別日を希望した直後のお知らせ。文はURLから受け取らず、記号と実際の予定・記録から作る
+  const meetingNote = (sp?.meeting === "chosen" || sp?.meeting === "declined") && typeof sp?.kind === "string"
+    ? await loadMeetingNote(supabase, company.id, sp.meeting, sp.kind, kickoffPick)
+    : null;
 
   return (
     <div>
+      <ClearQuery keys={HOME_QUERY_KEYS} />
       <h1 className="serif text-[30px] leading-tight">{company.name}様、{greeting()}。</h1>
+      {meetingNote && <p role="status" className="mt-6 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{meetingNote}</p>}
 
       {kickoffPick && !kickoffPick.chosen && kickoffPick.candidates.length > 0 && (
         <section id="kickoff-pick" className="mt-8 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 py-5 max-w-[44em]">
           <p className="text-[11px] font-semibold tracking-wide text-warm">ベレネッツとの面談 · キックオフ</p>
           <p className="text-[15px] mt-1">キックオフ（3時間・オンライン）の候補日が <span className="num font-semibold">{kickoffPick.candidates.length}</span> 件届いています。ご都合のよい日時を1つ選んでください。</p>
-          <KickoffPicker dates={kickoffPick.candidates} action={chooseKickoff} kind="kickoff" declineAction={requestOtherDates} />
+          <KickoffPicker dates={kickoffPick.candidates} action={chooseKickoff} kind="kickoff" declineAction={requestOtherDates} from="home" />
         </section>
       )}
 
@@ -84,7 +94,7 @@ export default async function Home() {
         <section id="meeting-pick" className="mt-8 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 py-5 max-w-[44em]">
           <p className="text-[11px] font-semibold tracking-wide text-warm">ベレネッツとの面談 · {pick.label}</p>
           <p className="text-[15px] mt-1">候補日が <span className="num font-semibold">{pick.candidates.length}</span> 件届いています。ご都合のよい日時を1つ選んでください。</p>
-          <KickoffPicker dates={pick.candidates} action={chooseMeeting} label={pick.label} kind={pick.kind} declineAction={requestOtherDates} />
+          <KickoffPicker dates={pick.candidates} action={chooseMeeting} label={pick.label} kind={pick.kind} declineAction={requestOtherDates} from="home" />
         </section>
       )}
 

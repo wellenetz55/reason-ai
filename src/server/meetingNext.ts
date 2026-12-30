@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MEETING_AFTER_STEP } from "@/lib/meetings";
+import { MEETING_AFTER_STEP, MEETING_LABEL, fmtMeeting } from "@/lib/meetings";
 
 export type MeetingNext = { kind: string; label: string; at: string | null; held: boolean; url: string | null; candidates: string[] };
 
@@ -42,4 +42,30 @@ export async function loadPendingCandidates(supabase: SupabaseClient, companyId:
     }
   }
   return null;
+}
+
+const NOTE_KINDS = ["kickoff", "session1", "midcheck", "session2", "session3"];
+
+/**
+ * ホーム用：面談の日を選んだ・別日を希望した直後に出す「承りました」の文。出さないときは null。
+ * 細工したリンクでうその文が出ないよう、この10分のうちに実際に選んだ・希望した記録があり、いまの予定とも合うときだけ返す。
+ */
+export async function loadMeetingNote(supabase: SupabaseClient, companyId: string, what: "chosen" | "declined", kind: string, kickoff: { candidates: string[]; chosen: string | null; chosenAt?: string | null } | null): Promise<string | null> {
+  if (!NOTE_KINDS.includes(kind)) return null;
+  const label = MEETING_LABEL[kind] ?? kind;
+  const since = new Date(Date.now() - 10 * 60_000).toISOString();
+  // キックオフを選んだ時刻は、診断結果が未公開だとお客様の権限では読めないので、サーバ側で読んだ値（loadKickoff）を使う
+  if (what === "chosen" && kind === "kickoff") {
+    return kickoff?.chosen && kickoff.chosenAt && new Date(kickoff.chosenAt).getTime() >= new Date(since).getTime() ? `${label}の日程を ${fmtMeeting(kickoff.chosen)} で承りました。ベレネッツに連絡が届いています。` : null;
+  }
+  const { data: acted } = await supabase.from("activity_log").select("id").eq("company_id", companyId).eq("event", what === "chosen" ? "meeting.choose" : "meeting.decline_dates").contains("payload", { kind }).gte("created_at", since).limit(1);
+  if (!acted?.length) return null;
+  const { data: left } = await supabase.from("company_meetings").select("scheduled_at").eq("company_id", companyId).eq("kind", kind).is("held_at", null).gt("scheduled_at", new Date().toISOString());
+  if (what === "chosen") {
+    const at = left?.length === 1 ? (left[0].scheduled_at as string) : null;
+    return at ? `${label}の日程を ${fmtMeeting(at)} で承りました。ベレネッツに連絡が届いています。` : null;
+  }
+  if ((left?.length ?? 0) > 0) return null;
+  if (kind === "kickoff" && !(kickoff && !kickoff.chosen && kickoff.candidates.length === 0)) return null;
+  return `${label}の別日のご希望を承りました。いまの候補は取り下げました。ベレネッツから新しい候補日をお送りしますので、お待ちください。`;
 }

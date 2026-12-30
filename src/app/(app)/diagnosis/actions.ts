@@ -94,6 +94,8 @@ export async function chooseKickoff(formData: FormData) {
   await notifyOperators({ subject: `${company.name} がキックオフ日を選びました（${fmtMeeting(iso)}）`, lines: [`${company.name} の担当者が、キックオフの日程を ${fmtMeeting(iso)} に決めました。`, "面談に会議URLを入れ、状態を「キックオフ前」に変えると STEP 0 が開きます。"], path: `/admin/${company.id}` });
   revalidatePath("/diagnosis");
   revalidatePath("/");
+  // プログラム開始後のホームで選んだときは候補の枠が消えるだけになるので、決まった印を付けてホームへ戻す
+  if (formData.get("from") === "home") redirect("/?meeting=chosen&kind=kickoff");
 }
 
 /** 顧客が診断結果ページを開いた記録。開くたびにベレネッツに通知する（10分以内の連続表示は1回と数える） */

@@ -43,6 +43,8 @@ export async function chooseMeeting(formData: FormData) {
   await admin.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "meeting.choose", payload: { kind, date: iso } });
   await notifyOperators({ subject: `${company.name} が${label}の日程を選びました（${fmtMeeting(iso)}）`, lines: [`${company.name} の担当者が、${label}の日程を ${fmtMeeting(iso)} に決めました。`, "面談に会議URLを入れてください。ほかの候補日は自動で外しました。"], path: `/admin/${company.id}` });
   revalidatePath("/", "layout");
+  // ホームで選んだときは候補の枠が消えるだけになるので、決まった印を付けてホームへ戻す（文は画面側が決まった記号から引く）
+  if (formData.get("from") === "home") redirect(`/?meeting=chosen&kind=${kind}`);
 }
 
 const DECLINABLE = ["kickoff", ...PICKABLE];
@@ -82,4 +84,5 @@ export async function requestOtherDates(formData: FormData) {
   await admin.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "meeting.decline_dates", payload: { kind, n: future.length } });
   if (!dup) await notifyOperators({ subject: `${company.name}：${label}の候補日がすべて合いませんでした（別日を希望）`, lines: [`${company.name} の担当者が、${label}の候補日について「すべての日程が難しい」を選びました。`, "管理画面の面談に、新しい候補日を3つほど登録してください（登録するとお客様の画面に候補として出ます）。"], path: `/admin/${company.id}` });
   revalidatePath("/", "layout");
+  if (formData.get("from") === "home") redirect(`/?meeting=declined&kind=${kind}`);
 }
