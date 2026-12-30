@@ -51,22 +51,28 @@ export async function requestBrakeDrafts() {
   revalidatePath("/sheet/brakes");
 }
 
-/** ブレーキ1枚を 直す／承認／保留（外す）／戻す */
-export async function saveBrake(formData: FormData) {
+type Result = { ok: boolean; error?: string };
+const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
+
+/** ブレーキ1枚を 直す／承認／保留（外す）／戻す。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
+export async function saveBrake(formData: FormData) { await doSaveBrake(formData); }
+export async function saveBrakeWithResult(formData: FormData): Promise<Result> { return doSaveBrake(formData); }
+
+async function doSaveBrake(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("brakes");
   const id = String(formData.get("id"));
   const action = String(formData.get("action")); // fix | approve | drop | restore
   // メンバーは承認・外す・戻すができない（直すだけ。直したブレーキは担当者の承認待ち）
-  if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/brakes"); return; }
+  if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/brakes"); return { ok: false, error: "承認・外す・戻すは担当者が行います。" }; }
   const { data: b } = await supabase.from("brakes").select("id, row_id, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
-  if (!b) { revalidatePath("/sheet/brakes"); return; } // 早く戻るときも画面を描き直す（送信中の表示が残らないように）
+  if (!b) { revalidatePath("/sheet/brakes"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; } // 早く戻るときも画面を描き直す（送信中の表示が残らないように）
   // 封（確認セッション②）：封の時点であったブレーキは外せず、言葉を変えるときは理由が要る
   // 外したブレーキを戻すのも、封の時点の状態を変えることになるので止める（必要ならベレネッツが封をし直す）
-  if ((action === "drop" || action === "restore") && (await isSealed(supabase, company.id, "brakes.status", b.created_at))) { revalidatePath("/sheet/brakes"); return; }
+  if ((action === "drop" || action === "restore") && (await isSealed(supabase, company.id, "brakes.status", b.created_at))) { revalidatePath("/sheet/brakes"); return { ok: false, error: "確認セッションで封をしたブレーキは、外したり戻したりできません。" }; }
   const patch: Record<string, unknown> = {};
   if (action === "fix") {
     const words = cut(String(formData.get("words") || "").trim(), 400);
-    if (!words) { revalidatePath("/sheet/brakes"); return; } // 空白だけ（画面側の入力チェックで先に止まる）
+    if (!words) { revalidatePath("/sheet/brakes"); return { ok: false, error: "お客様の心の声を入力してください（空白だけでは保存できません）。" }; } // 空白だけ（画面側の入力チェックで先に止まる）
     // 言葉が変わると STEP 4 の答え（④⑥）も外れるので、答えの封も一緒に確かめ、変更の記録に残す
     const clears = words !== nl(b.customer_words) && !!b.counter_message?.trim();
     const t = sealTag(b);
@@ -93,35 +99,41 @@ export async function saveBrake(formData: FormData) {
       patch.counter_by = null;
       patch.counter_approved_at = null;
     }
-    await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "brake_words", action: "fix", before_text: b.customer_words, after_text: words, reviewer_id: user.id });
   } else if (action === "approve") {
     patch.approved_at = new Date().toISOString();
-    await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "brake_words", action: "approve", before_text: b.customer_words, after_text: b.customer_words, reviewer_id: user.id });
   } else if (action === "drop") {
     patch.status = "dropped";
     patch.approved_at = null;
-    await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "brake_words", action: "hold", before_text: b.customer_words, after_text: b.customer_words, reviewer_id: user.id });
   } else if (action === "restore") {
     patch.status = "active";
-  } else { revalidatePath("/sheet/brakes"); return; }
-  await supabase.from("brakes").update(patch).eq("id", id);
+  } else { revalidatePath("/sheet/brakes"); return { ok: false }; }
+  // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す。見直しの記録も残さない
+  const { data: saved, error: saveErr } = await supabase.from("brakes").update(patch).eq("id", id).select("id");
+  if (saveErr || !saved?.length) { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }
+  if (action !== "restore") {
+    await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "brake_words", action: action === "drop" ? "hold" : action, before_text: b.customer_words, after_text: action === "fix" ? patch.customer_words : b.customer_words, reviewer_id: user.id });
+  }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "brakes.save", payload: { action } });
   revalidatePath("/sheet/brakes");
   revalidatePath("/sheet/counter");
+  return { ok: true };
 }
 
 /** 御社がブレーキを自分で1枚追加する */
-export async function addBrake(formData: FormData) {
+export async function addBrake(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("brakes");
   const rowId = String(formData.get("row_id"));
   const kind = String(formData.get("kind") || "");
   const words = cut(String(formData.get("words") || "").trim(), 400);
   const source = String(formData.get("source") || "own");
   const tag = String(formData.get("tag") || "hypothesis");
-  if (!KINDS.has(kind) || !words) { revalidatePath("/sheet/brakes"); return; } // 空白だけ（画面側の入力チェックで先に止まる）。早く戻るときも画面を描き直す
+  if (!KINDS.has(kind) || !words) { revalidatePath("/sheet/brakes"); return { ok: false, error: "お客様の心の声を入力してください（空白だけでは保存できません）。" }; } // 空白だけ（画面側の入力チェックで先に止まる）。早く戻るときも画面を描き直す
   const { data: row } = await supabase.from("sheet_rows").select("id").eq("id", rowId).eq("company_id", company.id).maybeSingle();
-  if (!row) { revalidatePath("/sheet/brakes"); return; }
-  await supabase.from("brakes").insert({ row_id: rowId, kind, customer_words: words, source_tag: SOURCES.has(source) ? source : "own", evidence_tag: TAGS.includes(tag) ? tag : "hypothesis", created_by: "customer", status: "active", approved_at: isMember(profile) ? null : new Date().toISOString() }); // メンバーが足したブレーキは担当者の承認待ち
+  if (!row) { revalidatePath("/sheet/brakes"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
+  const { error: addErr } = await supabase.from("brakes").insert({ row_id: rowId, kind, customer_words: words, source_tag: SOURCES.has(source) ? source : "own", evidence_tag: TAGS.includes(tag) ? tag : "hypothesis", created_by: "customer", status: "active", approved_at: isMember(profile) ? null : new Date().toISOString() }); // メンバーが足したブレーキは担当者の承認待ち
+  // 足せなかったときは、できたことにしない（入力欄を閉じず、書いた文を残す）
+  if (addErr) { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "brakes.add", payload: { kind } });
   revalidatePath("/sheet/brakes");
+  return { ok: true };
 }

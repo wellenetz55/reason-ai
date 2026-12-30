@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { SealReason, SealBadge } from "@/components/SealReason";
-import { saveBrake, addBrake } from "@/app/(app)/sheet/brakes/actions";
+import { saveBrake, saveBrakeWithResult, addBrake } from "@/app/(app)/sheet/brakes/actions";
 import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 
 export type BrakeRow = { id: string; seq: number; value_raw: string | null; experience: string | null };
@@ -10,15 +10,19 @@ export type Brake = { id: string; row_id: string; kind: string; customer_words: 
 const tagCls: Record<string, string> = { fact: "tag-fact", verify: "tag-verify", hypothesis: "tag-hypo" };
 const tagText: Record<string, string> = { fact: "text-fact", verify: "text-verify", hypothesis: "text-hypo" };
 
-function Fields({ words, source, tag }: { words?: string; source?: string; tag?: string }) {
+function Fields({ words, source, tag, rev = 0 }: { words?: string; source?: string; tag?: string; /** 保存に失敗するたびに変わる数 */ rev?: number }) {
+  // 欄の中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文・選んだ値が消えないように。select は、失敗のたびに、選んだ値を初期値にして作り直す）
+  const [w, setW] = useState(words ?? "");
+  const [s, setS] = useState(source ?? "own");
+  const [t, setT] = useState(tag ?? "hypothesis");
   return (
     <>
-      <textarea name="words" data-sealed data-seal-base={words ?? ""} defaultValue={words ?? ""} rows={2} required maxLength={400} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "お客様の心の声を入力してください（空白だけでは保存できません）")} placeholder="お客様の心の声（例：本当にうちの規模でも同じ結果が出るのか）" className="w-full border-b hairline py-1 text-[14px] bg-transparent" />
+      <textarea name="words" data-sealed data-seal-base={words ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} required maxLength={400} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "お客様の心の声を入力してください（空白だけでは保存できません）")} placeholder="お客様の心の声（例：本当にうちの規模でも同じ結果が出るのか）" className="w-full border-b hairline py-1 text-[14px] bg-transparent" />
       <div className="flex flex-wrap gap-3 items-center text-[12px] mt-2">
-        <select name="source" defaultValue={source ?? "own"} className="border-b hairline py-1 bg-transparent">
-          {BRAKE_SOURCES.filter((s) => s.key !== "ai").map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        <select key={`s${rev}`} name="source" defaultValue={s} onChange={(e) => setS(e.target.value)} className="border-b hairline py-1 bg-transparent">
+          {BRAKE_SOURCES.filter((x) => x.key !== "ai").map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
         </select>
-        <select name="tag" defaultValue={tag ?? "hypothesis"} className="border-b hairline py-1 bg-transparent">
+        <select key={`t${rev}`} name="tag" defaultValue={t} onChange={(e) => setT(e.target.value)} className="border-b hairline py-1 bg-transparent">
           <option value="fact">事実（実際に言われた）</option><option value="verify">要確認</option><option value="hypothesis">仮説</option>
         </select>
         <span className="text-ink-3">400字まで</span>
@@ -31,6 +35,7 @@ function Fields({ words, source, tag }: { words?: string; source?: string; tag?:
 export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[] }) {
   const [editing, setEditing] = useState<string | null>(null); // brake id
   const [adding, setAdding] = useState<string | null>(null); // `${rowId}:${kind}`
+  const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄・追加欄（at）と、そこに出す文
   const byRow = new Map<string, Brake[]>();
   for (const b of brakes) { const l = byRow.get(b.row_id) ?? []; l.push(b); byRow.set(b.row_id, l); }
   if (rows.length === 0) return <p className="text-sm text-ink-3">まだ組がありません。STEP 1・2 で提供価値・体験価値の組を残してください。</p>;
@@ -64,10 +69,10 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                         return (
                           <div key={b.id} className={`pl-3 tag-line ${tagCls[b.evidence_tag] ?? "tag-hypo"}`}>
                             {open ? (
-                              <form action={async (fd) => { await saveBrake(fd); setEditing(null); }}>
+                              <form action={async (fd) => { const r = await saveBrakeWithResult(fd); if (r.ok) { setErr(null); setEditing(null); } else setErr({ at: b.id, text: r.error ?? "保存できませんでした。", n: Date.now() }); }}>
                                 <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
-                                <Fields words={b.customer_words ?? ""} source={b.source_tag === "ai" ? "own" : b.source_tag ?? "own"} tag={b.evidence_tag} />
-                                {b.sealed && <SealReason />}<div className="flex gap-2 mt-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
+                                <Fields words={b.customer_words ?? ""} source={b.source_tag === "ai" ? "own" : b.source_tag ?? "own"} tag={b.evidence_tag} rev={err?.at === b.id ? err.n : 0} />
+                                {b.sealed && <SealReason />}{err?.at === b.id && <p role="alert" className="mt-2 text-[13px] text-warm">{err.text}</p>}<div className="flex gap-2 mt-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => { setErr(null); setEditing(null); }}>やめる</button></div>
                               </form>
                             ) : (
                               <>
@@ -79,7 +84,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                                   {b.sealed && <SealBadge label={b.sealed} />}
                                 </p>
                                 <div className="flex flex-wrap gap-x-3 mt-1">
-                                  <button type="button" data-edit className="btn-text text-xs" onClick={() => setEditing(b.id)}>直す</button>
+                                  <button type="button" data-edit className="btn-text text-xs" onClick={() => { setErr(null); setEditing(b.id); }}>直す</button>
                                   {!ok && <form action={saveBrake}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><button className="btn-text text-xs" type="submit">承認</button></form>}
                                   {!b.sealed && <form action={saveBrake}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs text-ink-3" type="submit">外す</button></form>}
                                 </div>
@@ -89,13 +94,14 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                         );
                       })}
                       {adding === addKey ? (
-                        <form action={async (fd) => { await addBrake(fd); setAdding(null); }} className="pl-3 border-l-2 border-dashed border-ink-3">
+                        <form action={async (fd) => { const r = await addBrake(fd); if (r.ok) { setErr(null); setAdding(null); } else setErr({ at: addKey, text: r.error ?? "保存できませんでした。", n: Date.now() }); }} className="pl-3 border-l-2 border-dashed border-ink-3">
                           <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="kind" value={k.key} />
-                          <Fields />
-                          <div className="flex gap-2 mt-2"><button className="btn-primary" type="submit">追加</button><button type="button" className="btn-text" onClick={() => setAdding(null)}>やめる</button></div>
+                          <Fields rev={err?.at === addKey ? err.n : 0} />
+                          {err?.at === addKey && <p role="alert" className="mt-2 text-[13px] text-warm">{err.text}</p>}
+                          <div className="flex gap-2 mt-2"><button className="btn-primary" type="submit">追加</button><button type="button" className="btn-text" onClick={() => { setErr(null); setAdding(null); }}>やめる</button></div>
                         </form>
                       ) : (
-                        <button type="button" data-edit className="text-[12px] text-ink-3 hover:text-ink underline underline-offset-4" onClick={() => setAdding(addKey)}>＋ 自分で書く</button>
+                        <button type="button" data-edit className="text-[12px] text-ink-3 hover:text-ink underline underline-offset-4" onClick={() => { setErr(null); setAdding(addKey); }}>＋ 自分で書く</button>
                       )}
                     </div>
                   </div>
