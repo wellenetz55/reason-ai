@@ -20,13 +20,14 @@ async function notifyStep2Done(supabase: SupabaseClient, companyId: string, comp
   if (status !== "week1_2") return;
   const [{ data: rows }, { data: diags }] = await Promise.all([
     supabase.from("sheet_rows").select("id").eq("company_id", companyId).eq("status", "active"),
-    supabase.from("row_diagnoses").select("row_id, vague_score, resolved, checked_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
+    supabase.from("row_diagnoses").select("row_id, vague_score, suggestion_value, resolved, checked_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
   ]);
   const ids = new Set((rows ?? []).map((r) => r.id));
   const list = (diags ?? []).filter((d) => ids.has(d.row_id));
   // 残っている組がすべてレビュー済みで、未対応が0のときだけ（31組目以降が未レビューのまま通知しない）
   if (list.length === 0 || list.length < ids.size) return;
-  const open = list.filter((d) => d.resolved == null && d.vague_score >= 1).length;
+  // 画面（page.tsx）の「未対応」と同じ数え方：見直しのために戻した組（点数0・前の案あり）も未対応
+  const open = list.filter((d) => d.resolved == null && (d.vague_score >= 1 || !!d.suggestion_value)).length;
   if (open > 0) return;
   const admin = createAdminClient();
   // 確認セッション①がもう登録されていれば、ボールはすでにベレネッツが受け取っている（見直しのたびに通知し直さない）
@@ -78,11 +79,16 @@ export async function runVagueCheck() {
   // 読み直しに失敗したときは、これまでどおり返ってきた結果を書く（レビューの結果を黙って捨てない）
   const ids = !nowRows || !nowDiags ? new Set(targets.map((t) => t.id)) : new Set(nowRows.filter((r) => r.status === "active" && !nowDecided.has(r.id) && nl(r.value_raw) === nl(sent.get(r.id))).map((r) => r.id as string));
   const returned = results.filter((d) => sent.has(d.id)).length;
-  const upserts = results.filter((d) => ids.has(d.id)).map((d) => ({
-    row_id: d.id, vague_score: Math.max(0, Math.min(3, Number(d.vague_score) || 0)), issues: (d.issues ?? []).slice(0, 3),
-    suggestion_value: d.suggestion_value || null, suggestion_experience: d.suggestion_experience || null, resolved: null, checked_at: new Date().toISOString(),
-    redraft_history: targets.find((t) => t.id === d.id)?.hist ?? [],
-  }));
+  // 点数0（具体的）のときは、AIが案を付けてきても保存しない（案は1以上のときだけ、とAIに頼んでいる。0点で案が残ると「見直しのために戻した組」と同じ形になる）
+  const upserts = results.filter((d) => ids.has(d.id)).map((d) => {
+    const score = Math.max(0, Math.min(3, Number(d.vague_score) || 0));
+    const zero = d.vague_score === 0; // AIが0点とはっきり返したときだけ（点数が抜けていたときは、これまでどおり案を残す）
+    return {
+      row_id: d.id, vague_score: score, issues: (d.issues ?? []).slice(0, 3),
+      suggestion_value: zero ? null : d.suggestion_value || null, suggestion_experience: zero ? null : d.suggestion_experience || null, resolved: null, checked_at: new Date().toISOString(),
+      redraft_history: targets.find((t) => t.id === d.id)?.hist ?? [],
+    };
+  });
   if (upserts.length) await supabase.from("row_diagnoses").upsert(upserts, { onConflict: "row_id" });
   // AIが1組も返さなかった（空の配列・別のidだけ）ときは、成功にせず知らせる（押したのに何も起きない、を避ける）
   // AIは返したが、待つ間にすべて決められていた・直されていたときも、失敗とは出さない

@@ -57,7 +57,8 @@ export default async function Page() {
   const byAi = (d: (typeof dlist)[number]) => d.resolved == null || Number(d.vague_score) > 0 || d.issues.length > 0 || !!d.suggestion_value || (Array.isArray(d.redraft_history) && d.redraft_history.length > 0);
   const lastChecked = dlist.filter(byAi).map((d) => d.checked_at).sort().at(-1);
   const reviewLabel = lastChecked ? "AIにもう一度レビューしてもらう" : "入力した組をAIにレビューしてもらう";
-  const open = dlist.filter((d) => d.resolved == null && d.vague_score >= 1).length;
+  // 点数は0でも、前に出たAIの案が残っている未決の組（決めたあと「もう一度見直す」で戻した組）は、下の一覧に出るので、未対応に数える
+  const open = dlist.filter((d) => d.resolved == null && (d.vague_score >= 1 || !!d.suggestion_value)).length;
   // レビューか御社の決定を一度行い、未対応の組が残っていなければ「まとめて絞る」は一通り終わり
   const reviewedAll = active.filter((r) => r.value_raw).every((r) => dlist.some((d) => d.row_id === r.id));
   const done = dlist.length > 0 && open === 0 && reviewedAll;
@@ -93,7 +94,7 @@ export default async function Page() {
           {active.length > 0 && reviewable === 0 && <p className="text-[12px] text-ink-2 mt-2 max-w-[40em]">AIにレビューを頼める組は、いまありません（御社が決めた組と、AIが「このままで通用する」と判断した組は、もう一度レビューしません）。<span data-admin-only>AIの言い直し案が出ていた組は、下の「決めた組」で「もう一度見直す」を押すと、もう一度頼めます。</span></p>}
           <AiNotice message={aiErr} />
           {lastChecked && <p className="text-[12px] text-ink-3 mt-2 num">最終レビュー {fmtMeeting(lastChecked)}　未対応 {open} 組</p>}
-          {dlist.length > 0 && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、{lastChecked ? "あと " : ""}<span className="num font-semibold">{unreviewed}</span> 組あります{lastChecked ? "（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）" : ""}。上の「{reviewLabel}」を押すと、{lastChecked ? "残りの組をレビューします" : "AIがレビューします（1回に30組まで）"}。すべての組のレビューが済み、印のついた組をすべて決めると、次に進む案内が出ます。</p>}
+          {dlist.length > 0 && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、{lastChecked ? "あと " : ""}<span className="num font-semibold">{unreviewed}</span> 組あります{lastChecked ? "（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）" : ""}。上の「{reviewLabel}」を押すと、{lastChecked ? "残りの組をレビューします" : "AIがレビューします（1回に30組まで）"}。すべての組のレビューが済み、まだ決めていない組をすべて決めると、次に進む案内が出ます。</p>}
           <VagueList rows={active} diags={dlist} dropped={dropped} redraftError={redraftErr} unreviewed={unreviewed} />
           {heldCount > 0 && <p className="mt-6 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">保留にした組が <span className="num font-semibold text-ink">{heldCount}</span> 組あります。この画面には出ませんが、消えてはいません。<Link href="/sheet/diverge" className="text-navy underline underline-offset-4">STEP 1 の一覧</Link>に「保留」として残っています。<span data-admin-only>使うことにしたら、STEP 1 でその組の「戻す」を押してください（確認セッションで封をした時点で保留だった組は、戻せません）。</span><span data-member-only>使う組に戻す操作は、御社の担当者（主担当）が行います。</span></p>}
         </section>
