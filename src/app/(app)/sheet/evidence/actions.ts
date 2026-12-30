@@ -66,9 +66,10 @@ export async function decideEvidence(formData: FormData) {
   if (isMember(profile)) { back(); return; }
   const id = String(formData.get("id") ?? "");
   const action = String(formData.get("action") ?? ""); // accept | drop
-  if (!UUID.test(id)) return;
+  // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残り、別のタブで先に見送った候補も消えない）
+  if (!UUID.test(id)) { back(); return; }
   const { data: ev } = await supabase.from("evidences").select("id, row_id, status, claim_ref, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
-  if (!ev) return;
+  if (!ev) { back(); return; }
   if (action === "accept" && ev.status === "candidate") {
     const kind = String(formData.get("kind") ?? "");
     await supabase.from("evidences").update({ status: "adopted", ...(KIND_SET.has(kind) ? { kind, strength: STRENGTH_OF[kind] } : {}) }).eq("id", id);
@@ -90,7 +91,7 @@ export async function decideEvidence(formData: FormData) {
         else await supabase.from("brakes").update({ because_tag: "verify" }).eq("id", ref.slice(6)).eq("row_id", ev.row_id).eq("because_tag", "fact");
       }
     }
-  } else return;
+  } else { back(); return; }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: `evidence.${action}` });
   back();
 }
@@ -101,7 +102,7 @@ export async function markClaimFact(formData: FormData) {
   if (isMember(profile)) { back(); return; }
   const rowId = String(formData.get("row_id") ?? "");
   const ref = String(formData.get("claim_ref") ?? "");
-  if (!CLAIM_RE.test(ref) || !(await ownRow(supabase, company.id, rowId))) return;
+  if (!CLAIM_RE.test(ref) || !(await ownRow(supabase, company.id, rowId))) { back(); return; }
   // いまの主張の文につけた証拠だけを数える（書き直す前の文につけた証拠では「事実」にしない）
   const claim = (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref);
   if (!claim) { back(); return; }
