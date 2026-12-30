@@ -82,6 +82,23 @@ export async function lastRowNotice(supabase: SupabaseClient, companyId: string,
 }
 
 /**
+ * STEP 7 で、いま自分が頼んだ「AIに探してもらう」の結果を1行で返す（候補は下の組ごとの一覧に入るだけで、
+ * 1件も見つからなかったときはボタンの数字が減るだけになり、待ったあと何が起きたか分からないため）。2分たったら出さない。
+ * 探した組の数は、実際に探した印（tried）の数で言う（待つ間に別の画面で候補が入った組は数えない）。
+ */
+export async function lastEvidenceNotice(supabase: SupabaseClient, companyId: string, userId: string): Promise<string | null> {
+  const since = new Date(Date.now() - 2 * 60_000).toISOString();
+  const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", "evidence.draft").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (!data) return null;
+  const p = (data.payload ?? {}) as { n?: unknown; tried?: unknown };
+  const searched = Array.isArray(p.tried) ? p.tried.length : 0;
+  if (searched <= 0) return null;
+  const n = Number(p.n) || 0;
+  if (n > 0) return `今回、AIが${searched}組を探し、証拠の候補を${n}件見つけました。下の組ごとの一覧に「候補」として入れました。候補は、担当者が採用するまで証拠になりません。`;
+  return `今回、AIが${searched}組を探しましたが、会社の資料・面談の記録・適合診断の中に、裏づけになる箇所は見つかりませんでした。この${searched}組は、「なぜなら」を書き直すまで、AIがもう一度探すことはありません。お客様の声や数字を集めて、下の組ごとの「証拠を足す」から入れてください。`;
+}
+
+/**
  * STEP 0 で、いま自分が頼んだ「御社の説明」の下書き作りの結果を1行で返す（作り直しでは、承認済みなどの項目は変わらず、
  * 待ったあと画面に変化が見えないことがあるため）。2分たったら出さない。
  */

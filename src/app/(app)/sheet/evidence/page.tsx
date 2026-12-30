@@ -10,7 +10,7 @@ import { stepGate } from "@/lib/gates";
 import { requireCustomer, isMember } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
 import { requestEvidenceCandidates } from "./actions";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastEvidenceNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { EVIDENCE_KINDS, buildClaims, triedKey } from "@/lib/evidence";
 import { loadSeals } from "@/server/seals";
@@ -19,7 +19,7 @@ import { sealOn } from "@/lib/seals";
 export const maxDuration = 300; // AIが資料から候補を探す時間を取る
 
 export default async function Page() {
-  const { supabase, company, profile } = await requireCustomer();
+  const { supabase, company, profile, user } = await requireCustomer();
   const member = isMember(profile);
   const stage = STAGES.find((x) => x.key === "evidence")!;
   if (!isStageOpen(stage, company.status)) return <ClosedStage stageKey="evidence" status={company.status} />;
@@ -36,6 +36,8 @@ export default async function Page() {
   const aiErr = await lastAiError(supabase, company.id, "evidence.draft");
   // DBのエラー文はお客様に見せない（サーバのログにだけ残す）
   if (evErr) console.error("sheet/evidence load", evErr.code, evErr.message);
+  // いま自分が頼んだ「AIに探してもらう」の結果（エラーが出ているときは出さない）
+  const evNotice = evErr || aiErr ? null : await lastEvidenceNotice(supabase, company.id, user.id);
   const loadErr = evErr ? "証拠を読み込めませんでした。時間をおいて読み込み直してください。続く場合は、左下の「エラーレポート」からお知らせください。" : null;
 
   // 並びは、確認セッション②で確定した順位の順。順位の無い組はそのあとに番号順
@@ -81,6 +83,7 @@ export default async function Page() {
           ))}
         </ol>
         <AiNotice message={loadErr ?? aiErr} />
+        {evNotice && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{evNotice}</p>}
         {searchable > 0 ? (
           <form action={requestEvidenceCandidates} className="mt-5" data-busy-timeout="300000">
             <button className="btn-primary" type="submit">{searchable > 6 ? `証拠がまだ無い${searchable}組のうち、まず6組の候補をAIに探してもらう` : `証拠がまだ無い${searchable}組の候補を、AIに探してもらう`}</button>
