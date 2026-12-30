@@ -60,7 +60,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
             {count < 20 && gate.ready ? `いま${count}組。ベレネッツが次の段階を開いています。組を足しながら進めて構いません。目標は30組。` : count < 20 ? `あと${20 - count}組で、まとめて絞る段階に進めます。目標は30組。` : count < 30 ? `${count}組。目標の30組まで出し切ると、絞ったあとに残る言葉が強くなります。` : `${count}組。出し切りました。まとめて絞る段階へ。`}
             {missingActive > 0 && <span className="text-warm">　体験価値が空の行が{missingActive}行。</span>}
             {confirmed > 0 && <span className="text-navy">　確定 {confirmed}組。</span>}
-            {aiPending > 0 && <span className="text-ink-3">　ほかに、AIが下書きした組（体験価値だけAIが書いた行も含みます）が{aiPending}組あります（承認・確定するまで組の数には入りません。保留の組は「戻す」から）。</span>}
+            {aiPending > 0 && <span className="text-ink-3">　ほかに、AIが下書きした組（体験価値だけAIが書いた行も含みます）が{aiPending}組あります（承認・確定するまで組の数には入りません。<span data-admin-only>保留の組は「戻す」から</span><span data-member-only>承認・確定と、保留の組を戻す操作は、御社の担当者（主担当）が行います</span>）。</span>}
           </p>
         </div>
         <div className="sm:text-right shrink-0">
