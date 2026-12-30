@@ -22,7 +22,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <ClientEnv />
         <label className="block">
           <span className="text-xs text-ink-2">何が起きましたか（エラーメッセージがあれば、そのまま貼ってください）</span>
-          <textarea name="body" required rows={6} maxLength={5000} className="block w-full border-b hairline py-2 text-sm mt-1" placeholder="例：「行を足す」を押しても何も起きません。画面上部に「Something went wrong」と出ました。" />
+          <textarea name="body" required rows={6} maxLength={5000} className="block w-full border-b hairline py-2 text-sm mt-1" placeholder="例：STEP 1 で「1組足す」を押しても何も起きません。画面上部に「Something went wrong」と出ました。" />
           <span className="block text-[11px] text-ink-3 mt-1">5000字まで</span>
         </label>
         <label className="block">
