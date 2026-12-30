@@ -150,29 +150,31 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
   return { ok: true };
 }
 
-/** 前に出た答え（履歴）の1つを、いまの答えに戻す。いまの答えは履歴に回す */
-export async function restoreCounter(formData: FormData) {
+/** 前に出た答え（履歴）の1つを、いまの答えに戻す。いまの答えは履歴に回す。保存できなかったときは理由を返す（画面がその答えの下に知らせる） */
+export async function restoreCounter(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("counter");
   const id = String(formData.get("id"));
   // 位置ではなく中身で探す（別のタブでAIの別案を頼むと履歴の並びがずれるため）
   const entry = String(formData.get("entry") ?? "");
   const { data: b } = await supabase.from("brakes").select("id, row_id, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
-  if (!b) return;
-  if (b.counter_message && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return; } // 封をした答えは戻さない
+  if (!b) { revalidatePath("/sheet/counter"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
+  if (b.counter_message && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return { ok: false }; } // 封をした答えは戻さない
   const hist = ((b.counter_history as string[] | null) ?? []).slice();
   const idx = hist.lastIndexOf(entry);
-  if (!entry || idx < 0) { revalidatePath("/sheet/counter"); return; }
+  if (!entry || idx < 0) { revalidatePath("/sheet/counter"); return { ok: false }; }
   const picked = decodeCounter(hist[idx]);
   hist.splice(idx, 1);
   if (b.counter_message) hist.push(encodeCounter({ c: b.counter_message as string, b: (b.because as string | null) ?? null, t: (b.because_tag as string | null) ?? null, a: (b.counter_by as string | null) ?? null }));
-  await supabase.from("brakes").update({
+  // 保存できなかったとき（失敗、または1行も変わらなかった）は、戻したことにしない。見直しの記録・操作の記録も残さない
+  const { data: saved, error: saveErr } = await supabase.from("brakes").update({
     counter_message: cut(picked.c, MAX.value), because: picked.b ? cut(picked.b, MAX.value) : null,
     // メンバーは「事実」を付けられない（直すときと同じ。戻した答えも「確認中」にして担当者の承認を待つ）
     because_tag: picked.t && TAGS.includes(picked.t) ? (isMember(profile) && picked.t === "fact" ? "verify" : picked.t) : "hypothesis",
     counter_by: picked.a === "customer" ? "customer" : "ai", counter_approved_at: null, counter_history: hist.slice(-5),
-  }).eq("id", id);
+  }).eq("id", id).select("id");
+  if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
   await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "fix", before_text: b.counter_message, after_text: picked.c, reviewer_id: user.id });
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "counter.save", payload: { action: "restore" } });
   revalidatePath("/sheet/counter");
+  return { ok: true };
 }
-

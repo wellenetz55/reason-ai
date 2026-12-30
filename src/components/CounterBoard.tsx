@@ -24,7 +24,7 @@ function WithHoles({ text }: { text: string }) {
 }
 
 /** 前に出た答え（履歴）から選んで戻す */
-function HistoryPick({ b }: { b: CounterBrake }) {
+function HistoryPick({ b, act }: { b: CounterBrake; /** 「この答えに戻す」を送る（保存できなかったときの知らせは呼び出し側が出す） */ act: (fd: FormData) => Promise<void> }) {
   if (b.counter_history.length === 0) return null;
   return (
                             <details className="mt-3 text-[12px]">
@@ -35,7 +35,7 @@ function HistoryPick({ b }: { b: CounterBrake }) {
                                   <li key={i} className="rounded-[var(--radius)] border hairline bg-paper-2 px-3 py-2">
                                     <p className="text-[13px] text-ink leading-snug"><span className="text-[11px] text-ink-3 mr-1.5">⑤</span>{e.c}</p>
                                     {e.b && <p className="text-[12px] text-ink-2 leading-snug mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">⑥ なぜなら</span>{e.b}</p>}
-                                    <form action={restoreCounter} className="mt-1.5">
+                                    <form action={act} className="mt-1.5">
                                       <input type="hidden" name="id" value={b.id} /><input type="hidden" name="entry" value={b.counter_history[i]} />
                                       <button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">この答えに戻す</button>
                                     </form>
@@ -71,6 +71,8 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
   const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
   // 「このままでよい」「承認を外す」：保存できなかったときだけ、その答えの下に知らせる
   const quick = (id: string) => async (fd: FormData) => { const res = await saveCounterWithResult(fd); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
+  // 「この答えに戻す」も同じ（保存できなかったときだけ、その答えの下に知らせる）
+  const restore = (id: string) => async (fd: FormData) => { const res = await restoreCounter(fd); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
   const byRow = new Map<string, CounterBrake[]>();
   for (const b of brakes) { const l = byRow.get(b.row_id) ?? []; l.push(b); byRow.set(b.row_id, l); }
   const shown = rows.filter((r) => byRow.has(r.id));
@@ -132,12 +134,13 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                             {b.counter_approved_at && !b.sealed && <form action={quick(b.id)}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="reopen" /><button className="btn-text text-xs" type="submit">承認を外す</button></form>}
                           </div>
                           {err?.at === b.id && <p role="alert" className="text-[13px] text-warm mt-2">{err.text}</p>}
-                          {!b.sealed && <HistoryPick b={b} />}
+                          {!b.sealed && <HistoryPick b={b} act={restore(b.id)} />}
                         </>
                       ) : (
                         <>
                           <button type="button" data-edit onClick={() => { setErr(null); setEditing(b.id); }} className="text-[14px] text-warm hover:underline underline-offset-4 text-left">それなら…？　← 先回りの答えを書く</button>
-                          <HistoryPick b={b} />
+                          {err?.at === b.id && <p role="alert" className="text-[13px] text-warm mt-2">{err.text}</p>}
+                          <HistoryPick b={b} act={restore(b.id)} />
                         </>
                       )}
                     </div>
