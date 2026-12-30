@@ -9,7 +9,7 @@ export type StartCompany = { name: string; applied_at: string | null; contracted
  * 「ここから、8週間が始まるまで」：申込 → 契約 → 入金 → キックオフ日 の進み具合と、いまやること。
  * 申込前は診断結果ページの下に、申込後はホームに出す。
  */
-export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = false, heading = true, actionFirst = false, kickoffDone = false }: { company: StartCompany; chosenDate: string | null; dates: string[]; expiresAt: string | null; preview?: boolean; heading?: boolean; actionFirst?: boolean; kickoffDone?: boolean }) {
+export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = false, heading = true, actionFirst = false, kickoffDone = false, applyFailed = false }: { company: StartCompany; chosenDate: string | null; dates: string[]; expiresAt: string | null; preview?: boolean; heading?: boolean; actionFirst?: boolean; kickoffDone?: boolean; /** 「申し込む」を押したが受け付けられなかった */ applyFailed?: boolean }) {
   // 運営が段階を飛ばして記録しても矛盾しないよう、後の段階が済んでいれば前の段階も済みとみなす
   const paid = !!company.paid_at;
   const contracted = paid || !!company.contracted_at;
@@ -32,6 +32,7 @@ export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = 
                 <form data-admin-only action={preview ? undefined : applyProgram} className="mt-5">
                   <button type="submit" disabled={preview} className="w-full sm:w-auto sm:min-w-[380px] rounded-[var(--radius)] bg-warm text-on-accent serif text-[20px] sm:text-[22px] font-semibold px-10 py-5 shadow-[0_6px_20px_rgba(0,0,0,0.15)] hover:brightness-110 active:translate-y-px disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-navy">このプログラムに申し込む →</button>
                 </form>
+                {applyFailed && <p role="alert" data-admin-only className="mt-4 text-sm text-warm font-semibold max-w-[36em] mx-auto">お申し込みを受け付けられませんでした。少し待って、もう一度ボタンを押してください。続くときは「ベレネッツに質問を残す」からお知らせください。</p>}
                 <p className="text-[12px] text-ink-2 mt-4">ボタンを押した時点では費用は発生しません。契約書の内容を確認してからのご契約です。</p>
               </div>
             </>

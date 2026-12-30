@@ -23,7 +23,7 @@ const STEPS3 = [
  * お客様に見せる「適合診断の結果」の本体。お客様の画面と、ベレネッツのプレビューで同じものを使う。
  * preview のときは申込・日程のボタンを押せなくする。
  */
-export function DiagnosisView({ company, d, preview = false, kickoff }: { company: DiagnosisCompany; d: DiagnosisData; preview?: boolean; kickoff?: { candidates: string[]; chosen: string | null } }) {
+export function DiagnosisView({ company, d, preview = false, kickoff, applyFailed = false }: { company: DiagnosisCompany; d: DiagnosisData; preview?: boolean; kickoff?: { candidates: string[]; chosen: string | null }; /** 「申し込む」を押したが受け付けられなかった */ applyFailed?: boolean }) {
   const seeds = (d.seeds ?? []) as Seed[];
   const brakes = (d.brakes ?? []) as Brake[];
   const fit = (d.fit_reasons ?? []) as Fit[];
@@ -304,7 +304,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff }: { compan
             {applyClosed ? <p className="mt-1">お申し込みの期限{applyBy ? <>（<span className="num font-semibold">{applyBy}</span>）</> : null}は過ぎました。</p> : <p className="mt-1">お申し込みは、{applyBy ? <><span className="num font-semibold">{applyBy}</span>まで</> : <>この結果の公開から<span className="font-semibold">1か月以内</span></>}にお願いします。申し込むと2営業日以内に契約書と請求書が届き、入金の確認後に、このアプリのホームでキックオフの日を選べます。</p>}
             <p className="mt-1">費用と返金保証は、{applyClosed ? "この下" : "下の申し込みボタンのすぐ下"}にあります。オプションの御社専用AIは別料金（月額）で、ご希望の場合に別途ご案内します。</p>
           </div>
-          <ProgramStart company={company} chosenDate={chosenDate} dates={dates} expiresAt={d.expires_at ?? null} preview={preview} />
+          <ProgramStart company={company} chosenDate={chosenDate} dates={dates} expiresAt={d.expires_at ?? null} preview={preview} applyFailed={applyFailed} />
         </section>
       )}
       {(company.status !== "diagnosed" || applied) && (
