@@ -124,7 +124,11 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
     </details>
   );
 
-  if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? (rows.some((r) => dmap.has(r.id)) ? "いま決める組はありません。" : `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。`) : "言い直しが必要な組はありません。"}</p>{aiOkBlock}{decidedBlock}{droppedBlock}</>;
+  // 印がつかず、どの一覧・どの枠にも出ない組（レビューの記録はあり、まだ決めておらず、言い直し案も無い）。数と居場所を知らせる（書いた組が消えたように見えないように）
+  const quiet = flagged.filter((x) => x.d && x.d.resolved == null && !x.d.suggestion_value && !x.show && !x.okShow).length;
+  const quietNote = quiet > 0 && <p className="mt-6 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">印がつかなかった組が <span className="num font-semibold text-ink">{quiet}</span> 組あります。この画面の一覧には出ませんが、消えてはいません（文は STEP 1 の一覧で見られます）。これらの組は、何もしなくて構いません。</p>;
+
+  if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? (rows.some((r) => dmap.has(r.id)) ? "いま決める組はありません。" : `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。`) : "言い直しが必要な組はありません。"}</p>{quietNote}{aiOkBlock}{decidedBlock}{droppedBlock}</>;
   return (
     <>
     <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。</p>
@@ -210,6 +214,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         </li>
       ))}
     </ol>
+    {quietNote}
     {aiOkBlock}
     {decidedBlock}
     {droppedBlock}
