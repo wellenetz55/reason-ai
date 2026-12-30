@@ -6,7 +6,7 @@ import { ClearQuery } from "@/components/ClearQuery";
 const fmt = (iso: string) => new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default async function AskPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   const error = (await searchParams)?.error === "1" ? await readFlash("ask") : null;
   const { data: qs } = await supabase.from("questions_to_operator").select("*").eq("company_id", company.id).order("created_at", { ascending: false });
   return (
@@ -24,7 +24,8 @@ export default async function AskPage({ searchParams }: { searchParams: Promise<
         {(qs ?? []).map((q) => (
           <li key={q.id} className="text-sm">
             <div className="rounded-[var(--radius)] bg-paper-2 px-5 py-4">
-              <p className="text-[11px] text-ink-3">あなたの質問 · <span className="num">{fmt(q.created_at)}</span></p>
+              {/* 一覧には会社の全員の質問が出る。自分が書いたものだけ「あなたの質問」と出す（ベレネッツの閲覧モードでも「あなたの」と出さない） */}
+              <p className="text-[11px] text-ink-3">{q.created_by === user.id ? "あなたの質問" : "御社からの質問"} · <span className="num">{fmt(q.created_at)}</span></p>
               <p className="whitespace-pre-line mt-1.5">{q.body}</p>
             </div>
             {q.answered_body ? (

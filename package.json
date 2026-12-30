@@ -1,6 +1,6 @@
 {
   "name": "reason-ai",
-  "version": "1.510.0",
+  "version": "1.511.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
