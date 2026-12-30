@@ -22,16 +22,28 @@ export async function requestBecauseDrafts() {
   const drafts = await aiGuard(supabase, company.id, user.id, "because.draft", () => draftBecause({ companyName: company.name, profile, rows: targets }));
   if (!drafts) { revalidatePath("/sheet/trust"); return; }
   const TAGS = ["fact", "verify", "hypothesis"];
+  // 実際に下書きが入った行だけを数える（AIが1組も返さない・保存できないときに、押しても何も起きなかったように見えないように）
+  let tried = 0, saved = 0, failed = 0;
   for (const d of drafts) {
     const t = targets.find((x) => x.id === d.id);
-    if (!t || !d.because) continue;
+    if (!t || typeof d.because !== "string" || !d.because.trim()) continue;
+    tried++;
     const patch: Record<string, unknown> = { because_phrase: d.because, because_tag: TAGS.includes(String(d.tag)) ? d.tag : "hypothesis", because_only_us: !!d.only_us, because_by: "ai", trust_axis: d.type ?? null };
     // お客様の体験価値は上書きしない（空のときだけAIの下書きを入れる）
     if (d.experience && !t.experience) patch.experience_value = d.experience;
     // AIを待つ間にお客様が「なぜなら」を書いていたら上書きしない（空のままの行だけに入れる）
-    await supabase.from("sheet_rows").update(patch).eq("id", d.id).eq("company_id", company.id).or("because_phrase.is.null,because_phrase.eq.");
+    const { data: upd, error: updErr } = await supabase.from("sheet_rows").update(patch).eq("id", d.id).eq("company_id", company.id).or("because_phrase.is.null,because_phrase.eq.").select("id");
+    if (updErr) failed++;
+    else if (upd?.length) saved++;
   }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.draft", payload: { n: drafts.length } });
+  // 1行も入らなかったとき：AIが使える下書きを返さなかった（empty）か、保存に失敗した（save）なら、画面で知らせる。
+  // AIを待つ間に御社がその行を書いていただけのときは、知らせは出さない（一覧にはもう文が入っている）
+  if (saved === 0 && (tried === 0 || failed > 0)) {
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.draft.error", payload: { msg: tried === 0 ? "empty" : "save" } });
+    revalidatePath("/sheet/trust");
+    return;
+  }
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.draft", payload: { n: saved } });
   revalidatePath("/sheet/trust");
 }
 
