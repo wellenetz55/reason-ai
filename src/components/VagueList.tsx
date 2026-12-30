@@ -54,8 +54,11 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   const decided = rows.map((r) => ({ r, d: dmap.get(r.id) })).filter((x) => x.d && (x.d.resolved === "accepted" || x.d.resolved === "kept"));
   // 「決定」は、AIの案のまま決めたときと、御社が書き直して決めたとき（AIの案が無い組も含む）の両方に付く。いまの文がAIの案と同じときだけ「AIの案で決定」と出す
   const same = (a: string | null, b: string | null) => cut(a ?? "", MAX.value).trim() === cut((b ?? "").trim(), MAX.value).trim();
-  const decidedLabel = (r: Row, d: Diag) => d.resolved === "kept" ? "初期案（自社入力）のまま"
-    : d.suggestion_value && same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience)) ? "AIの案で決定" : "御社で直して決定";
+  const sameAsAi = (r: Row, d: Diag) => !!d.suggestion_value && same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience));
+  // 「初期案のまま」は、はじめの文のまま決めた組にだけ出す。一度決めて（AIの案・御社の直し）から見直しで戻し、「いまの文のままにする」で決めた組
+  //（点数0で、前の案が残っている）は、はじめの文ではないので、いまの文がAIの案と同じなら「AIの案で決定」、違えば「いまの文のまま決定」と出す
+  const decidedLabel = (r: Row, d: Diag) => d.resolved === "kept" ? (d.vague_score === 0 && d.suggestion_value ? (sameAsAi(r, d) ? "AIの案で決定" : "いまの文のまま決定") : "初期案（自社入力）のまま")
+    : sameAsAi(r, d) ? "AIの案で決定" : "御社で直して決定";
   const decidedBlock = decided.length > 0 && (
     <details className="mt-10 rounded-[var(--radius)] border-2 border-navy overflow-hidden">
       <summary className="cursor-pointer list-none bg-navy text-on-accent px-5 py-4 flex flex-wrap items-center gap-x-4 gap-y-1 [&::-webkit-details-marker]:hidden">
