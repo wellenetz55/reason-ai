@@ -107,6 +107,8 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         </span>
         <span className="text-[12px] text-on-accent/85 shrink-0">▼ 開く／閉じる</span>
       </summary>
+      {/* ボタンを押すと何が起きるか・押さなくてもよいことを、ボタンのそばに書く（閲覧のみのときはボタンが出ないので、ボタンの説明も出さない） */}
+      <p className="px-5 pt-3 bg-paper text-[12px] text-ink-3 leading-relaxed">ここにある組は、何もしなくて構いません。<span data-admin-only data-edit>「このままでよい」を押すと、いまの文のまま「決めた組」に移ります（そこから「もう一度見直す」で戻せます）。「保留」は、いったん脇に置きます（この画面からは外れ、STEP 1 の一覧に「保留」として残ります）。「保留」のボタンは、確認セッションで封をした組には出ません。</span></p>
       <ul className="px-5 py-2 divide-y divide-hair bg-paper">
         {aiOkRows.map(({ r, dict, concrete }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
