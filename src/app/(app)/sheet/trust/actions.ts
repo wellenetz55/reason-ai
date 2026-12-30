@@ -7,6 +7,10 @@ import { requireStage } from "@/server/stageGuard";
 import { draftBecause } from "@/server/because";
 import { loadProfileContext } from "@/server/profile";
 import { aiGuard } from "@/server/aiGuard";
+import { BECAUSE_TYPES } from "@/lib/because";
+
+/** 根拠の種類は、決まった3つのどれかだけを保存する（それ以外の文字は入れない） */
+const axisOf = (v: unknown): string | null => BECAUSE_TYPES.find((t) => t.key === v)?.key ?? null;
 
 /** なぜならが空の行（最大10）に AI の下書きを付ける */
 export async function requestBecauseDrafts() {
@@ -28,7 +32,7 @@ export async function requestBecauseDrafts() {
     const t = targets.find((x) => x.id === d.id);
     if (!t || typeof d.because !== "string" || !d.because.trim()) continue;
     tried++;
-    const patch: Record<string, unknown> = { because_phrase: d.because, because_tag: TAGS.includes(String(d.tag)) ? d.tag : "hypothesis", because_only_us: !!d.only_us, because_by: "ai", trust_axis: d.type ?? null };
+    const patch: Record<string, unknown> = { because_phrase: d.because, because_tag: TAGS.includes(String(d.tag)) ? d.tag : "hypothesis", because_only_us: !!d.only_us, because_by: "ai", trust_axis: axisOf(d.type) };
     // お客様の体験価値は上書きしない（空のときだけAIの下書きを入れる）
     if (d.experience && !t.experience) patch.experience_value = d.experience;
     // AIを待つ間にお客様が「なぜなら」を書いていたら上書きしない（空のままの行だけに入れる）
@@ -97,7 +101,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
       patch.because_by = row.because_by;
     }
     patch.because_only_us = formData.get("only_us") === "1";
-    patch.trust_axis = String(formData.get("type") || "") || null;
+    patch.trust_axis = axisOf(formData.get("type"));
     review = { action: "fix", after: because };
   } else {
     // 画面で見ていた「なぜなら」と、いまの文が違う（別の画面でメンバーが直した等）ときは承認しない
