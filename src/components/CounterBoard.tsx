@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { saveCounter, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
+import { saveCounter, saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
 import { decodeCounter } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { BRAKE_KINDS, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
@@ -47,9 +47,28 @@ function HistoryPick({ b }: { b: CounterBrake }) {
   );
 }
 
+/** 「直す」の欄。中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文・選んだ印が消えないように。select は、失敗のたびに、選んだ値を初期値にして作り直す） */
+function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するたびに変わる数 */ rev: number }) {
+  const [c, setC] = useState(b.counter_message ?? "");
+  const [w, setW] = useState(b.because ?? "");
+  const [t, setT] = useState(b.because_tag);
+  return (
+    <>
+      <label className="block"><span className="text-[11px] text-ink-3">⑤ 先回りの答え</span>
+        <textarea name="counter" data-sealed data-seal-base={b.counter_message ?? ""} value={c} onChange={(e) => setC(e.target.value)} rows={3} required className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="お客様の言葉に、御社の言葉で答える（数字・条件・固有名詞を入れる）" /></label>
+      <label className="block"><span className="text-[11px] text-ink-3">⑥ なぜなら</span>
+        <textarea name="because" data-sealed data-seal-base={b.because ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="その答えが本当だと言える根拠（手順・体制・数字・資格・保証・実績）" /></label>
+      <select key={rev} name="tag" data-sealed={b.because_tag === "fact" ? "" : undefined} data-seal-base={b.because_tag ?? "hypothesis"} defaultValue={t} onChange={(e) => setT(e.target.value)} className="border-b hairline py-1 text-[13px] bg-transparent">
+        <option value="fact">事実（確認済み）</option><option value="verify">要確認（数字・条件を確かめたい）</option><option value="hypothesis">仮説（根拠なし）</option>
+      </select>
+    </>
+  );
+}
+
 /** 組ごとに、ブレーキ1枚ずつ ⑤先回りの答え と ⑥なぜなら を並べる。直す／承認／AIに別案 */
 export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: CounterBrake[] }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
   const byRow = new Map<string, CounterBrake[]>();
   for (const b of brakes) { const l = byRow.get(b.row_id) ?? []; l.push(b); byRow.set(b.row_id, l); }
   const shown = rows.filter((r) => byRow.has(r.id));
@@ -86,18 +105,13 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                     </div>
                     <div className={`pl-3 tag-line ${b.counter_message ? tagCls[b.because_tag] ?? "tag-hypo" : "tag-none"}`}>
                       {open ? (
-                        <form action={async (fd) => { await saveCounter(fd); setEditing(null); }} className="space-y-2">
+                        <form action={async (fd) => { const res = await saveCounterWithResult(fd); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: b.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="space-y-2">
                           <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
-                          <label className="block"><span className="text-[11px] text-ink-3">⑤ 先回りの答え</span>
-                            <textarea name="counter" data-sealed data-seal-base={b.counter_message ?? ""} defaultValue={b.counter_message ?? ""} rows={3} required className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="お客様の言葉に、御社の言葉で答える（数字・条件・固有名詞を入れる）" /></label>
-                          <label className="block"><span className="text-[11px] text-ink-3">⑥ なぜなら</span>
-                            <textarea name="because" data-sealed data-seal-base={b.because ?? ""} defaultValue={b.because ?? ""} rows={2} className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="その答えが本当だと言える根拠（手順・体制・数字・資格・保証・実績）" /></label>
-                          <select name="tag" data-sealed={b.because_tag === "fact" ? "" : undefined} data-seal-base={b.because_tag ?? "hypothesis"} defaultValue={b.because_tag} className="border-b hairline py-1 text-[13px] bg-transparent">
-                            <option value="fact">事実（確認済み）</option><option value="verify">要確認（数字・条件を確かめたい）</option><option value="hypothesis">仮説（根拠なし）</option>
-                          </select>
+                          <EditFields b={b} rev={err?.at === b.id ? err.n : 0} />
                           <p className="text-[11px] text-ink-3">分からない数字・固有名詞は「○」のまま残してください。○ が残っている答えは、まだ完成扱いになりません。</p>
                           {b.sealed && <SealReason />}
-                          <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
+                          {err?.at === b.id && <p role="alert" className="text-[13px] text-warm">{err.text}</p>}
+                          <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => { setErr(null); setEditing(null); }}>やめる</button></div>
                         </form>
                       ) : b.counter_message ? (
                         <>
@@ -111,7 +125,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                           </p>
                           <div className="flex flex-wrap gap-2 mt-2">
                             {!b.counter_approved_at && <form action={saveCounter}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={b.counter_message ?? ""} /><button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">このままでよい</button></form>}
-                            <button type="button" data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => setEditing(b.id)}>{hole ? "穴を埋める・直す" : "直す"}</button>
+                            <button type="button" data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => { setErr(null); setEditing(b.id); }}>{hole ? "穴を埋める・直す" : "直す"}</button>
                             {!b.sealed && <form action={redraftCounter} data-busy-timeout="300000"><input type="hidden" name="id" value={b.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">AIに別の答えを頼む</button></form>}
                             {b.counter_approved_at && !b.sealed && <form action={saveCounter}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="reopen" /><button className="btn-text text-xs" type="submit">承認を外す</button></form>}
                           </div>
@@ -119,7 +133,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                         </>
                       ) : (
                         <>
-                          <button type="button" data-edit onClick={() => setEditing(b.id)} className="text-[14px] text-warm hover:underline underline-offset-4 text-left">それなら…？　← 先回りの答えを書く</button>
+                          <button type="button" data-edit onClick={() => { setErr(null); setEditing(b.id); }} className="text-[14px] text-warm hover:underline underline-offset-4 text-left">それなら…？　← 先回りの答えを書く</button>
                           <HistoryPick b={b} />
                         </>
                       )}

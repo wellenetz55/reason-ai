@@ -91,20 +91,26 @@ export async function redraftCounter(formData: FormData) {
   revalidatePath("/sheet/counter");
 }
 
-/** ⑤⑥を 直す／承認する */
-export async function saveCounter(formData: FormData) {
+type Result = { ok: boolean; error?: string };
+const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
+
+/** ⑤⑥を 直す／承認する。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
+export async function saveCounter(formData: FormData) { await doSaveCounter(formData); }
+export async function saveCounterWithResult(formData: FormData): Promise<Result> { return doSaveCounter(formData); }
+
+async function doSaveCounter(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("counter");
   const id = String(formData.get("id"));
   const action = String(formData.get("action")); // fix | approve | reopen
   // メンバーは承認・承認を外すができない（直すだけ。直した答えは担当者の承認待ち）
-  if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/counter"); return; }
+  if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/counter"); return { ok: false, error: "承認・承認を外すは担当者が行います。" }; }
   const { data: b } = await supabase.from("brakes").select("id, row_id, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
-  if (!b) return;
+  if (!b) { revalidatePath("/sheet/counter"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
   if (action === "fix") {
     const counter = cut(String(formData.get("counter") || "").trim(), MAX.value);
     const because = cut(String(formData.get("because") || "").trim(), MAX.value);
     const tag = String(formData.get("tag") || "hypothesis");
-    if (!counter) return;
+    if (!counter) { revalidatePath("/sheet/counter"); return { ok: false, error: "先回りの答えを入力してください（空白だけでは保存できません）。" }; }
     // 実際に保存する根拠タグ（メンバーは「事実」を付けられず「確認中」になる）。封の確認もこの値で行う（事実→確認中の格下げを記録なしにしない）
     // メンバーが文も印も変えずに送ったときは、元の「事実」を保つ。文を変えた答えや、新しく「事実」にするのは担当者の確認が要るので「確認中」
     const textChanged = nl(counter) !== nl(b.counter_message) || nl(because) !== nl(b.because);
@@ -120,20 +126,23 @@ export async function saveCounter(formData: FormData) {
     // 直す前の答えも履歴に残す（直したあとで、前の答えに戻したくなったとき用）
     const changed = !!b.counter_message && (nl(b.counter_message) !== counter || nl(b.because) !== because);
     const history = changed ? [...((b.counter_history as string[] | null) ?? []), encodeCounter({ c: b.counter_message as string, b: (b.because as string | null) ?? null, t: (b.because_tag as string | null) ?? null, a: (b.counter_by as string | null) ?? null })].slice(-5) : undefined;
-    await supabase.from("brakes").update({ counter_message: counter, because: because || null, because_tag: savedTag, counter_by: "customer", counter_approved_at: isMember(profile) ? null : new Date().toISOString(), ...(history ? { counter_history: history } : {}) }).eq("id", id);
+    // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。編集欄は閉じず、書いた文を残す。見直しの記録も残さない
+    const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_message: counter, because: because || null, because_tag: savedTag, counter_by: "customer", counter_approved_at: isMember(profile) ? null : new Date().toISOString(), ...(history ? { counter_history: history } : {}) }).eq("id", id).select("id");
+    if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "fix", before_text: b.counter_message, after_text: counter, reviewer_id: user.id });
   } else if (action === "approve") {
     // 画面で見ていた答えと、いまの答えが違う（別のタブでAIの別案などに変わった）ときは承認しない
-    if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message)) { revalidatePath("/sheet/counter"); return; }
+    if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message)) { revalidatePath("/sheet/counter"); return { ok: false }; }
     await supabase.from("brakes").update({ counter_approved_at: new Date().toISOString() }).eq("id", id);
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "approve", before_text: b.counter_message, after_text: b.counter_message, reviewer_id: user.id });
   } else if (action === "reopen") {
     // 封をした答えは「承認を外す」で封の外に出さない（外すと理由なしで書き換えられるようになるため）
-    if (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b))) { revalidatePath("/sheet/counter"); return; }
+    if (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b))) { revalidatePath("/sheet/counter"); return { ok: false }; }
     await supabase.from("brakes").update({ counter_approved_at: null }).eq("id", id);
-  } else return;
+  } else return { ok: false };
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "counter.save", payload: { action } });
   revalidatePath("/sheet/counter");
+  return { ok: true };
 }
 
 /** 前に出た答え（履歴）の1つを、いまの答えに戻す。いまの答えは履歴に回す */
