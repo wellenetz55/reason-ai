@@ -36,6 +36,24 @@ export async function isStep0Ready(supabase: SupabaseClient, companyId: string):
   return (docs ?? 0) > 0 || (items ?? 0) > 0;
 }
 
+/**
+ * STEP 2「まとめて絞る」が一通り終わっているか（ホームの案内用）。STEP 2 の画面（merge/page.tsx の done）と同じ見方：
+ * 使っている組のすべてにレビューか御社の決定の記録があり、未対応（未決で、点数が1以上かAIの案が残っている組）が無い。
+ * 読み取りに失敗したときは「終わっていない」として扱う（これまでの案内のまま）。
+ */
+export async function isMergeDone(supabase: SupabaseClient, companyId: string): Promise<boolean> {
+  const [{ data: rows, error: rowsErr }, { data: diags, error: diagsErr }] = await Promise.all([
+    supabase.from("sheet_rows").select("id, value_raw").eq("company_id", companyId).eq("status", "active"),
+    supabase.from("row_diagnoses").select("row_id, vague_score, suggestion_value, resolved, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
+  ]);
+  if (rowsErr || diagsErr) return false;
+  const activeIds = new Set((rows ?? []).map((r) => r.id));
+  const dlist = (diags ?? []).filter((d) => activeIds.has(d.row_id));
+  const open = dlist.filter((d) => d.resolved == null && (Number(d.vague_score) >= 1 || !!d.suggestion_value)).length;
+  const reviewedAll = (rows ?? []).filter((r) => r.value_raw).every((r) => dlist.some((d) => d.row_id === r.id));
+  return dlist.length > 0 && open === 0 && reviewedAll;
+}
+
 /** いま進める段階（ホームの「いま進めること」と左メニューの点滅に使う）。3〜5週目だけは進み具合を見て決める */
 export async function loadNowStep(supabase: SupabaseClient, companyId: string, status: string, pairs: number) {
   if (status !== "week3_5") return currentStep(status, pairs);

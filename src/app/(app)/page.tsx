@@ -4,8 +4,8 @@ import { requireCustomer, isMember } from "@/lib/session";
 import { STAGES, NOT_READY } from "@/lib/stages";
 import { ProgramStart } from "@/components/ProgramStart";
 import { loadKickoff } from "@/server/kickoff";
-import { isStep0Ready, loadNowStep } from "@/server/gates";
-import { loadPendingCandidates, loadMeetingNote } from "@/server/meetingNext";
+import { isStep0Ready, loadNowStep, isMergeDone } from "@/server/gates";
+import { loadPendingCandidates, loadMeetingNote, loadMeetingAfter } from "@/server/meetingNext";
 import { KickoffPicker } from "@/components/KickoffPicker";
 import { chooseMeeting, requestOtherDates } from "@/app/(app)/meetings/actions";
 import { chooseKickoff } from "@/app/(app)/diagnosis/actions";
@@ -70,6 +70,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const step = step0Ready
     ? await loadNowStep(supabase, company.id, company.status, rows)
     : { key: "step0", title: "会社資料を上げる", body: "まず、会社案内やWebサイトを登録するか、御社の説明を入れてください。AIはここを土台に下書きを作るので、空のままでは次の段階（提供価値の書き出し）が開きません。" };
+  // STEP 2 を一通り終えた会社に、済んだ作業を「いま進めること」として出し続けない（次は面談だと分かるように。STEP 2 の画面の案内と同じ内容。面談が実施済みなら出さない）
+  if (step0Ready && company.status === "week1_2" && step.key === "merge" && (await isMergeDone(supabase, company.id)) && !(await loadMeetingAfter(supabase, company.id, "merge"))?.held) {
+    step.body = "「まとめて絞る」は、一通り終わりました。次は、確認セッション①（ベレネッツとの面談）で、絞った言葉を一緒に確認します。面談のあと、ベレネッツが次のステップ（STEP 3）を開きます。それまでの間も、STEP 1・2 に戻って足したり磨き直したりして構いません。";
+  }
   // キックオフ前（onboarding）は、STEP 0 の進み具合で案内を変える（資料を上げ終えた会社に、済んだことを次の一歩として出し続けない）
   if (step0Ready && company.status === "onboarding") {
     const { data: pi, error: piErr } = await supabase.from("profile_items").select("key, status, source").eq("company_id", company.id);
