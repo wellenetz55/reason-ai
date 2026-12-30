@@ -112,6 +112,10 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
             <button className="btn-primary" type="submit">1組足す</button>
             <span className="text-[12px] text-ink-3">体験価値は後から埋めてもかまいません（提供価値・体験価値はそれぞれ500字まで）</span>
           </div>
+          {/* 面ごとの例が無い面では、はじめての方に「1組」の形が伝わるよう、書き方の例を1つ出す（どの面にも当てはまる形だけ。問いの中身ではない） */}
+          {!tpl?.helper_examples?.trim() && (
+            <p className="mt-3 text-[12px] text-ink-3 leading-relaxed max-w-[44em]">書き方の例：御社は「見積もりを、ご依頼の当日に出すことができる」。だから、お客様は「社内の検討を止めずに進められると感じることができる」。　小さなこと・当たり前に思えることで構いません。</p>
+          )}
         </form>
 
         <AiNotice message={aiErr} />
