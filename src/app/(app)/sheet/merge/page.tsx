@@ -49,11 +49,15 @@ export default async function Page() {
   const dropped = (rows ?? []).filter((r) => r.status === "dropped");
   const shownIds = new Set(active.map((r) => r.id));
   const dlist = (diags ?? []).filter((d) => shownIds.has(d.row_id)).map((d) => ({ ...d, issues: (d.issues ?? []) as string[] }));
-  const lastChecked = dlist.map((d) => d.checked_at).sort().at(-1);
+  // 「最終レビュー」は、AIが実際にレビューした記録だけで数える。AIのレビュー前に御社が決めた組にも記録の行ができ、決めた時刻が入るが、
+  // それはAIのレビューではない（御社が決めただけの行は、決定済み・点数0・指摘なし・案なし・前の案なし）
+  const byAi = (d: (typeof dlist)[number]) => d.resolved == null || Number(d.vague_score) > 0 || d.issues.length > 0 || !!d.suggestion_value || (Array.isArray(d.redraft_history) && d.redraft_history.length > 0);
+  const lastChecked = dlist.filter(byAi).map((d) => d.checked_at).sort().at(-1);
+  const reviewLabel = lastChecked ? "AIにもう一度レビューしてもらう" : "入力した組をAIにレビューしてもらう";
   const open = dlist.filter((d) => d.resolved == null && d.vague_score >= 1).length;
-  // レビューを一度行い、未対応の組が残っていなければ「まとめて絞る」は一通り終わり
+  // レビューか御社の決定を一度行い、未対応の組が残っていなければ「まとめて絞る」は一通り終わり
   const reviewedAll = active.filter((r) => r.value_raw).every((r) => dlist.some((d) => d.row_id === r.id));
-  const done = !!lastChecked && open === 0 && reviewedAll;
+  const done = dlist.length > 0 && open === 0 && reviewedAll;
   // 「AIにレビューしてもらう」で実際にAIへ送られる組の数（サーバ側 runVagueCheck と同じ数え方：決めた組・AIが問題なしとした組は送らない）
   const dById = new Map(dlist.map((d) => [d.row_id, d]));
   const reviewable = active.filter((r) => {
@@ -80,13 +84,13 @@ export default async function Page() {
               <p className="text-sm text-ink-2 mt-1 max-w-[40em]">入力した提供価値・体験価値を、選ばれる理由AIが1組ずつレビューします。「どの会社でも言える言葉になっていないか」「数字や固有名詞があるか」「体験価値が機能の言い換えになっていないか」を見て、ふわっとしている組には言い直し案を出します。直すかどうかは御社が決めます。どの会社でも言える語には、レビュー前から黄色の印がつきます。</p>
             </div>
             <form action={runVagueCheck} data-busy-timeout="300000" data-busy-label="AIがレビューしています。数分かかることがあります。このままお待ちください…">
-              <button className="btn-primary" type="submit" disabled={reviewable === 0}>{lastChecked ? "AIにもう一度レビューしてもらう" : "入力した組をAIにレビューしてもらう"}</button>
+              <button className="btn-primary" type="submit" disabled={reviewable === 0}>{reviewLabel}</button>
             </form>
           </div>
           {active.length > 0 && reviewable === 0 && <p className="text-[12px] text-ink-2 mt-2 max-w-[40em]">AIにレビューを頼める組は、いまありません（御社が決めた組と、AIが「このままで通用する」と判断した組は、もう一度レビューしません）。<span data-admin-only>AIの言い直し案が出ていた組は、下の「決めた組」で「もう一度見直す」を押すと、もう一度頼めます。</span></p>}
           <AiNotice message={aiErr} />
           {lastChecked && <p className="text-[12px] text-ink-3 mt-2 num">最終レビュー {fmtMeeting(lastChecked)}　未対応 {open} 組</p>}
-          {lastChecked && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、あと <span className="num font-semibold">{unreviewed}</span> 組あります（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）。上の「AIにもう一度レビューしてもらう」を押すと、残りの組をレビューします。すべての組のレビューが済み、印のついた組をすべて決めると、次に進む案内が出ます。</p>}
+          {dlist.length > 0 && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、あと <span className="num font-semibold">{unreviewed}</span> 組あります{lastChecked ? "（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）" : ""}。上の「{reviewLabel}」を押すと、{lastChecked ? "残りの組" : "その組"}をレビューします。すべての組のレビューが済み、印のついた組をすべて決めると、次に進む案内が出ます。</p>}
           <VagueList rows={active} diags={dlist} dropped={dropped} redraftError={redraftErr} unreviewed={unreviewed} />
         </section>
 
