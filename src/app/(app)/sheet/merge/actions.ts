@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyOperators } from "@/server/notify";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decodeVague, type VagueEntry } from "@/lib/history";
+import { editedAfterReview } from "@/server/reviewedText";
 
 /**
  * 「まとめて絞る」が一通り終わった（レビュー済みで未対応の組が0）なら、ベレネッツに
@@ -179,9 +180,11 @@ export async function redraftDiagnosis(formData: FormData) {
   const [summary, { data: row }, { data: d }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("id", rowId).eq("company_id", company.id).maybeSingle(),
-    supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history").eq("row_id", rowId).maybeSingle(),
+    supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history, checked_at, resolved, vague_score").eq("row_id", rowId).maybeSingle(),
   ]);
   if (!row?.value_raw) return;
+  // 前のレビューのあとで文が直されていた組か（そのときの案は、直す前の文へのもの）
+  const edited = d && Number(d.vague_score) >= 1 ? (await editedAfterReview(supabase, [row], [{ row_id: row.id, checked_at: d.checked_at as string, resolved: d.resolved as string | null }])).has(row.id) : false;
   const prev = histWithCurrent(d?.redraft_history, d?.suggestion_value as string | null, d?.suggestion_experience as string | null);
   const results = await aiGuard(supabase, company.id, user.id, "vague_check.redraft", () => diagnoseRows({ companyName: company.name, summary, rows: [{ id: row.id, value: row.value_raw as string, experience: row.experience_value_v1, target: row.target, avoid: prev.map((h) => h.v) }] }));
   const r = results?.find((x) => x.id === row.id);
@@ -191,9 +194,10 @@ export async function redraftDiagnosis(formData: FormData) {
     revalidatePath("/sheet/merge");
     return;
   }
+  // 文が直されていた組は、AIが案を返さなくても、直す前の文への案を引き継がない（古い案が「AIの言い直し案」として残るため）
   const rec = {
     row_id: row.id, vague_score: Math.max(1, Math.min(3, Number(r.vague_score) || 1)), issues: (r.issues ?? []).slice(0, 3),
-    suggestion_value: r.suggestion_value || d?.suggestion_value || null, suggestion_experience: r.suggestion_experience || d?.suggestion_experience || null,
+    suggestion_value: r.suggestion_value || (edited ? null : d?.suggestion_value) || null, suggestion_experience: r.suggestion_experience || (edited ? null : d?.suggestion_experience) || null,
     resolved: null, checked_at: new Date().toISOString(), redraft_history: prev,
   };
   // AIを待つ間に別の画面でこの組を決めていたら、決定を「未決」に戻さない

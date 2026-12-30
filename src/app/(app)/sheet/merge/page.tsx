@@ -19,6 +19,7 @@ import { lastAiError } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { loadMeetingAfter } from "@/server/meetingNext";
 import { MeetingNextBlock } from "@/components/MeetingNext";
+import { editedAfterReview } from "@/server/reviewedText";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
@@ -51,7 +52,9 @@ export default async function Page() {
   // 保留にした組は、この画面の一覧には出ない（STEP 1 の一覧に「保留」として残る）。押したあと消えたように見えないよう、数と行き先を知らせる
   const heldCount = (rows ?? []).filter((r) => r.status === "held").length;
   const shownIds = new Set(active.map((r) => r.id));
-  const dlist = (diags ?? []).filter((d) => shownIds.has(d.row_id)).map((d) => ({ ...d, issues: (d.issues ?? []) as string[] }));
+  // AIのレビューのあとで文が直された組（STEP 1 の「直す」など）。AIの指摘・点数・案は直す前の文へのものなので、一覧でそう分かるように出す
+  const edited = await editedAfterReview(supabase, active, (diags ?? []).filter((d) => shownIds.has(d.row_id) && Number(d.vague_score) >= 1));
+  const dlist = (diags ?? []).filter((d) => shownIds.has(d.row_id)).map((d) => ({ ...d, issues: (d.issues ?? []) as string[], edited: edited.has(d.row_id) }));
   // 「最終レビュー」は、AIが実際にレビューした記録だけで数える。AIのレビュー前に御社が決めた組にも記録の行ができ、決めた時刻が入るが、
   // それはAIのレビューではない（御社が決めただけの行は、決定済み・点数0・指摘なし・案なし・前の案なし）
   const byAi = (d: (typeof dlist)[number]) => d.resolved == null || Number(d.vague_score) > 0 || d.issues.length > 0 || !!d.suggestion_value || (Array.isArray(d.redraft_history) && d.redraft_history.length > 0);
