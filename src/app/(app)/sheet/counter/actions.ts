@@ -135,12 +135,15 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
   } else if (action === "approve") {
     // 画面で見ていた答えと、いまの答えが違う（別のタブでAIの別案などに変わった）ときは承認しない
     if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message)) { revalidatePath("/sheet/counter"); return { ok: false }; }
-    await supabase.from("brakes").update({ counter_approved_at: new Date().toISOString() }).eq("id", id);
+    // 保存できなかったとき（失敗、または1行も変わらなかった）は、承認したことにしない。見直しの記録・操作の記録も残さない
+    const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_approved_at: new Date().toISOString() }).eq("id", id).select("id");
+    if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "approve", before_text: b.counter_message, after_text: b.counter_message, reviewer_id: user.id });
   } else if (action === "reopen") {
     // 封をした答えは「承認を外す」で封の外に出さない（外すと理由なしで書き換えられるようになるため）
     if (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b))) { revalidatePath("/sheet/counter"); return { ok: false }; }
-    await supabase.from("brakes").update({ counter_approved_at: null }).eq("id", id);
+    const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_approved_at: null }).eq("id", id).select("id");
+    if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
   } else return { ok: false };
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "counter.save", payload: { action } });
   revalidatePath("/sheet/counter");

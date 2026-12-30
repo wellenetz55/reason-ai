@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { saveCounter, saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
+import { saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
 import { decodeCounter } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { BRAKE_KINDS, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
@@ -69,6 +69,8 @@ function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するた�
 export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: CounterBrake[] }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
+  // 「このままでよい」「承認を外す」：保存できなかったときだけ、その答えの下に知らせる
+  const quick = (id: string) => async (fd: FormData) => { const res = await saveCounterWithResult(fd); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
   const byRow = new Map<string, CounterBrake[]>();
   for (const b of brakes) { const l = byRow.get(b.row_id) ?? []; l.push(b); byRow.set(b.row_id, l); }
   const shown = rows.filter((r) => byRow.has(r.id));
@@ -124,11 +126,12 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                             {b.sealed && <SealBadge label={b.sealed} />}
                           </p>
                           <div className="flex flex-wrap gap-2 mt-2">
-                            {!b.counter_approved_at && <form action={saveCounter}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={b.counter_message ?? ""} /><button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">このままでよい</button></form>}
+                            {!b.counter_approved_at && <form action={quick(b.id)}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={b.counter_message ?? ""} /><button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">このままでよい</button></form>}
                             <button type="button" data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => { setErr(null); setEditing(b.id); }}>{hole ? "穴を埋める・直す" : "直す"}</button>
                             {!b.sealed && <form action={redraftCounter} data-busy-timeout="300000"><input type="hidden" name="id" value={b.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">AIに別の答えを頼む</button></form>}
-                            {b.counter_approved_at && !b.sealed && <form action={saveCounter}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="reopen" /><button className="btn-text text-xs" type="submit">承認を外す</button></form>}
+                            {b.counter_approved_at && !b.sealed && <form action={quick(b.id)}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="reopen" /><button className="btn-text text-xs" type="submit">承認を外す</button></form>}
                           </div>
+                          {err?.at === b.id && <p role="alert" className="text-[13px] text-warm mt-2">{err.text}</p>}
                           {!b.sealed && <HistoryPick b={b} />}
                         </>
                       ) : (
