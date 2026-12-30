@@ -35,10 +35,11 @@ async function claimsOf(supabase: Sb, companyId: string, rowId: string) {
 export async function addEvidence(formData: FormData) {
   const { supabase, company, user, profile } = await requireStage("evidence");
   const rowId = String(formData.get("row_id") ?? "");
-  if (!(await ownRow(supabase, company.id, rowId))) return;
+  // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残る）
+  if (!(await ownRow(supabase, company.id, rowId))) { back(); return; }
   const content = cut(String(formData.get("content") ?? "").trim(), 2000);
   const kind = String(formData.get("kind") ?? "");
-  if (!content || !KIND_SET.has(kind)) return;
+  if (!content || !KIND_SET.has(kind)) { back(); return; }
   const ref = String(formData.get("claim_ref") ?? "");
   const what = cut(String(formData.get("what") ?? "").trim(), 600);
   // どの主張かは、その組のいまの主張から決める（他の組のブレーキは選べない。主張の文の指紋もつける）
