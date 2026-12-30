@@ -4,6 +4,7 @@ import { findVague, hasConcrete } from "@/lib/vague";
 import { resolveDiagnosis, resolveDiagnosisWithResult, redraftDiagnosis, reopenDiagnosis, restoreDiagnosis } from "@/app/(app)/sheet/merge/actions";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
+import { MAX, cut } from "@/lib/limits";
 
 /** AIのふわっと度（1〜3）の言葉。0 は印なし */
 const VAGUE_LABEL: Record<number, string> = { 1: "少しふわっとしている", 2: "ふわっとしている", 3: "どの会社でも言える言葉" };
@@ -46,7 +47,10 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
 
   // 決めた組（この案で決定／初期案のまま）。一覧からは消えるが、行はシートに残っている。ここで見直せる
   const decided = rows.map((r) => ({ r, d: dmap.get(r.id) })).filter((x) => x.d && (x.d.resolved === "accepted" || x.d.resolved === "kept"));
-  const DECIDED_LABEL: Record<string, string> = { accepted: "AIの案で決定", kept: "初期案（自社入力）のまま" };
+  // 「決定」は、AIの案のまま決めたときと、御社が書き直して決めたとき（AIの案が無い組も含む）の両方に付く。いまの文がAIの案と同じときだけ「AIの案で決定」と出す
+  const same = (a: string | null, b: string | null) => cut(a ?? "", MAX.value).trim() === cut((b ?? "").trim(), MAX.value).trim();
+  const decidedLabel = (r: Row, d: Diag) => d.resolved === "kept" ? "初期案（自社入力）のまま"
+    : d.suggestion_value && same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience)) ? "AIの案で決定" : "御社で直して決定";
   const decidedBlock = decided.length > 0 && (
     <details className="mt-10 rounded-[var(--radius)] border-2 border-navy overflow-hidden">
       <summary className="cursor-pointer list-none bg-navy text-on-accent px-5 py-4 flex flex-wrap items-center gap-x-4 gap-y-1 [&::-webkit-details-marker]:hidden">
@@ -62,7 +66,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
             <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}</span>
-            <span className="text-[11px] text-ink-3 whitespace-nowrap">{DECIDED_LABEL[d!.resolved!] ?? d!.resolved}</span>
+            <span className="text-[11px] text-ink-3 whitespace-nowrap">{decidedLabel(r, d!)}</span>
             <form data-admin-only action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">もう一度見直す</button></form>
           </li>
         ))}
