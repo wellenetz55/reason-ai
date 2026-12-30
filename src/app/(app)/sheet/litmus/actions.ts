@@ -40,18 +40,24 @@ export async function requestLitmusDrafts() {
   // お客様のロールは scored_by=ai の行を書けないので、ここだけサーバ側（会社の行であることは上で確かめ済み）
   const admin = createAdminClient();
   let n = 0;
+  let matched = 0;
   for (const d of drafts) {
     if (!ids.has(d.id)) continue;
-    await admin.from("litmus_niche").upsert({ row_id: d.id, ai_q1: d.q1, ai_q2: d.q2, ai_note: d.note || "（判断の材料が足りません）" }, { onConflict: "row_id" });
+    matched++;
+    // 市場の仮判定を先に保存する。保存できなかった組は数えず、2問の側（ai_note）も書かない（書くと「仮判定済み」になり、次に押しても頼み直されない）
     const marks = d.marks as Partial<Record<AxisKey, number>>;
     if (Object.keys(marks).length) {
       const rec: Record<string, unknown> = { row_id: d.id, scored_by: "ai", scored_at: new Date().toISOString(), total: marketTotal(marks).total };
       for (const a of MARKET_AXES) rec[a.key] = a.key === "common_sense" ? (marks[a.key] ?? null)?.toString() ?? null : marks[a.key] ?? null;
-      await admin.from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });
+      const { error: mErr } = await admin.from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });
+      if (mErr) { console.error("litmus_market.upsert(ai)", mErr.code); continue; }
     }
+    const { error: nErr } = await admin.from("litmus_niche").upsert({ row_id: d.id, ai_q1: d.q1, ai_q2: d.q2, ai_note: d.note || "（判断の材料が足りません）" }, { onConflict: "row_id" });
+    if (nErr) { console.error("litmus_niche.upsert(ai)", nErr.code); continue; }
     n++;
   }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: n ? "litmus.draft" : "litmus.draft.error", payload: n ? { n } : { msg: "AIが仮判定を返しませんでした" } });
+  // 1組も保存できなかったときは、成功にせず知らせる（AIが返さなかったときと、保存に失敗したときを記録で分ける）
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: n ? "litmus.draft" : "litmus.draft.error", payload: n ? { n } : { msg: matched ? "save" : "AIが仮判定を返しませんでした" } });
   revalidatePath("/sheet/litmus");
 }
 
