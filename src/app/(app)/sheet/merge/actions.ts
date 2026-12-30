@@ -93,31 +93,41 @@ export async function runVagueCheck() {
   revalidatePath("/sheet/diverge");
 }
 
-/** 言い直し案を採用する／そのままでよいとする */
-export async function resolveDiagnosis(formData: FormData) {
+/** 言い直し案を採用する／そのままでよいとする。「一部自社で直す」からは結果を受け取り、保存できなかったときは編集欄を閉じずに理由を出す */
+export async function resolveDiagnosis(formData: FormData) { await doResolveDiagnosis(formData); }
+export async function resolveDiagnosisWithResult(formData: FormData): Promise<{ ok: boolean; error?: string }> { return doResolveDiagnosis(formData); }
+
+async function doResolveDiagnosis(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const { supabase, company, user, profile } = await requireStage("merge");
-  if (isMember(profile)) { revalidatePath("/sheet/merge"); return; } // 決定・却下・保留・戻すは担当者だけ
+  // 早く戻るときも画面を描き直す（送信中の表示が残らないように）
+  const fail = (error: string) => { revalidatePath("/sheet/merge"); return { ok: false, error }; };
+  const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
+  if (isMember(profile)) return fail("決定・保留・却下は担当者が行います。"); // 決定・却下・保留・戻すは担当者だけ
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // accept | keep | hold | drop
   const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   const { data: d0 } = await supabase.from("row_diagnoses").select("*").eq("row_id", rowId).maybeSingle();
-  if (!row) return;
+  if (!row) return fail("この組が見つかりませんでした。画面を読み込み直してください。");
   // 「一部自社で直す」で提供価値の欄を空（空白だけ）にして送られたときは、何も変えない。
   // AIの案に置き換えて決定にしない。下でレビュー行を作る前に止める（作ると「AIは問題なし」と同じ形の行が残るため）
   const fAfter = formData.get("after");
-  if (action === "accept" && fAfter != null && !nl(String(fAfter)).trim()) { revalidatePath("/sheet/merge"); return; }
-  // 辞書の印だけでAIのレビュー行が無い組でも決められるよう、無ければ作る
-  const d = d0 ?? (await supabase.from("row_diagnoses").upsert({ row_id: rowId, vague_score: 0, issues: [], suggestion_value: null, suggestion_experience: null, resolved: null, checked_at: new Date().toISOString() }, { onConflict: "row_id" }).select("*").single()).data;
-  if (!d) return;
+  if (action === "accept" && fAfter != null && !nl(String(fAfter)).trim()) return fail("「御社は」を空にはできません。");
+  // 辞書の印だけでAIのレビュー行が無い組でも決められるよう、レビュー行が無ければ、決めるときに作る。
+  // 行の保存が済んでから作る（先に作ると、保存に失敗したとき「AIは問題なし」と同じ形の行だけが残り、組が一覧から外れるため）
+  const d = d0 as { suggestion_value?: string | null; suggestion_experience?: string | null } | null;
+  const setResolved = async (patch: Record<string, unknown>) => {
+    if (d0) await supabase.from("row_diagnoses").update(patch).eq("row_id", rowId);
+    else await supabase.from("row_diagnoses").upsert({ row_id: rowId, vague_score: 0, issues: [], suggestion_value: null, suggestion_experience: null, checked_at: new Date().toISOString(), ...patch }, { onConflict: "row_id" });
+  };
   // 封（確認セッション①）：封の時点であった組は、保留・却下にできず、言葉を変えるときは理由が要る
-  if ((action === "hold" || action === "drop") && (await isSealed(supabase, company.id, "sheet_rows.status", row.created_at))) { revalidatePath("/sheet/merge"); return; }
+  if ((action === "hold" || action === "drop") && (await isSealed(supabase, company.id, "sheet_rows.status", row.created_at))) return fail("確認セッション①で封をした組は、保留・却下にできません。");
   if (action === "accept") {
-    const after = cut(nl(String(fAfter ?? d.suggestion_value ?? "")).trim(), MAX.value);
+    const after = cut(nl(String(fAfter ?? d?.suggestion_value ?? "")).trim(), MAX.value);
     // 体験価値の欄を空にして送られたときは、元の文のままにする（AIの案に置き換えない）。欄そのものが無い送信だけ、AIの案を使う
     const fExp = formData.get("after_experience");
-    const expIn = fExp == null ? String(d.suggestion_experience || row.experience_value_v1 || "") : nl(String(fExp)).trim() ? String(fExp) : String(row.experience_value_v1 || "");
+    const expIn = fExp == null ? String(d?.suggestion_experience || row.experience_value_v1 || "") : nl(String(fExp)).trim() ? String(fExp) : String(row.experience_value_v1 || "");
     const afterExp = cut(nl(expIn).trim(), MAX.value);
-    if (!after) return;
+    if (!after) return fail("「御社は」を空にはできません。");
     const ok = await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "sheet_rows.value_raw", rowId, createdAt: row.created_at, before: row.value_raw, after },
       { column: "sheet_rows.experience_value_v1", rowId, createdAt: row.created_at, before: row.experience_value_v1, after: afterExp },
@@ -125,27 +135,34 @@ export async function resolveDiagnosis(formData: FormData) {
     ] });
     if (!ok) sealRetry("/sheet/merge");
     const expChanged = afterExp !== cut(nl(row.experience_value_v1).trim(), MAX.value); // 保存済みの側も、入力と同じ形（前後の空白なし・上限の長さ）にそろえて比べる
+    // 文を保存できなかったとき（失敗、または1行も変わらなかった）は、決定にしない（元の文のまま「決めた組」へ移り、書いた文が消えるため）
+    const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ value_raw: after, experience_value_v1: afterExp || null, ...(expChanged ? { experience_value: afterExp || null } : {}), created_by: "customer" }).eq("id", rowId).select("id");
+    if (saveErr || !saved?.length) return fail(NOT_SAVED);
     // 御社が見て決めた組なので、「仮説（体験価値はAI下書き）」の印は外す（20組の数え方。SQL 0050）
     await supabase.from("sheet_rows").update({ target_tag: null }).eq("id", rowId).eq("target_tag", "仮説（体験価値はAI下書き）");
-    await supabase.from("sheet_rows").update({ value_raw: after, experience_value_v1: afterExp || null, ...(expChanged ? { experience_value: afterExp || null } : {}), created_by: "customer" }).eq("id", rowId);
     await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "value_raw", action: "fix", before_text: row.value_raw, after_text: after, reviewer_id: user.id });
-    await supabase.from("row_diagnoses").update({ resolved: "accepted", vague_score: 0 }).eq("row_id", rowId);
+    await setResolved({ resolved: "accepted", vague_score: 0 });
   } else if (action === "drop") {
     // 却下：行は消さず status=dropped（組数からも外れる）。「却下した組」から戻せる
-    await supabase.from("sheet_rows").update({ status: "dropped", confirmed_at: null }).eq("id", rowId);
+    // 行を却下にできなかったときは、レビューの側だけ「却下」にしない（使っている組のまま、操作ボタンの無い行が残るため）
+    const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ status: "dropped", confirmed_at: null }).eq("id", rowId).select("id");
+    if (saveErr || !saved?.length) return fail(NOT_SAVED);
     await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "value_raw", action: "hold", before_text: row.value_raw, after_text: "", reviewer_id: user.id });
-    await supabase.from("row_diagnoses").update({ resolved: "dropped" }).eq("row_id", rowId);
+    await setResolved({ resolved: "dropped" });
   } else if (action === "hold") {
-    await supabase.from("sheet_rows").update({ status: "held", confirmed_at: null }).eq("id", rowId);
+    // 行を保留にできなかったときは、レビューの側だけ「保留」にしない（使っている組のまま、この画面のどこにも出なくなるため）
+    const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ status: "held", confirmed_at: null }).eq("id", rowId).select("id");
+    if (saveErr || !saved?.length) return fail(NOT_SAVED);
     await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "value_raw", action: "hold", before_text: row.value_raw, after_text: row.value_raw, reviewer_id: user.id });
-    await supabase.from("row_diagnoses").update({ resolved: "held" }).eq("row_id", rowId);
+    await setResolved({ resolved: "held" });
   } else {
-    await supabase.from("row_diagnoses").update({ resolved: "kept" }).eq("row_id", rowId);
+    await setResolved({ resolved: "kept" });
   }
   revalidatePath("/sheet/merge");
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.resolve" });
   await notifyStep2Done(supabase, company.id, company.name, company.status, user.id);
   revalidatePath("/sheet/diverge");
+  return { ok: true };
 }
 
 /** この組だけ、AIに別の言い直し案を出してもらう（前の案と同じにならないように伝える） */
