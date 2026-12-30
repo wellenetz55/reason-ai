@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealGate, isSealed } from "@/server/seals";
+import { sealRetry, sealCheck, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
 import { MAX, cut, nl } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
@@ -76,14 +76,16 @@ async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: s
   // 封の時点で保留・却下だった組も、承認・確定で戻せない（封をした状態を理由なしに変えない）
   const statusSealed = (action === "hold" || row.status !== "active") && (await isSealed(supabase, company.id, "sheet_rows.status", row.created_at));
   if (statusSealed && action !== "fix") { revalidatePath("/sheet/diverge"); return { ok: false, error: "確認セッション①で封をした組は、保留にしたり戻したりできません。" }; }
+  let recordSeal: (() => Promise<void>) | null = null; // 封の変更の記録は、保存できたあとに書く
   if (action === "fix") {
-    const ok = await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [
+    const { ok, record } = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "sheet_rows.value_raw", rowId, createdAt: row.created_at, before: row.value_raw, after },
       ...(afterExp !== null ? [{ column: "sheet_rows.experience_value_v1", rowId, createdAt: row.created_at, before: row.experience_value_v1, after: afterExp }] : []),
       // 体験価値を変えると STEP 5 の体験価値も同じ文にそろえるので、そちらの封（確認セッション②）も確かめる
       ...(afterExp !== null && afterExp !== cut(nl(row.experience_value_v1).trim(), MAX.value) ? [{ column: "sheet_rows.experience_value", rowId, createdAt: row.created_at, before: row.experience_value, after: afterExp }] : []),
     ] });
     if (!ok) sealRetry("/sheet/diverge");
+    recordSeal = record;
   }
   const update: Record<string, unknown> = {};
   if (action === "hold") { update.status = "held"; update.confirmed_at = null; }
@@ -111,6 +113,7 @@ async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: s
   // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す
   const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update(update).eq("id", rowId).select("id");
   if (saveErr || !saved?.length) { revalidatePath("/sheet/diverge"); return { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" }; }
+  if (recordSeal) await recordSeal();
   // 保留・却下から STEP 1 で戻した組は、STEP 2 のレビューでも「未決」に戻す（決めたまま操作ボタンが出ない行を作らない）
   if (update.status === "active" && (row.status === "held" || row.status === "dropped")) {
     await supabase.from("row_diagnoses").update({ resolved: null }).eq("row_id", rowId).in("resolved", ["held", "dropped"]);

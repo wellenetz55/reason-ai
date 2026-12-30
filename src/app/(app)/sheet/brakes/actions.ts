@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealGate, isSealed } from "@/server/seals";
+import { sealRetry, sealCheck, isSealed } from "@/server/seals";
 import { sealTag } from "@/lib/seals";
 import { isMember } from "@/lib/session";
 import { revalidatePath } from "next/cache";
@@ -78,19 +78,22 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
   // 外したブレーキを戻すのも、封の時点の状態を変えることになるので止める（必要ならベレネッツが封をし直す）
   if ((action === "drop" || action === "restore") && (await isSealed(supabase, company.id, "brakes.status", b.created_at))) { revalidatePath("/sheet/brakes"); return { ok: false, error: "確認セッションで封をしたブレーキは、外したり戻したりできません。" }; }
   const patch: Record<string, unknown> = {};
+  let recordSeal: (() => Promise<void>) | null = null; // 封の変更の記録は、保存できたあとに書く
   if (action === "fix") {
     const words = cut(String(formData.get("words") || "").trim(), 400);
     if (!words) { revalidatePath("/sheet/brakes"); return { ok: false, error: "お客様の心の声を入力してください（空白だけでは保存できません）。" }; } // 空白だけ（画面側の入力チェックで先に止まる）
     // 言葉が変わると STEP 4 の答え（④⑥）も外れるので、答えの封も一緒に確かめ、変更の記録に残す
     const clears = words !== nl(b.customer_words) && !!b.counter_message?.trim();
     const t = sealTag(b);
-    if (!(await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [
+    const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "brakes.customer_words", rowId: b.row_id, createdAt: b.created_at, before: b.customer_words, after: words },
       ...(clears ? [
         { column: "brakes.counter_message", rowId: b.row_id, createdAt: b.created_at, before: b.counter_message as string | null, after: "", tag: t },
         { column: "brakes.because", rowId: b.row_id, createdAt: b.created_at, before: b.because as string | null, after: "", tag: t },
       ] : []),
-    ] }))) sealRetry("/sheet/brakes");
+    ] });
+    if (!seal.ok) sealRetry("/sheet/brakes");
+    recordSeal = seal.record;
     const source = String(formData.get("source") || "own");
     const tag = String(formData.get("tag") || "hypothesis");
     patch.customer_words = words;
@@ -118,6 +121,7 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
   // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す。見直しの記録も残さない
   const { data: saved, error: saveErr } = await supabase.from("brakes").update(patch).eq("id", id).select("id");
   if (saveErr || !saved?.length) { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }
+  if (recordSeal) await recordSeal();
   if (action !== "restore") {
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "brake_words", action: action === "drop" ? "hold" : action, before_text: b.customer_words, after_text: action === "fix" ? patch.customer_words : b.customer_words, reviewer_id: user.id });
   }

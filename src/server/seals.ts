@@ -16,23 +16,40 @@ export async function loadSeals(supabase: SupabaseClient, companyId: string): Pr
  * 封が無い・仮封・封より後に作った行なら true（記録なし）。
  * 封があるのに理由が空なら false（呼び出し側は何もしない）。理由があれば sheet_lock_history に残して true。
  */
-export async function sealGate(opts: {
+type SealOpts = {
   supabase: SupabaseClient; companyId: string; userId: string; formData?: FormData;
   changes: { column: string; rowId: string | null; createdAt: string | null; before: string | null; after: string | null; tag?: string | null }[];
-}): Promise<boolean> {
+};
+
+export async function sealGate(opts: SealOpts): Promise<boolean> {
+  const r = await sealCheck(opts);
+  if (r.ok) await r.record();
+  return r.ok;
+}
+
+/**
+ * sealGate の「確かめる」と「記録する」を分けたもの。ok が true なら変えてよい。
+ * 呼び出し側は、本体の保存が済んだあとに record() を呼ぶ（保存に失敗したのに「変えた」という記録だけが残ったり、
+ * 送り直して記録が2件になったりしないように）。記録するものが無いとき、record() は何もしない。
+ */
+export async function sealCheck(opts: SealOpts): Promise<{ ok: boolean; record: () => Promise<void> }> {
+  const none = async () => {};
   // 空だった欄を埋めるのは「封をした言葉を変える」ことではないので、理由は要らない
   const real = opts.changes.filter((c) => nl(c.before).trim() !== "" && nl(c.before).trim() !== nl(c.after).trim());
-  if (!real.length) return true;
+  if (!real.length) return { ok: true, record: none };
   const seals = await loadSeals(opts.supabase, opts.companyId);
   const hits = real.map((c) => ({ c, s: sealOn(seals, c.column, c.createdAt, c.tag) })).filter((x) => x.s);
-  if (!hits.length) return true;
+  if (!hits.length) return { ok: true, record: none };
   const reason = cut(String(opts.formData?.get("seal_reason") ?? "").trim(), 1000);
-  if (!reason) return false;
-  // 変更の記録はベレネッツの表（お客様のロールでは書けない）。会社の行であることは呼び出し側で確かめ済み
-  await createAdminClient().from("sheet_lock_history").insert(hits.map(({ c, s }) => ({
-    lock_id: s!.id, row_id: c.rowId, column_key: c.column, before_text: c.before, after_text: c.after, reason, changed_by: opts.userId,
-  })));
-  return true;
+  if (!reason) return { ok: false, record: none };
+  return { ok: true, record: async () => {
+    // 変更の記録はベレネッツの表（お客様のロールでは書けない）。会社の行であることは呼び出し側で確かめ済み
+    const { error } = await createAdminClient().from("sheet_lock_history").insert(hits.map(({ c, s }) => ({
+      lock_id: s!.id, row_id: c.rowId, column_key: c.column, before_text: c.before, after_text: c.after, reason, changed_by: opts.userId,
+    })));
+    // 記録できなかったときは、サーバのログに残す（中身は書かない）
+    if (error) console.error("sheet_lock_history.insert", error.code);
+  } };
 }
 
 /** 行・ブレーキが封の対象か（理由つきの「直す」以外の操作を止めるため） */

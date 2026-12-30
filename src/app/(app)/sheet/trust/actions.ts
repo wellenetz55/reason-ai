@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealGate, isSealed } from "@/server/seals";
+import { sealRetry, sealCheck, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
 import { MAX, cut, nl } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
@@ -64,6 +64,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   const member = isMember(profile);
   // 見直しの記録は、保存できたあとに書く（保存に失敗したのに「直した」という記録だけが残らないように）
   let review: { action: string; after: string | null };
+  let recordSeal: (() => Promise<void>) | null = null; // 封の変更の記録も、保存できたあとに書く
   // メンバーの修正は承認待ち（because_by を "ai" のままにして「承認」ボタンを残す）。印を「事実」にするのは担当者だけ
   const patch: Record<string, unknown> = { because_by: member ? "ai" : "customer" };
   if (action === "fix") {
@@ -80,11 +81,13 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
       if ((expChanged && (await isSealed(supabase, company.id, "sheet_rows.experience_value", row.created_at))) || (becChanged && (await isSealed(supabase, company.id, "sheet_rows.because_phrase", row.created_at, sealTagNow)))) sealRetry("/sheet/trust", "member");
     }
     // 封（確認セッション②）：磨いた体験価値と、根拠が「事実」のなぜなら は、変えるときに理由が要る
-    if (!(await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [
+    const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "sheet_rows.experience_value", rowId, createdAt: row.created_at, before: row.experience_value, after: exp },
       { column: "sheet_rows.because_phrase", rowId, createdAt: row.created_at, before: row.because_phrase, after: because, tag: row.because_by === "ai" ? "hypothesis" : row.because_tag ?? "hypothesis" } /* 承認前のAIの下書きは仮封 */,
       { column: "sheet_rows.because_tag", rowId, createdAt: row.created_at, before: row.because_tag, after: ["fact", "verify", "hypothesis"].includes(tag) ? tag : "hypothesis", tag: row.because_by === "ai" ? "hypothesis" : row.because_tag ?? "hypothesis" } /* 承認前のAIの下書きは仮封 */,
-    ] }))) sealRetry("/sheet/trust");
+    ] });
+    if (!seal.ok) sealRetry("/sheet/trust");
+    recordSeal = seal.record;
     patch.experience_value = exp || null;
     patch.because_phrase = because || null;
     patch.because_tag = member && tag === "fact" ? "verify" : ["fact", "verify", "hypothesis"].includes(tag) ? tag : "hypothesis";
@@ -105,6 +108,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す
   const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update(patch).eq("id", rowId).select("id");
   if (saveErr || !saved?.length) { revalidatePath("/sheet/trust"); return { ok: false, error: SAVE_FAILED }; }
+  if (recordSeal) await recordSeal();
   await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "because_phrase", action: review.action, before_text: row.because_phrase, after_text: review.after, reviewer_id: user.id });
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.save" });
   revalidatePath("/sheet/trust");

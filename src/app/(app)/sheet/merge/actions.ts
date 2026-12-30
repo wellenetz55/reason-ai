@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealGate, isSealed } from "@/server/seals";
+import { sealRetry, sealCheck, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
 import { MAX, cut, nl } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
@@ -128,7 +128,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<{ ok: boolean; er
     const expIn = fExp == null ? String(d?.suggestion_experience || row.experience_value_v1 || "") : nl(String(fExp)).trim() ? String(fExp) : String(row.experience_value_v1 || "");
     const afterExp = cut(nl(expIn).trim(), MAX.value);
     if (!after) return fail("「御社は」を空にはできません。");
-    const ok = await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [
+    const { ok, record: recordSeal } = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "sheet_rows.value_raw", rowId, createdAt: row.created_at, before: row.value_raw, after },
       { column: "sheet_rows.experience_value_v1", rowId, createdAt: row.created_at, before: row.experience_value_v1, after: afterExp },
       ...(afterExp !== cut(nl(row.experience_value_v1).trim(), MAX.value) ? [{ column: "sheet_rows.experience_value", rowId, createdAt: row.created_at, before: row.experience_value, after: afterExp }] : []),
@@ -138,6 +138,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<{ ok: boolean; er
     // 文を保存できなかったとき（失敗、または1行も変わらなかった）は、決定にしない（元の文のまま「決めた組」へ移り、書いた文が消えるため）
     const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ value_raw: after, experience_value_v1: afterExp || null, ...(expChanged ? { experience_value: afterExp || null } : {}), created_by: "customer" }).eq("id", rowId).select("id");
     if (saveErr || !saved?.length) return fail(NOT_SAVED);
+    await recordSeal(); // 封の変更の記録は、保存できたあとに書く
     // 御社が見て決めた組なので、「仮説（体験価値はAI下書き）」の印は外す（20組の数え方。SQL 0050）
     await supabase.from("sheet_rows").update({ target_tag: null }).eq("id", rowId).eq("target_tag", "仮説（体験価値はAI下書き）");
     await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "value_raw", action: "fix", before_text: row.value_raw, after_text: after, reviewer_id: user.id });

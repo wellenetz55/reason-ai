@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealGate, isSealed } from "@/server/seals";
+import { sealRetry, sealCheck, isSealed } from "@/server/seals";
 import { sealTag } from "@/lib/seals";
 import { isMember } from "@/lib/session";
 import { revalidatePath } from "next/cache";
@@ -118,17 +118,19 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
     // メンバーの修正は担当者の承認待ちに戻るため、封をした答えをメンバーが変えると記録なしで封が外れる。封をした答えはメンバーには変えさせない
     if (isMember(profile) && (textChanged || savedTag !== (b.because_tag ?? "hypothesis")) && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) sealRetry("/sheet/counter", "member");
     // 封（確認セッション②）：根拠が「事実」の答えは、変えるときに理由が要る（理由と変更前後を記録）
-    if (!(await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [
+    const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "brakes.counter_message", rowId: b.row_id, createdAt: b.created_at, before: b.counter_message, after: counter, tag: sealTag(b) },
       { column: "brakes.because", rowId: b.row_id, createdAt: b.created_at, before: b.because, after: because, tag: sealTag(b) },
       { column: "brakes.because_tag", rowId: b.row_id, createdAt: b.created_at, before: b.because_tag, after: savedTag, tag: sealTag(b) },
-    ] }))) sealRetry("/sheet/counter");
+    ] });
+    if (!seal.ok) sealRetry("/sheet/counter");
     // 直す前の答えも履歴に残す（直したあとで、前の答えに戻したくなったとき用）
     const changed = !!b.counter_message && (nl(b.counter_message) !== counter || nl(b.because) !== because);
     const history = changed ? [...((b.counter_history as string[] | null) ?? []), encodeCounter({ c: b.counter_message as string, b: (b.because as string | null) ?? null, t: (b.because_tag as string | null) ?? null, a: (b.counter_by as string | null) ?? null })].slice(-5) : undefined;
     // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。編集欄は閉じず、書いた文を残す。見直しの記録も残さない
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_message: counter, because: because || null, because_tag: savedTag, counter_by: "customer", counter_approved_at: isMember(profile) ? null : new Date().toISOString(), ...(history ? { counter_history: history } : {}) }).eq("id", id).select("id");
     if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
+    await seal.record(); // 封の変更の記録は、保存できたあとに書く
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "fix", before_text: b.counter_message, after_text: counter, reviewer_id: user.id });
   } else if (action === "approve") {
     // 画面で見ていた答えと、いまの答えが違う（別のタブでAIの別案などに変わった）ときは承認しない
