@@ -7,7 +7,7 @@ import { aiGuard } from "@/server/aiGuard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MARKET_AXES, marketTotal, type AxisKey } from "@/lib/litmus";
 import { MAX, cut } from "@/lib/limits";
-import { sealGate, sealRetry } from "@/server/seals";
+import { sealCheck, sealRetry } from "@/server/seals";
 import { MARKS } from "@/lib/litmus";
 
 const ynText = (b: boolean | null | undefined) => (b === true ? "はい" : b === false ? "いいえ" : "わからない");
@@ -65,8 +65,12 @@ export async function answerNiche(formData: FormData) {
   // 封（確認セッション②）：封の時点で御社が答えていた2問を変えるときは、理由が要る（記録に残す）
   const { data: prev } = await supabase.from("litmus_niche").select("q1_pain_urgency, q2_actively_seeking, judged_by").eq("row_id", rowId).maybeSingle();
   const before = prev?.judged_by === "customer" ? nicheText(prev.q1_pain_urgency, prev.q2_actively_seeking) : "";
-  if (!(await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [{ column: "litmus_niche.answer", rowId, createdAt: row.created_at, before, after: nicheText(v("q1"), v("q2")) }] }))) sealRetry("/sheet/litmus");
-  await supabase.from("litmus_niche").upsert({ row_id: rowId, q1_pain_urgency: v("q1"), q2_actively_seeking: v("q2"), judged_by: "customer", updated_at: new Date().toISOString() }, { onConflict: "row_id" });
+  const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [{ column: "litmus_niche.answer", rowId, createdAt: row.created_at, before, after: nicheText(v("q1"), v("q2")) }] });
+  if (!seal.ok) sealRetry("/sheet/litmus");
+  const { error: saveErr } = await supabase.from("litmus_niche").upsert({ row_id: rowId, q1_pain_urgency: v("q1"), q2_actively_seeking: v("q2"), judged_by: "customer", updated_at: new Date().toISOString() }, { onConflict: "row_id" });
+  // 保存できなかったときは、封の変更の記録も「答えた」という記録も残さない（変えていないのに「変更した」と残さない）
+  if (saveErr) { console.error("litmus_niche.upsert", saveErr.code); revalidatePath("/sheet/litmus"); return; }
+  await seal.record();
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "litmus.niche" });
   revalidatePath("/sheet/litmus");
 }
@@ -90,8 +94,12 @@ export async function saveMarket(formData: FormData) {
   rec.zougenjofu = cut(String(formData.get("adjust_note") ?? "").trim(), MAX.value) || null;
   // 封（確認セッション②）：封の時点で御社が付けていた点数を変えるときは、理由が要る（大きさ・メモは対象外）
   const { data: prev } = await supabase.from("litmus_market").select(MARKET_AXES.map((a) => a.key).join(", ")).eq("row_id", rowId).eq("scored_by", "customer").maybeSingle();
-  if (!(await sealGate({ supabase, companyId: company.id, userId: user.id, formData, changes: [{ column: "litmus_market.score", rowId, createdAt: row.created_at, before: marketText(prev as Record<string, unknown> | null), after: marketText(rec) }] }))) sealRetry("/sheet/litmus");
-  await supabase.from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });
+  const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [{ column: "litmus_market.score", rowId, createdAt: row.created_at, before: marketText(prev as Record<string, unknown> | null), after: marketText(rec) }] });
+  if (!seal.ok) sealRetry("/sheet/litmus");
+  const { error: saveErr } = await supabase.from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });
+  // 保存できなかったときは、封の変更の記録も「評価した」という記録も残さない
+  if (saveErr) { console.error("litmus_market.upsert", saveErr.code); revalidatePath("/sheet/litmus"); return; }
+  await seal.record();
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "litmus.market" });
   revalidatePath("/sheet/litmus");
 }
