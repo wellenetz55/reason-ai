@@ -20,7 +20,7 @@ export function MeetingNextBlock({ m, done, before, about = "絞った言葉を�
       <div className="mt-4 rounded-md bg-paper border hairline px-4 py-3 text-[14px]">
         {m.candidates.length > 1 ? (
           <div>
-            <p><span className="text-[11px] text-ink-3 mr-3">日程</span>ベレネッツから候補日が <span className="num font-semibold">{m.candidates.length}</span> 件届いています。ご都合のよい日時を1つ選んでください。</p>
+            <p><span className="text-[11px] text-ink-3 mr-3">日程</span>ベレネッツから候補日が <span className="num font-semibold">{m.candidates.length}</span> 件届いています。<span data-admin-only>ご都合のよい日時を1つ選んでください。</span></p>
             <KickoffPicker dates={m.candidates} action={chooseMeeting} label={m.label} kind={m.kind} declineAction={requestOtherDates} />
           </div>
         ) : m.at ? (
