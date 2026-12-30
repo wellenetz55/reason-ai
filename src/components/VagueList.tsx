@@ -38,13 +38,13 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
     const concrete = hasConcrete(r.value_raw);
     const score = d && d.resolved !== "accepted" ? d.vague_score : 0;
     // AIがレビュー済みで「具体的（0）」かつ案なし → 辞書や簡易判定の印があっても、AIの判断を優先して一覧から外す（下の「AIは問題なし」に出す）
-    const aiOk = !!d && d.resolved == null && d.vague_score === 0 && !d.suggestion_value;
+    const aiOk = !!d && d.resolved == null && d.vague_score === 0 && !d.suggestion_value && !d.edited; // レビューのあとで文が直された組は、AIがいまの文を見ていないので、ここに入れない
     const undecided = d?.resolved !== "kept" && d?.resolved !== "accepted" && d?.resolved !== "held";
     // 点数は0だが、前に出たAIの案が残っている未決の組（「この案で決定する」などで決めたあと「もう一度見直す」で戻した組）。
     // 印が無くても一覧に出す（出さないと、見直すために戻した組が、この画面のどこにも出なくなる）
     const stale = !!d && d.resolved == null && score === 0 && !!d.suggestion_value;
     // AIのレビューのあとで、STEP 1 などで文が直された未決の組。AIの指摘・点数・案は、直す前の文へのもの
-    const edited = !!d && d.resolved == null && !stale && !!d.edited && score >= 1;
+    const edited = !!d && d.resolved == null && !stale && !!d.edited;
     return { r, d, dict, concrete, score, aiOk, stale, edited, show: (dict.length > 0 || score >= 1 || !concrete || stale) && undecided && !aiOk, okShow: aiOk && (dict.length > 0 || !concrete) };
   });
   const aiOkRows = flagged.filter((x) => x.okShow);
@@ -130,7 +130,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   );
 
   // 印がつかず、どの一覧・どの枠にも出ない組（レビューの記録はあり、まだ決めておらず、言い直し案も無い）。数と居場所を知らせる（書いた組が消えたように見えないように）
-  const quiet = flagged.filter((x) => x.d && x.d.resolved == null && !x.d.suggestion_value && !x.show && !x.okShow).length;
+  const quiet = flagged.filter((x) => x.d && x.d.resolved == null && !x.d.suggestion_value && !x.show && !x.okShow && !x.d.edited).length;
   const quietNote = quiet > 0 && <p className="mt-6 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">印がつかなかった組が <span className="num font-semibold text-ink">{quiet}</span> 組あります。この画面の一覧には出ませんが、消えてはいません（文は STEP 1 の一覧で見られます）。これらの組は、何もしなくて構いません。</p>;
 
   if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? (rows.some((r) => dmap.has(r.id)) ? "いま決める組はありません。" : `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。`) : "言い直しが必要な組はありません。"}</p>{quietNote}{aiOkBlock}{decidedBlock}{droppedBlock}</>;
@@ -151,7 +151,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                 {dict.length > 0 && <span className="text-warm font-semibold">どの会社でも言える語：{[...new Set(dict)].join("・")}</span>}
                 {!concrete && <span className="text-warm font-semibold">数字・固有名詞がない</span>}
                 {stale && <span className="text-ink-2">一度決めたあと、見直すために戻した組です。下は、決める前にAIが出した案です。</span>}
-                {edited && <span className="text-ink-2">AIのレビューのあとで、この組の文が直されています。AIの指摘は直す前の文へのものなので、出していません。{d?.suggestion_value ? "下は、直す前の文にAIが出した案です。" : ""}</span>}
+                {edited && <span className="text-ink-2">AIのレビューのあとで、この組の文が直されています。{score >= 1 ? "AIの指摘は直す前の文へのものなので、出していません。" : ""}{d?.suggestion_value ? "下は、直す前の文にAIが出した案です。" : ""}</span>}
                 {d && d.resolved !== "accepted" && !stale && !edited && (Array.isArray(d.issues) ? d.issues : []).map((i, k) => <span key={k} className="text-warm font-semibold">AI：{i}</span>)}
                 {score > 0 && !edited && (
                   <span className="inline-flex items-center gap-1.5 text-hypo" title="AIの見立て：1＝少しふわっと／2＝ふわっと／3＝どの会社でも言える">
@@ -212,7 +212,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                       {!r.sealed && <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">保留にする</button></form>}
                       {!r.sealed && <form action={resolveDiagnosis}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="drop" /><button className={OPT + " border-ink-3 bg-paper text-ink-3 hover:bg-paper-2 hover:text-ink"} type="submit" title="インパクトに欠ける・使わない組を外します。シートには残り、あとで戻せます">却下する</button></form>}
                     </div>
-                    {edited && <p data-edit className="mt-3 text-[12px] text-ink-2 leading-relaxed">いまの文をAIに見てもらうには、上の「{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}」を押してください。</p>}
+                    {edited && <p data-edit className="mt-3 text-[12px] text-ink-2 leading-relaxed">{score >= 1 ? `いまの文をAIに見てもらうには、上の「${d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}」を押してください。` : "いまの文をAIに見てもらうには、この一覧の上にある「AIにもう一度レビューしてもらう」を押してください。"}</p>}
                     {redraftError && asked === r.id && <p className="mt-3 text-[13px] leading-relaxed"><span className="font-semibold text-warm">AI：</span>{redraftError}</p>}
                   </div>
                 )

@@ -53,7 +53,7 @@ export default async function Page() {
   const heldCount = (rows ?? []).filter((r) => r.status === "held").length;
   const shownIds = new Set(active.map((r) => r.id));
   // AIのレビューのあとで文が直された組（STEP 1 の「直す」など）。AIの指摘・点数・案は直す前の文へのものなので、一覧でそう分かるように出す
-  const edited = await editedAfterReview(supabase, active, (diags ?? []).filter((d) => shownIds.has(d.row_id) && Number(d.vague_score) >= 1));
+  const edited = await editedAfterReview(supabase, active, (diags ?? []).filter((d) => shownIds.has(d.row_id) && (Number(d.vague_score) >= 1 || !d.suggestion_value)));
   const dlist = (diags ?? []).filter((d) => shownIds.has(d.row_id)).map((d) => ({ ...d, issues: (d.issues ?? []) as string[], edited: edited.has(d.row_id) }));
   // 「最終レビュー」は、AIが実際にレビューした記録だけで数える。AIのレビュー前に御社が決めた組にも記録の行ができ、決めた時刻が入るが、
   // それはAIのレビューではない（御社が決めただけの行は、決定済み・点数0・指摘なし・案なし・前の案なし）
@@ -70,8 +70,10 @@ export default async function Page() {
   const reviewable = active.filter((r) => {
     const d = dById.get(r.id);
     if (!r.value_raw || ["accepted", "kept", "held", "dropped"].includes(String(d?.resolved ?? ""))) return false;
-    return !(d && d.resolved == null && Number(d.vague_score) === 0 && !d.suggestion_value);
+    return !(d && d.resolved == null && Number(d.vague_score) === 0 && !d.suggestion_value && !d.edited);
   }).length;
+  // AIのレビューで点数0・案なしになったあとで、STEP 1 などで文が直された組（AIはいまの文を見ていない。上のボタンでもう一度送られる）
+  const editedOk = dlist.filter((d) => d.resolved == null && Number(d.vague_score) === 0 && !d.suggestion_value && d.edited).length;
   // AIがまだ一度もレビューしていない組（レビューは1回に30組まで。レビューのあとに STEP 1 で足した組も入る）。どの会社でも言える語にも当たらず数字・固有名詞もある組は、レビュー前は下の一覧に出ないので、数を知らせる
   const unreviewed = active.filter((r) => r.value_raw && !dById.has(r.id)).length;
 
@@ -98,6 +100,7 @@ export default async function Page() {
           <AiNotice message={aiErr} />
           {lastChecked && <p className="text-[12px] text-ink-3 mt-2 num">最終レビュー {fmtMeeting(lastChecked)}　未対応 {open} 組</p>}
           {dlist.length > 0 && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、{lastChecked ? "あと " : ""}<span className="num font-semibold">{unreviewed}</span> 組あります{lastChecked ? "（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）" : ""}。上の「{reviewLabel}」を押すと、{lastChecked ? "残りの組をレビューします" : "AIがレビューします（1回に30組まで）"}。すべての組のレビューが済み、まだ決めていない組をすべて決めると、次に進む案内が出ます。</p>}
+          {editedOk > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIのレビューのあとで文が直され、AIがいまの文をまだ見ていない組が <span className="num font-semibold">{editedOk}</span> 組あります。<span data-edit>上の「{reviewLabel}」を押すと、いまの文をAIがレビューします。</span></p>}
           <VagueList rows={active} diags={dlist} dropped={dropped} redraftError={redraftErr} unreviewed={unreviewed} />
           {heldCount > 0 && <p className="mt-6 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">保留にした組が <span className="num font-semibold text-ink">{heldCount}</span> 組あります。この画面には出ませんが、消えてはいません。<Link href="/sheet/diverge" className="text-navy underline underline-offset-4">STEP 1 の一覧</Link>に「保留」として残っています。<span data-admin-only>使うことにしたら、STEP 1 でその組の「戻す」を押してください（確認セッションで封をした時点で保留だった組は、戻せません）。</span><span data-member-only>使う組に戻す操作は、御社の担当者（主担当）が行います。</span></p>}
         </section>

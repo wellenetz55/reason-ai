@@ -53,14 +53,18 @@ export async function runVagueCheck() {
   const [summary, { data: rows }, { data: prevDiags }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("company_id", company.id).eq("status", "active").order("seq"),
-    supabase.from("row_diagnoses").select("row_id, vague_score, suggestion_value, suggestion_experience, resolved, redraft_history, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
+    supabase.from("row_diagnoses").select("row_id, vague_score, suggestion_value, suggestion_experience, resolved, redraft_history, checked_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
   ]);
   // すでに決めた組（決定・初期案のまま・保留）と、AIが「このままで通用する」と判断済みの組はもう一度レビューしない。
   // まだ一度もレビューしていない組を先に回す（組が30を超えても、全組が必ず一度はレビューされる）
   const prevBy = new Map((prevDiags ?? []).map((d) => [d.row_id as string, d]));
-  const aiOk = (id: string) => { const p = prevBy.get(id); return !!p && p.resolved == null && Number(p.vague_score) === 0 && !p.suggestion_value; };
+  const okForm = (id: string) => { const p = prevBy.get(id); return !!p && p.resolved == null && Number(p.vague_score) === 0 && !p.suggestion_value; };
+  // AIが「このままで通用する」としたあとで STEP 1 などで文が直された組は、AIがいまの文を見ていないので、もう一度送る
+  const okRows = (rows ?? []).filter((r) => okForm(r.id));
+  const editedOk = okRows.length ? await editedAfterReview(supabase, okRows, okRows.map((r) => { const p = prevBy.get(r.id)!; return { row_id: r.id as string, checked_at: p.checked_at as string, resolved: null }; })) : new Set<string>();
+  const aiOk = (id: string) => okForm(id) && !editedOk.has(id);
   const pending = (rows ?? []).filter((r) => r.value_raw && !["accepted", "kept", "held", "dropped"].includes(String(prevBy.get(r.id)?.resolved ?? "")) && !aiOk(r.id));
-  const ordered = [...pending.filter((r) => !prevBy.has(r.id)), ...pending.filter((r) => prevBy.has(r.id))];
+  const ordered = [...pending.filter((r) => !prevBy.has(r.id)), ...pending.filter((r) => editedOk.has(r.id)), ...pending.filter((r) => prevBy.has(r.id) && !editedOk.has(r.id))];
   const targets = ordered.map((r) => {
     const p = prevBy.get(r.id);
     const hist = histWithCurrent(p?.redraft_history, p?.suggestion_value as string | null, p?.suggestion_experience as string | null);
