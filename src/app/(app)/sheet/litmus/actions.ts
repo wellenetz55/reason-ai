@@ -69,7 +69,7 @@ export async function answerNiche(formData: FormData) {
   if (!seal.ok) sealRetry("/sheet/litmus");
   const { error: saveErr } = await supabase.from("litmus_niche").upsert({ row_id: rowId, q1_pain_urgency: v("q1"), q2_actively_seeking: v("q2"), judged_by: "customer", updated_at: new Date().toISOString() }, { onConflict: "row_id" });
   // 保存できなかったときは、封の変更の記録も「答えた」という記録も残さない（変えていないのに「変更した」と残さない）
-  if (saveErr) { console.error("litmus_niche.upsert", saveErr.code); revalidatePath("/sheet/litmus"); return; }
+  if (saveErr) { console.error("litmus_niche.upsert", saveErr.code); sealRetry("/sheet/litmus", "save"); }
   await seal.record();
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "litmus.niche" });
   revalidatePath("/sheet/litmus");
@@ -98,7 +98,7 @@ export async function saveMarket(formData: FormData) {
   if (!seal.ok) sealRetry("/sheet/litmus");
   const { error: saveErr } = await supabase.from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });
   // 保存できなかったときは、封の変更の記録も「評価した」という記録も残さない
-  if (saveErr) { console.error("litmus_market.upsert", saveErr.code); revalidatePath("/sheet/litmus"); return; }
+  if (saveErr) { console.error("litmus_market.upsert", saveErr.code); sealRetry("/sheet/litmus", "save"); }
   await seal.record();
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "litmus.market" });
   revalidatePath("/sheet/litmus");

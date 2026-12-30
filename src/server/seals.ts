@@ -58,8 +58,8 @@ export async function isSealed(supabase: SupabaseClient, companyId: string, colu
 }
 
 /** 封をした言葉に理由が無く保存しなかったとき、その画面に戻して合図を出す（黙って何も起きないように） */
-export function sealRetry(path: string, kind: "reason" | "member" = "reason"): never {
-  redirect(`${path}?seal_retry=${kind === "member" ? "member" : "1"}`);
+export function sealRetry(path: string, kind: "reason" | "member" | "save" = "reason"): never {
+  redirect(`${path}?seal_retry=${kind === "reason" ? "1" : kind}`);
 }
 
 /**
