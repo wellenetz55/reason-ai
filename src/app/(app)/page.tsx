@@ -30,7 +30,7 @@ export default async function Home() {
     const paid = !!company.paid_at;
     const contracted = paid || !!company.contracted_at;
     const kickoffDone = paid && !!heldKickoff?.held_at;
-    const now = kickoffDone ? "キックオフが終わりました。ベレネッツが STEP 1 を開くまで、少しお待ちください。" : !contracted ? "ベレネッツから申込書・契約書と請求書がメールで届きます（2営業日以内）。" : !paid ? "入金が確認されると、この画面でキックオフの日を選べるようになります。" : !kickoff.chosen ? (isMember(profile) ? "キックオフの日は、主担当の方が選びます。" : "キックオフの日を選んでください。") : "キックオフの日が決まりました。当日まで、会社案内や資料を手元にそろえておいてください。";
+    const now = kickoffDone ? "キックオフが終わりました。ベレネッツが STEP 1 を開くまで、少しお待ちください。" : !contracted ? "ベレネッツから申込書・契約書と請求書がメールで届きます（2営業日以内）。" : !paid ? "入金が確認されると、この画面でキックオフの日を選べるようになります。" : !kickoff.chosen ? (kickoff.candidates.length === 0 ? "キックオフの候補日が届くまで、少しお待ちください。" : isMember(profile) ? "キックオフの日は、主担当の方が選びます。" : "キックオフの日を選んでください。") : "キックオフの日が決まりました。当日まで、会社案内や資料を手元にそろえておいてください。";
     return (
       <div>
         <h1 className="serif text-[30px] leading-tight">{company.name}様、{greeting()}。</h1>
