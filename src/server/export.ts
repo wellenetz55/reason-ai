@@ -82,10 +82,16 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
       if (any("value_final")) cols.push({ header: "最終案", key: "final", width: 40 });
       cols.push({ header: "一言で", key: "one", width: 30 }, { header: "状態", key: "status", width: 12 });
       if (any("rank")) cols.push({ header: "順位", key: "rank", width: 6 });
-    }
+    } else cols.push({ header: "状態", key: "status", width: 12 }); // STEP 1 だけの書き出しでも、保留・却下の組が使っている組と見分けられるように
+    // 画面の一覧と同じ印（AIの下書き・仮説）。表紙の「仮説の行は印がついています」に当たる列。印の文（AIが書いた出どころ）そのものは出さない
+    cols.push({ header: "印", key: "mark", width: 22 });
+    const mark = (r: { created_by?: string | null; target_tag?: string | null }) => [
+      r.created_by === "ai" ? "AIの下書き" : "",
+      r.target_tag === "仮説（体験価値はAI下書き）" ? "体験価値はAIの下書き" : r.target_tag?.includes("仮説") ? "仮説" : "",
+    ].filter(Boolean).join("・");
     addSheet(has("merge") ? "1-2 提供価値" : "1 提供価値", cols, (rows ?? []).map((r) => ({
       seq: r.seq, facet: facetLabel(r.facet), round: r.round, raw: r.value_raw, exp1: r.experience_value_v1, target: r.target,
-      merged: r.value_merged, final: r.value_final, one: r.one_liner, status: STATUS[r.status] ?? r.status, rank: r.rank,
+      merged: r.value_merged, final: r.value_final, one: r.one_liner, status: STATUS[r.status] ?? r.status, rank: r.rank, mark: mark(r),
     })));
   }
 
