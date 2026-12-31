@@ -51,7 +51,7 @@ export async function prepareUpload(meta: { name: string; size: number; type: st
   const { company, supabase, user } = await requireStage("step0");
   if (!meta?.name || !meta.size) return { ok: false, error: "ファイルを選んでください。" };
   if (meta.size > MAX_BYTES) return { ok: false, error: "ファイルが大きすぎます（25MBまで）。" };
-  if (!ALLOWED.includes(meta.type)) return { ok: false, error: "このファイルの形式は登録できません（PDF・画像・テキスト）。" };
+  if (!ALLOWED.includes(meta.type)) return { ok: false, error: "このファイルの形式は登録できません（登録できるのは、PDF・画像〔PNG・JPG・WebP〕・テキスト〔.txt〕）。Word・Excel・PowerPoint の資料は、そのソフトの「PDFとして保存」でPDFにしてから上げるか、文章を「テキストを貼る」に貼ってください。" };
   const u = await usage(supabase, company.id);
   if (!u) return { ok: false, error: NO_COUNT };
   // 送り先だけ発行して登録まで済まなかったファイルも保管場所には残るので、実際に置かれているファイルの数・容量でも上限を確かめる

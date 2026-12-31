@@ -50,7 +50,7 @@ export function DirectUploadForm({ disabled, kindSelect, accept }: { disabled: b
         }
       }}
     >
-      <FilePicker key={resetKey} name="file" accept={accept} hint="PDF・画像（PNG/JPG）・テキスト。1ファイル25MBまで。画像は保管のみで、AIは文字を読みません" />
+      <FilePicker key={resetKey} name="file" accept={accept} hint="PDF・画像（PNG/JPG）・テキスト。1ファイル25MBまで。Word・Excel・PowerPoint は、PDFにしてから上げてください。画像は保管のみで、AIは文字を読みません" />
       <input name="title" placeholder="名前（空ならファイル名）" className="block w-full border-b hairline py-2 text-sm" />
       {kindSelect}
       <button className="btn-primary block" type="submit" disabled={disabled || state === "sending"}>{state === "sending" ? "送っています…" : "上げる"}</button>
