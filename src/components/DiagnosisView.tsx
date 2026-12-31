@@ -104,7 +104,8 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-3">
         {d.published_at && <span className="num">{fmtMeeting(d.published_at)} 公開</span>}
-        {d.expires_at && company.status === "diagnosed" && new Date(d.expires_at) > new Date() && <span>このページは <span className="num">{fmtMeeting(d.expires_at)}</span> まで</span>}
+        {/* 期限が効くのは申し込みの受付だけ（結果は、申し込んだあとも期限のあとも読める） */}
+        {d.expires_at && showApply && !applyClosed && <span>お申し込みは <span className="num">{fmtMeeting(d.expires_at)}</span> まで</span>}
         <PrintButton />
       </div>
 

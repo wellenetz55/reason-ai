@@ -23,7 +23,7 @@ export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = 
   const action = (
         <div className="mt-6">
           {!applied && expiresAt && new Date(expiresAt) < new Date() ? (
-            <p className="text-sm">このページの閲覧期限（<span className="num">{fmtMeeting(expiresAt)}</span>）が過ぎたため、ここからのお申し込みは締め切りました。お申し込みを希望される場合は「ベレネッツに質問を残す」からご連絡ください。</p>
+            <p className="text-sm">お申し込みの期限（<span className="num">{fmtMeeting(expiresAt)}</span>）が過ぎたため、ここからのお申し込みは締め切りました。お申し込みを希望される場合は「ベレネッツに質問を残す」からご連絡ください。</p>
           ) : !applied ? (
             <>
               <div className="rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 sm:px-8 py-7 text-center">
