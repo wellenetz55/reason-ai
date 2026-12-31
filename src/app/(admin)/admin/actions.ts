@@ -95,8 +95,12 @@ export async function disableCustomer(formData: FormData) {
   const { data: p } = await admin.from("profiles").select("role, company_id").eq("id", id).maybeSingle();
   if (!p || p.company_id !== companyId || p.role === "operator") return;
   if (p.role === "customer_admin") redirect(`/admin/${companyId}?member_error=${encodeURIComponent("主担当は外せません。先に別の人を主担当にしてください")}`);
-  await admin.from("profiles").update({ disabled_at: new Date().toISOString() }).eq("id", id);
-  await admin.auth.admin.updateUserById(id, { ban_duration: "876000h" }); // 約100年サインインを止める
+  const { error } = await admin.from("profiles").update({ disabled_at: new Date().toISOString() }).eq("id", id);
+  // 外せていないのに先へ進むと、「外した」つもりの人がそのまま入れる。サインインの停止も、記録できたときだけ行う
+  if (error) { console.error("disableCustomer", error.message); revalidatePath(`/admin/${companyId}`); redirect(`/admin/${companyId}?member_error=${encodeURIComponent("外せませんでした。この人はまだサインインできます。少し待って、もう一度「外す」を押してください")}`); }
+  // 停止に失敗しても、外した記録（disabled_at）があるので、アプリには入れない（requireUser が止める）
+  const { error: be } = await admin.auth.admin.updateUserById(id, { ban_duration: "876000h" }); // 約100年サインインを止める
+  if (be) console.error("disableCustomer.ban", be.status);
   revalidatePath(`/admin/${companyId}`);
 }
 
@@ -113,8 +117,18 @@ export async function setMainContact(formData: FormData) {
   // 先に新しい主担当を立ててから、ほかの主担当を外す（途中で失敗しても主担当がいなくならないように）
   const { error } = await admin.from("profiles").update({ role: "customer_admin" }).eq("id", id);
   if (error) redirect(`/admin/${companyId}?member_error=${encodeURIComponent("主担当を替えられませんでした")}`);
-  await admin.from("profiles").update({ role: "customer_member" }).eq("company_id", companyId).eq("role", "customer_admin").neq("id", id);
+  const { error: oldErr } = await admin.from("profiles").update({ role: "customer_member" }).eq("company_id", companyId).eq("role", "customer_admin").neq("id", id);
   revalidatePath(`/admin/${companyId}`);
+  // 前の主担当をメンバーに替えられないと主担当が2人になり、どちらの行にもボタンが出ず直せない。新しい人を元に戻して、替えなかったことにする
+  if (oldErr) {
+    console.error("setMainContact.old", oldErr.message);
+    // 返事が届かなかっただけで、入れ替えは済んでいることがある。そのまま戻すと主担当がいなくなるので、先に確かめる
+    const { data: still, error: stillErr } = await admin.from("profiles").select("id").eq("company_id", companyId).eq("role", "customer_admin").neq("id", id);
+    if (!stillErr && !still?.length) return;
+    const { error: undoErr } = stillErr ? { error: stillErr } : await admin.from("profiles").update({ role: p.role }).eq("id", id);
+    if (undoErr) console.error("setMainContact.undo", undoErr.message);
+    redirect(`/admin/${companyId}?member_error=${encodeURIComponent(undoErr ? "主担当の入れ替えが途中で止まり、主担当が2人になっている可能性があります。画面を読み込み直して2人のままなら、ほかの担当者（いなければ一時的に追加）を一度主担当にしてから、選び直してください" : "主担当を替えられませんでした。主担当は前のままです。少し待って、もう一度お試しください")}`);
+  }
 }
 
 const CONTRACT_COLS = { applied: "applied_at", contracted: "contracted_at", paid: "paid_at" } as const;
