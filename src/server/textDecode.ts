@@ -1,5 +1,8 @@
 import "server-only";
 
+/** 保存できない文字（NUL・絵文字の半分だけの文字）を落とす。1つでも混ざっていると、データベースがその文を丸ごと受け付けないため */
+export const storable = (s: string) => s.split("\0").join("").replace(/\p{Surrogate}/gu, "");
+
 const decodeAs = (buf: Buffer, label: string): string | null => {
   try { return new TextDecoder(label).decode(buf); } catch { return null; } // 知らない文字コードの名前
 };

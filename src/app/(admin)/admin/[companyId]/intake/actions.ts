@@ -7,6 +7,7 @@ import { Q_KEYS } from "@/server/intake";
 import { unpublishIfDiagnosed } from "@/server/unpublish";
 import { normalizeWebUrl } from "@/lib/url";
 import { readTranscript, MAX_TRANSCRIPT } from "@/server/transcript";
+import { q } from "@/lib/limits";
 
 const back = (companyId: string, q: string): never => redirect(`/admin/${companyId}/intake?${q}`);
 
@@ -66,7 +67,7 @@ export async function saveIntake(formData: FormData) {
   }
   if (tr && "error" in tr) fail("記録は保存しました。" + tr.error + (formData.get("start_diagnosis") === "1" ? "（適合診断はまだ始めていません）" : ""));
   if (tr && "text" in tr) {
-    const { error: te } = await createAdminClient().from("diagnosis_intakes").update({ transcript: tr.text.slice(0, MAX_TRANSCRIPT), transcript_name: tr.name, updated_by: user.id, updated_at: new Date().toISOString() }).eq("company_id", companyId);
+    const { error: te } = await createAdminClient().from("diagnosis_intakes").update({ transcript: q(tr.text, MAX_TRANSCRIPT), transcript_name: tr.name, updated_by: user.id, updated_at: new Date().toISOString() }).eq("company_id", companyId);
     if (te) fail("記録は保存しましたが、書き起こしを登録できませんでした：" + te.message);
     await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "intake.transcript", payload: { name: tr.name, chars: Math.min(tr.text.length, MAX_TRANSCRIPT) } });
     trSaved = true;

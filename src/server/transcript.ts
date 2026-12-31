@@ -1,4 +1,5 @@
 import "server-only";
+import { decodeText, storable } from "@/server/textDecode";
 
 export const MAX_TRANSCRIPT = 400_000;
 
@@ -16,12 +17,7 @@ export async function readTranscript(formData: FormData): Promise<{ text: string
       if (!r.text) return { error: "PDFから文字を取り出せませんでした" + (r.error ? "：" + r.error : "") };
       text = r.text;
     } else {
-      text = buf.toString("utf8").replace(/^\uFEFF/, "");
-      // 文字化けしている（Shift_JIS で書き出されたファイル）なら Shift_JIS で読み直す
-      if (text.includes("\uFFFD")) {
-        try { text = new TextDecoder("shift_jis").decode(buf); } catch { /* そのまま */ }
-      }
-      text = text.trim();
+      text = storable(decodeText(buf)).trim(); // Shift_JIS・UTF-16 で書き出されたファイルも読む
     }
     name = f.name;
   }

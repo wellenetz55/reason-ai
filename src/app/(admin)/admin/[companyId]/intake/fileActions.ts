@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { requireOperator } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { q } from "@/lib/limits";
 
 /** 面談メモ・資料（適合診断の記録に添える複数ファイル）。ページを読み直さないので、入力中の記録は消えない */
 
@@ -53,7 +54,7 @@ export async function finishIntakeFile(meta: { companyId: string; path: string; 
   if (blob.size > MAX_BYTES) { await admin.storage.from("company-docs").remove([meta.path]); return { ok: false, error: `${meta.name}：大きすぎます（25MBまで）` }; }
   const { fileToText } = await import("@/server/extract");
   const ex = await fileToText(Buffer.from(await blob.arrayBuffer()), meta.name, meta.type || blob.type);
-  const text = ex.text ? ex.text.slice(0, MAX_TEXT) : null;
+  const text = ex.text ? q(ex.text, MAX_TEXT) : null;
   const { data, error } = await admin.from(w.table).insert({
     company_id: meta.companyId, ...(meta.meetingId ? { meeting_id: meta.meetingId } : {}), name: meta.name.slice(0, 200), storage_path: meta.path, mime_type: meta.type || blob.type || null, size_bytes: blob.size, text_content: text, created_by: user.id,
   }).select("id, name, storage_path, size_bytes, created_at").single();

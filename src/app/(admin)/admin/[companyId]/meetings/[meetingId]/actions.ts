@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readTranscript, MAX_TRANSCRIPT } from "@/server/transcript";
+import { q } from "@/lib/limits";
 import { advanceAfterMeeting } from "@/server/statusAdvance";
 
 const back = (companyId: string, meetingId: string, q: string): never => redirect(`/admin/${companyId}/meetings/${meetingId}?${q}`);
@@ -31,7 +32,7 @@ export async function saveMeetingRecord(formData: FormData) {
   const removing = formData.get("remove_transcript") === "1";
   const tr = removing ? null : await readTranscript(formData);
   if (removing) { patch.transcript = null; patch.transcript_name = null; }
-  if (tr && "text" in tr) { patch.transcript = tr.text.slice(0, MAX_TRANSCRIPT); patch.transcript_name = tr.name; }
+  if (tr && "text" in tr) { patch.transcript = q(tr.text, MAX_TRANSCRIPT); patch.transcript_name = tr.name; }
   const { error } = await admin.from("meeting_records").upsert(patch, { onConflict: "meeting_id" });
   if (error) back(companyId, meetingId, `error=${encodeURIComponent("保存できませんでした" + (/meeting_records/.test(error.message) ? "（SQL 0026 が未実行の可能性があります）" : "") + "：" + error.message)}`);
   let advanced = false;

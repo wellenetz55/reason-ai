@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isOwnDocPath, MAX, q } from "@/lib/limits";
-import { decodeText, declaredCharsets } from "@/server/textDecode";
+import { decodeText, declaredCharsets, storable } from "@/server/textDecode";
 
 const MAX_PER_DOC = MAX.pasted; // 「テキストを貼る」の1件の上限と同じ（登録できた文を、ここで黙って落とさない）
 
@@ -263,6 +263,11 @@ async function docxSafeToOpen(buf: Buffer): Promise<{ ok: true } | { ok: false; 
 }
 
 export async function pdfText(buf: Buffer): Promise<{ text: string; error?: string }> {
+  const r = await readPdf(buf);
+  return { ...r, text: storable(r.text).trim() }; // PDFの文字には、保存できない文字（NUL）が混ざることがある
+}
+
+async function readPdf(buf: Buffer): Promise<{ text: string; error?: string }> {
   // ふだんは別スレッドで、時間とメモリを区切って読む（重いPDFでサーバ本体を止めない）
   const { extractPdfText } = await import("@/server/pdfWorker");
   const r = await extractPdfText(buf, MAX_PDF_PAGES);
@@ -314,17 +319,13 @@ export async function fileToText(buf: Buffer, name: string, type: string): Promi
           ? "Wordファイルの読み取りに時間がかかりすぎたため、本文を取り出せませんでした（ファイルは保管しました。PDFにして上げ直すと読めることがあります）"
           : "Wordファイルを読めませんでした（ファイルは保管しました）" };
       }
-      return { text: r.text.trim() || null };
+      return { text: storable(r.text).trim() || null };
     } catch (e) {
       return { text: null, error: "Wordファイルを読めませんでした：" + (e instanceof Error ? e.message : String(e)) };
     }
   }
   if (type.startsWith("text/") || /\.(txt|md|vtt|srt|csv|tsv)$/.test(lower)) {
-    let text = buf.toString("utf8").replace(/^\uFEFF/, "");
-    if (text.includes("\uFFFD")) {
-      try { text = new TextDecoder("shift_jis").decode(buf); } catch { /* そのまま */ }
-    }
-    return { text: text.trim() || null };
+    return { text: storable(decodeText(buf)).trim() || null };
   }
   return { text: null };
 }
@@ -373,13 +374,15 @@ export async function extractCompanyDocs(companyId: string): Promise<{ docs: { t
       } else if (d.storage_path && d.mime_type === "text/plain") {
         const { data: f } = await admin.storage.from("company-docs").download(d.storage_path);
         if (f) {
-          const buf = Buffer.from(await f.arrayBuffer());
-          text = buf.toString("utf8");
-          if (text.includes("\uFFFD")) { try { text = new TextDecoder("shift_jis").decode(buf); } catch { /* そのまま */ } }
-          text = text.trim();
+          text = decodeText(Buffer.from(await f.arrayBuffer()));
         }
       }
-      if (text) await admin.from("company_documents").update({ text_content: text.slice(0, 200_000) }).eq("id", d.id);
+      text = storable(text).trim();
+      if (text) {
+        // 保存できないと、下書きには使えても、画面に「AIは文字を読み取れませんでした」と出て、STEP 1 以降のAIにも渡らない
+        const { error: saveErr } = await admin.from("company_documents").update({ text_content: q(text, 200_000) }).eq("id", d.id);
+        if (saveErr) console.error("extract.save", saveErr.code);
+      }
     }
     return { d, text, errs, foreign: false };
   });
