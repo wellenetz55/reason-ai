@@ -16,7 +16,8 @@ import { PROFILE_ITEMS } from "@/lib/profileItems";
 const HOME_QUERY_KEYS = ["meeting", "kind"];
 
 function greeting() {
-  const h = Number(new Intl.DateTimeFormat("ja-JP", { hour: "numeric", hour12: false, timeZone: "Asia/Tokyo" }).format(new Date()));
+  // 日本語の書式だと「14時」と返り、数にできない（いつも「こんばんは」になる）ので、数字だけの書式で時を取る
+  const h = Number(new Intl.DateTimeFormat("en-US", { hour: "2-digit", hourCycle: "h23", timeZone: "Asia/Tokyo" }).format(new Date()));
   if (h >= 5 && h < 10) return "おはようございます";
   if (h >= 10 && h < 17) return "こんにちは";
   return "こんばんは";
