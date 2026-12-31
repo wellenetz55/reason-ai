@@ -3,6 +3,7 @@ import { useState } from "react";
 import { PROFILE_ITEMS, STATUS_LABEL_ITEM, itemNow } from "@/lib/profileItems";
 import { nl } from "@/lib/limits";
 import { callAction } from "@/lib/callAction";
+import { useEdits } from "@/lib/useEdits";
 
 type Now = { text: string; pending: string };
 type Item = { key: string; draft: string | null; value: string | null; status: string; tag: string | null; source: string | null };
@@ -35,26 +36,24 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
   oneLiner: string | null;
   review: (fd: FormData) => Promise<{ ok: boolean; error?: string; now?: Now }>; drafted?: boolean;
 }) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [err, setErr] = useState<{ at: string; text: string; n: number; now?: Now } | null>(null); // できなかった項目（at）と、そこに出す文
+  const edits = useEdits<Now>(); // 開いている編集欄と、できなかった理由（項目ごと。書きかけのまま別の項目を開いても消えない）
   const byKey = new Map(items.map((i) => [i.key, i]));
   // できなかったときだけ、その項目の下に知らせる。編集欄は、保存できたときだけ閉じる
   const act = (key: string, closes = false) => async (fd: FormData) => {
     const res = await callAction(() => review(fd));
-    setErr(res.ok ? null : { at: key, text: res.error ?? "保存できませんでした。", n: Date.now(), now: "now" in res ? res.now : undefined });
-    if (res.ok && closes) setEditing(null);
+    if (res.ok && closes) edits.close(key);
+    else edits.setErr(key, res.ok ? null : { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined });
   };
-  const edit = (key: string | null) => { setErr(null); setEditing(key); };
-  const errLine = (key: string) => err?.at === key && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{err.text}</p>;
+  const errLine = (key: string) => edits.err(key) && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{edits.err(key)!.text}</p>;
 
-  const baseOf = (def: (typeof PROFILE_ITEMS)[number]) => ({ opened: itemNow(def, byKey.get(def.key)), rev: err?.at === def.key ? err.n : 0, now: err?.at === def.key ? err.now : undefined });
+  const baseOf = (def: (typeof PROFILE_ITEMS)[number]) => ({ opened: itemNow(def, byKey.get(def.key)), rev: edits.err(def.key)?.n ?? 0, now: edits.err(def.key)?.now });
 
   const renderA = (def: (typeof PROFILE_ITEMS)[number]) => {
     const it = byKey.get(def.key);
     const status = def.fixed ? (oneLiner ? "approved" : "empty") : (it?.status ?? "empty");
     const shown = def.fixed ? oneLiner : (status === "approved" || status === "fixed" ? it?.value : status === "held" ? (it?.value ?? it?.draft) : it?.draft);
     const tag = status === "fixed" ? "fact" : (it?.tag ?? "hypothesis");
-    const open = editing === def.key;
+    const open = edits.isOpen(def.key);
     return (
       <li key={def.key} className={`py-5 ${status === "held" ? "opacity-50" : ""}`}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -70,7 +69,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
             <AfterField initial={shown ?? ""} {...baseOf(def)} />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             {errLine(def.key)}
-            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => edit(null)}>やめる</button></div>
+            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>
           </form>
         ) : (
           <>
@@ -89,7 +88,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
             </p>
             {!def.fixed && (
               <div className="mt-2 flex gap-1">
-                <button type="button" data-edit className="btn-text" onClick={() => edit(def.key)}>直す</button>
+                <button type="button" data-edit className="btn-text" onClick={() => edits.open(def.key)}>直す</button>
                 {status === "draft" && (
                   <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={it?.draft ?? ""} /><button className="btn-text text-navy" type="submit">承認</button></form>
                 )}
@@ -111,7 +110,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
   const renderB = (def: (typeof PROFILE_ITEMS)[number]) => {
     const it = byKey.get(def.key);
     const answered = it?.status === "fixed" && it.value;
-    const open = editing === def.key || (!answered && editing === null && false);
+    const open = edits.isOpen(def.key);
     return (
       <li key={def.key} className="py-5">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -139,12 +138,12 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
             <AfterField initial={it?.value ?? (it?.source === "御社が書いた文" ? it?.draft ?? "" : "")} placeholder="御社の言葉で" {...baseOf(def)} />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             {errLine(def.key)}
-            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">保存</button><button type="button" className="btn-text" onClick={() => edit(null)}>やめる</button></div>
+            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">保存</button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>
           </form>
         ) : (
           <>
             {answered && <p className="tag-line tag-fact pl-4 mt-2 text-sm leading-relaxed whitespace-pre-line">{it!.value}</p>}
-            <div className="mt-2"><button type="button" data-edit className="btn-text" onClick={() => edit(def.key)}>{answered ? "書き直す" : "答える"}</button></div>
+            <div className="mt-2"><button type="button" data-edit className="btn-text" onClick={() => edits.open(def.key)}>{answered ? "書き直す" : "答える"}</button></div>
             {errLine(def.key)}
           </>
         )}
