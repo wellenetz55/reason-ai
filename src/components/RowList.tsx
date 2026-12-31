@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DwellField } from "@/components/DwellField";
 import clsx from "clsx";
-import { reviewRow, reviewRowWithResult } from "@/app/(app)/sheet/diverge/actions";
+import { reviewRowWithResult } from "@/app/(app)/sheet/diverge/actions";
 import { SealReason, SealBadge } from "@/components/SealReason";
 
 type Row = {
@@ -34,8 +34,11 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
   const startEdit = () => {
     setText(row.value_raw ?? "");
     setExp(row.experience_value_v1 ?? "");
+    setErr(null);
     setEditing(true);
   };
+  // 確定・承認・保留・戻す：できなかったときだけ、その組の下に知らせる
+  const quick = async (fd: FormData) => { const r = await reviewRowWithResult(fd); setErr(r.ok ? null : r.error ?? "保存できませんでした。"); };
   const shownAt = useRef<number>(Date.now());
   useEffect(() => { shownAt.current = Date.now(); }, [row.id]);
   const isDraft = row.created_by === "ai";
@@ -84,12 +87,13 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
             {row.sealed && <SealBadge label={row.sealed} />}
           </p>
           {row.one_liner && <p className="text-sm text-ink-2 mt-1">一言で：{row.one_liner}</p>}
+          {!editing && err && <p role="alert" className="mt-2 text-[13px] text-warm">{err}</p>}
         </div>
         {!editing && (
           <div className="flex flex-wrap gap-1 shrink-0 pt-1 w-full sm:w-auto pl-10 sm:pl-0">
             <button type="button" data-edit className="btn-text" onClick={startEdit}>直す</button>
             {!isDraft && !held && !confirmed && (
-              <form action={reviewRow}>
+              <form action={quick}>
                 <input type="hidden" name="row_id" value={row.id} />
                 <input type="hidden" name="action" value="confirm" />
                 <DwellField since={shownAt} />
@@ -97,14 +101,14 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               </form>
             )}
             {confirmed && (
-              <form action={reviewRow}>
+              <form action={quick}>
                 <input type="hidden" name="row_id" value={row.id} />
                 <input type="hidden" name="action" value="unconfirm" />
                 <button className="btn-text" type="submit">確定を外す</button>
               </form>
             )}
             {(isDraft || held) && !(held && row.sealed) && (
-              <form action={reviewRow}>
+              <form action={quick}>
                 <input type="hidden" name="row_id" value={row.id} />
                 <input type="hidden" name="action" value="approve" />
                 <DwellField since={shownAt} />
@@ -112,7 +116,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               </form>
             )}
             {!held && !row.sealed && (
-              <form action={reviewRow}>
+              <form action={quick}>
                 <input type="hidden" name="row_id" value={row.id} />
                 <input type="hidden" name="action" value="hold" />
                 <button className="btn-text" type="submit">保留</button>

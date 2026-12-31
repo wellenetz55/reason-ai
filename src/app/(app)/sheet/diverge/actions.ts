@@ -54,8 +54,7 @@ export async function addRow(formData: FormData) {
   stayOnFacet(formData, facet);
 }
 
-/** 行の承認・直す・保留・確定。直す画面からは結果を受け取り、断られたときは編集欄を閉じずに理由を出す */
-export async function reviewRow(formData: FormData) { await doReviewRow(formData); }
+/** 行の承認・直す・保留・確定。結果を画面に返し、できなかったときはその組の下に理由を出す（「直す」では編集欄を閉じない） */
 export async function reviewRowWithResult(formData: FormData): Promise<{ ok: boolean; error?: string }> { return doReviewRow(formData); }
 
 async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: string }> {
@@ -66,7 +65,7 @@ async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: s
   const afterExp = formData.has("after_experience") ? cut(String(formData.get("after_experience") || "").trim(), MAX.value) : null;
   const dwell = Number(formData.get("dwell_ms") || 0);
   const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, target_tag, created_at").eq("id", rowId).eq("company_id", company.id).single();
-  if (!row) return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" };
+  if (!row) { revalidatePath("/sheet/diverge"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
   // 提供価値を空にして「直して確定」を押したときは何もしない（AIの下書きが承認なしで御社の行になってしまうため）
   if (action === "fix" && !after) { revalidatePath("/sheet/diverge"); return { ok: false, error: "「御社は」を空にはできません。" }; }
   // メンバーは確定・保留・承認ができない（直すだけ。直した行は確定前の状態で残り、担当者が確定する）
