@@ -271,10 +271,12 @@ async function doReviewProfileItem(formData: FormData): Promise<ItemResult> {
   if (curErr) { console.error("[step0.reviewProfileItem.read]", curErr.message); return NOT_SAVED; }
   // 編集欄を開いているあいだ（または画面を開いたあと）に、別の人が直した・AIの下書きが付いた・メンバーの修正案が届いたときは、
   // 知らせなしに上書きしない・消さない。送られた文がいまの文と同じなら止めない
-  if (["fix", "answer", "dismiss"].includes(action) && (after || action === "dismiss")) {
+  // 「見送る」「戻す」は、見ていないメンバーの修正案が消えるときだけ止める
+  const noText = action === "dismiss" || action === "reopen";
+  if (noText || ((action === "fix" || action === "answer") && after)) {
     const now = itemNow(def, cur);
     const same = (s: string) => cut(nl(s).trim(), MAX.profile) === after;
-    const textMoved = action !== "dismiss" && unseen(formData.get("base_text"), now.text) && !same(now.text);
+    const textMoved = !noText && unseen(formData.get("base_text"), now.text) && !same(now.text);
     const pendingMoved = !!now.pending && unseen(formData.get("base_pending"), now.pending) && !same(now.pending);
     if (textMoved || pendingMoved) {
       const what = `${textMoved ? `いま保存されている文：「${now.text || "（空）"}」\n` : ""}${pendingMoved ? `メンバーの修正案（承認待ち）：「${now.pending}」\n` : ""}`;

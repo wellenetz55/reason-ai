@@ -97,7 +97,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
                   <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="hold" /><button className="btn-text" type="submit">保留</button></form>
                 )}
                 {(status === "approved" || status === "fixed" || status === "held") && (
-                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="reopen" /><button className="btn-text" type="submit">戻す</button></form>
+                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="reopen" /><BaseFields now={itemNow(def, it)} /><button className="btn-text" type="submit">戻す</button></form>
                 )}
               </div>
             )}
