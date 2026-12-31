@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
+import { useEdits } from "@/lib/useEdits";
 import { saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
 import { callAction } from "@/lib/callAction";
-import { ResultForm } from "@/components/ResultForm";
+import { ResultForm, LostText } from "@/components/ResultForm";
 import { BECAUSE_TYPES } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { Blanks } from "@/components/Blanks";
@@ -50,6 +51,7 @@ function EditFields({ r, rev, now }: { r: Row; /** 保存に失敗するたび�
   const sealedB = r.because_by !== "ai" && r.because_tag === "fact" ? "" : undefined;
   return (
     <>
+      <LostText rev={rev} text={`だから、お客様は ${exp}${bec.trim() ? `　なぜなら ${bec}` : ""}`} />
       <input type="hidden" name="base_experience" value={base.experience} /><input type="hidden" name="base_because" value={base.because} />
       <input type="hidden" name="base_mark" value={markOf(base.tag, base.type, base.only)} />
       <label className="block"><span className="text-[11px] text-ink-3">だから、お客様は</span>
@@ -74,8 +76,8 @@ function EditFields({ r, rev, now }: { r: Row; /** 保存に失敗するたび�
 
 /** 三連（提供価値／体験価値／なぜなら）の一覧と編集 */
 export function TripleList({ rows }: { rows: Row[] }) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [err, setErr] = useState<{ at: string; text: string; n: number; now?: Now } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
+  const edits = useEdits<Now>(); // 開いている「直す」の欄と、できなかった理由（組ごと。書きかけのまま別の組を開いても消えない）
+  edits.prune((id) => rows.some((r) => r.id === id));
   if (rows.length === 0) return <p className="text-sm text-ink-3">まだ組がありません。STEP 1 で提供価値・体験価値を出してください。</p>;
   return (
     <ol className="divide-y divide-hair">
@@ -83,7 +85,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
         const exp = r.experience_value ?? r.experience_value_v1;
         const hasB = !!r.because_phrase;
         const aiB = hasB && r.because_by === "ai";
-        const open = editing === r.id;
+        const open = edits.isOpen(r.id);
         const blank = findBlank(exp, r.because_phrase); // AIが分からず空けた所（【要：実数】など）が残っているか
         return (
           <li key={r.id} className={`py-5 pl-4 tag-line ${hasB ? tagCls[r.because_tag ?? "hypothesis"] : "tag-none"}`}>
@@ -92,12 +94,12 @@ export function TripleList({ rows }: { rows: Row[] }) {
               <div className="flex-1 min-w-0">
                 <p className="serif text-[17px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
                 {open ? (
-                  <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: r.id, text: res.error ?? "保存できませんでした。", n: Date.now(), now: "now" in res ? res.now : undefined }); }} className="mt-3 space-y-3">
+                  <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) edits.close(r.id); else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 space-y-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="fix" />
-                    <EditFields r={r} rev={err?.at === r.id ? err.n : 0} now={err?.at === r.id ? err.now : undefined} />
+                    <EditFields r={r} rev={edits.err(r.id)?.n ?? 0} now={edits.err(r.id)?.now} />
                     {r.sealed && <SealReason />}
-                    {err?.at === r.id && <p role="alert" className="text-[13px] text-warm whitespace-pre-line break-words">{err.text}</p>}
-                    <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => { setErr(null); setEditing(null); }}>やめる</button></div>
+                    {edits.err(r.id) && <p role="alert" className="text-[13px] text-warm whitespace-pre-line break-words">{edits.err(r.id)!.text}</p>}
+                    <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(r.id)}>やめる</button></div>
                   </form>
                 ) : (
                   <>
@@ -105,7 +107,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                     {hasB ? (
                       <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span><Blanks text={r.because_phrase ?? ""} /></p>
                     ) : (
-                      <button type="button" data-edit onClick={() => { setErr(null); setEditing(r.id); }} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">なぜなら…？　← 根拠を書くと三連になります</button>
+                      <button type="button" data-edit onClick={() => edits.open(r.id)} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">なぜなら…？　← 根拠を書くと三連になります</button>
                     )}
                     <p className="text-[11px] text-ink-3 mt-1.5 flex flex-wrap gap-x-3">
                       {hasB && <span>{TAG[r.because_tag ?? "hypothesis"]}</span>}
@@ -116,7 +118,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                     </p>
                     {blank && <p className="text-[12px] text-warm mt-1.5 leading-relaxed">「{blank}」の空欄が残っています。<span data-edit>「直す」を押して、御社の数字や言葉に書き換えてください。</span></p>}
                     <div className="mt-2 flex flex-wrap gap-1">
-                      <button type="button" data-edit className="btn-text" onClick={() => { setErr(null); setEditing(r.id); }}>直す</button>
+                      <button type="button" data-edit className="btn-text" onClick={() => edits.open(r.id)}>直す</button>
                       {aiB && (
                         <ResultForm action={saveTripleWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={r.because_phrase ?? ""} /><input type="hidden" name="shown_value" value={r.value_raw ?? ""} /><input type="hidden" name="shown_experience" value={exp ?? ""} /><input type="hidden" name="shown_mark" value={markOf(r.because_tag, r.trust_axis, r.because_only_us)} /><button className="btn-text text-navy" type="submit">承認</button></ResultForm>
                       )}

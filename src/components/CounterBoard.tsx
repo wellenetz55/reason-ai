@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
+import { useEdits } from "@/lib/useEdits";
 import { saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
-import { showResultNotice } from "@/components/ResultForm";
+import { LostText, showResultNotice } from "@/components/ResultForm";
 import { callAction } from "@/lib/callAction";
 import { decodeCounter } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
@@ -56,6 +57,7 @@ function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するた�
   const [t, setT] = useState(b.because_tag);
   return (
     <>
+      <LostText rev={rev} text={`⑤ 先回りの答え：${c}${w.trim() ? `　⑥ なぜなら：${w}` : ""}`} />
       <label className="block"><span className="text-[11px] text-ink-3">⑤ 先回りの答え</span>
         <textarea name="counter" data-sealed data-seal-base={b.counter_message ?? ""} value={c} onChange={(e) => setC(e.target.value)} rows={3} maxLength={500} required className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="お客様の言葉に、御社の言葉で答える（数字・条件・固有名詞を入れる）" /></label>
       <label className="block"><span className="text-[11px] text-ink-3">⑥ なぜなら</span>
@@ -70,14 +72,14 @@ function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するた�
 
 /** 組ごとに、ブレーキ1枚ずつ ⑤先回りの答え と ⑥なぜなら を並べる。直す／承認／AIに別案 */
 export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: CounterBrake[] }) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
+  const edits = useEdits(); // 開いている「直す」の欄と、できなかった理由（答えごと。書きかけのまま別の答えを開いても消えない）
+  edits.prune((id) => brakes.some((b) => b.id === id));
   // 「このままでよい」「承認を外す」：保存できなかったときだけ、その答えの下に知らせる
-  const quick = (id: string) => async (fd: FormData) => { const res = await callAction(() => saveCounterWithResult(fd)); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
+  const quick = (id: string) => async (fd: FormData) => { const res = await callAction(() => saveCounterWithResult(fd)); edits.setErr(id, res.ok || !res.error ? null : { text: res.error }); };
   // 「この答えに戻す」も同じ（保存できなかったときだけ、その答えの下に知らせる）
-  const restore = (id: string) => async (fd: FormData) => { const res = await callAction(() => restoreCounter(fd)); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
+  const restore = (id: string) => async (fd: FormData) => { const res = await callAction(() => restoreCounter(fd)); edits.setErr(id, res.ok || !res.error ? null : { text: res.error }); };
   // 「AIに別の答えを頼む」も同じ（答えが返らなかったときも、その答えの下に知らせる）
-  const redraft = (id: string) => async (fd: FormData) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftCounter(fd)); if ("gone" in res && res.gone && res.error && window.location.pathname === from) showResultNotice(res.error); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
+  const redraft = (id: string) => async (fd: FormData) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftCounter(fd)); if ("gone" in res && res.gone && res.error && window.location.pathname === from) showResultNotice(res.error); edits.setErr(id, res.ok || !res.error ? null : { text: res.error }); };
   const byRow = new Map<string, CounterBrake[]>();
   for (const b of brakes) { const l = byRow.get(b.row_id) ?? []; l.push(b); byRow.set(b.row_id, l); }
   const shown = rows.filter((r) => byRow.has(r.id));
@@ -103,7 +105,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
             <ul className="divide-y divide-hair">
               {list.map((b) => {
                 const k = BRAKE_KINDS.find((x) => x.key === b.kind);
-                const open = editing === b.id;
+                const open = edits.isOpen(b.id);
                 const hole = hasHole(b.counter_message) || hasHole(b.because);
                 const done = !!b.counter_message?.trim() && !hole;
                 return (
@@ -114,13 +116,13 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                     </div>
                     <div className={`pl-3 tag-line ${b.counter_message ? tagCls[b.because_tag] ?? "tag-hypo" : "tag-none"}`}>
                       {open ? (
-                        <form action={async (fd) => { const res = await callAction(() => saveCounterWithResult(fd)); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: b.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="space-y-2">
+                        <form action={async (fd) => { const res = await callAction(() => saveCounterWithResult(fd)); if (res.ok) edits.close(b.id); else edits.setErr(b.id, { text: res.error ?? "保存できませんでした。" }); }} className="space-y-2">
                           <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
-                          <EditFields b={b} rev={err?.at === b.id ? err.n : 0} />
+                          <EditFields b={b} rev={edits.err(b.id)?.n ?? 0} />
                           <p className="text-[11px] text-ink-3">分からない数字・固有名詞は「○」のまま残してください。○ が残っている答えは、まだ完成扱いになりません。</p>
                           {b.sealed && <SealReason />}
-                          {err?.at === b.id && <p role="alert" className="text-[13px] text-warm">{err.text}</p>}
-                          <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => { setErr(null); setEditing(null); }}>やめる</button></div>
+                          {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm">{edits.err(b.id)!.text}</p>}
+                          <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(b.id)}>やめる</button></div>
                         </form>
                       ) : b.counter_message ? (
                         <>
@@ -134,17 +136,17 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                           </p>
                           <div className="flex flex-wrap gap-2 mt-2">
                             {!b.counter_approved_at && <form action={quick(b.id)}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={b.counter_message ?? ""} /><input type="hidden" name="shown_because" value={b.because ?? ""} /><input type="hidden" name="shown_tag" value={b.because_tag} /><button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">このままでよい</button></form>}
-                            <button type="button" data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => { setErr(null); setEditing(b.id); }}>{hole ? "穴を埋める・直す" : "直す"}</button>
+                            <button type="button" data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => edits.open(b.id)}>{hole ? "穴を埋める・直す" : "直す"}</button>
                             {!b.sealed && <form action={redraft(b.id)} data-busy-timeout="300000"><input type="hidden" name="id" value={b.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">AIに別の答えを頼む</button></form>}
                             {b.counter_approved_at && !b.sealed && <form action={quick(b.id)}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="reopen" /><button className="btn-text text-xs" type="submit">承認を外す</button></form>}
                           </div>
-                          {err?.at === b.id && <p role="alert" className="text-[13px] text-warm mt-2">{err.text}</p>}
+                          {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm mt-2">{edits.err(b.id)!.text}</p>}
                           {!b.sealed && <HistoryPick b={b} act={restore(b.id)} />}
                         </>
                       ) : (
                         <>
-                          <button type="button" data-edit onClick={() => { setErr(null); setEditing(b.id); }} className="text-[14px] text-warm hover:underline underline-offset-4 text-left">それなら…？　← 先回りの答えを書く</button>
-                          {err?.at === b.id && <p role="alert" className="text-[13px] text-warm mt-2">{err.text}</p>}
+                          <button type="button" data-edit onClick={() => edits.open(b.id)} className="text-[14px] text-warm hover:underline underline-offset-4 text-left">それなら…？　← 先回りの答えを書く</button>
+                          {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm mt-2">{edits.err(b.id)!.text}</p>}
                           <HistoryPick b={b} act={restore(b.id)} />
                         </>
                       )}
