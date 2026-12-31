@@ -8,7 +8,7 @@ import { draftBecause } from "@/server/because";
 import { loadProfileContext } from "@/server/profile";
 import { aiGuard } from "@/server/aiGuard";
 import { BECAUSE_TYPES } from "@/lib/because";
-import { markOf, movedUnder } from "@/lib/editBase";
+import { markOf, movedUnder, unseen } from "@/lib/editBase";
 
 /** 根拠の種類は、決まった3つのどれかだけを保存する（それ以外の文字は入れない） */
 const axisOf = (v: unknown): string | null => BECAUSE_TYPES.find((t) => t.key === v)?.key ?? null;
@@ -65,7 +65,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // fix | approve
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/trust"); return { ok: false, error: "承認は担当者が行います。" }; } // 承認は担当者だけ
-  const { data: row } = await supabase.from("sheet_rows").select("id, experience_value, experience_value_v1, because_phrase, because_tag, because_by, because_only_us, trust_axis, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value, experience_value_v1, because_phrase, because_tag, because_by, because_only_us, trust_axis, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   if (!row) { revalidatePath("/sheet/trust"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
   const member = isMember(profile);
   // 見直しの記録は、保存できたあとに書く（保存に失敗したのに「直した」という記録だけが残らないように）
@@ -119,6 +119,8 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   } else {
     // 画面で見ていた「なぜなら」と、いまの文が違う（別の画面でメンバーが直した等）ときは承認しない
     if (nl(String(formData.get("shown") ?? "")) !== nl(row.because_phrase)) { revalidatePath("/sheet/trust"); return { ok: false, error: "この「なぜなら」は、別の画面で先に直されていたため、承認していません。いま出ている文を確かめてから、もう一度「承認」を押してください。" }; }
+    // 「なぜなら」が同じでも、組の文・体験価値・根拠の印や種類が変わっていれば承認しない（見ていない内容を承認したことになるため）
+    if (unseen(formData.get("shown_value"), row.value_raw) || unseen(formData.get("shown_experience"), row.experience_value ?? row.experience_value_v1) || unseen(formData.get("shown_mark"), markOf(row.because_tag, row.trust_axis, row.because_only_us))) { revalidatePath("/sheet/trust"); return { ok: false, error: "この組の文か根拠の印が、別の画面で先に変わっていたため、承認していません。いま出ている内容を確かめて、まだ承認していないときは、もう一度「承認」を押してください。" }; }
     if (!row.experience_value) patch.experience_value = row.experience_value_v1;
     review = { action: "approve", after: row.because_phrase };
   }

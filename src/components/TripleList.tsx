@@ -118,7 +118,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                     <div className="mt-2 flex flex-wrap gap-1">
                       <button type="button" data-edit className="btn-text" onClick={() => { setErr(null); setEditing(r.id); }}>直す</button>
                       {aiB && (
-                        <ResultForm action={saveTripleWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={r.because_phrase ?? ""} /><button className="btn-text text-navy" type="submit">承認</button></ResultForm>
+                        <ResultForm action={saveTripleWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={r.because_phrase ?? ""} /><input type="hidden" name="shown_value" value={r.value_raw ?? ""} /><input type="hidden" name="shown_experience" value={exp ?? ""} /><input type="hidden" name="shown_mark" value={markOf(r.because_tag, r.trust_axis, r.because_only_us)} /><button className="btn-text text-navy" type="submit">承認</button></ResultForm>
                       )}
                     </div>
                   </>
