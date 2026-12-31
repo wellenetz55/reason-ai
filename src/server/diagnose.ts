@@ -57,7 +57,12 @@ JSONのみで返す: [{"id":"...","vague_score":2,"issues":["数字が無い"],"
   const text = await complete({ promptKey: "vague_check", user, maxTokens: 6000 });
   // 形の崩れた項目を正す（issues が文字列などだと、画面で一覧にできず落ちるため）
   const str = (v: unknown) => (typeof v === "string" ? v : "");
+  // 点数は整数の列に入るので、"2" や 1.5 と返ってきても整数にそろえる。同じ組が2度返ってきたら、はじめの1つだけを使う
+  // （どちらも、そのまままとめて保存すると、1組のために全部の組のレビュー結果が保存できなくなる）
+  const seen = new Set<string>();
+  // 0より大きく1未満は1にする（0は「AIが問題なしとした」印なので、言い直し案が消えるため）
+  const score = (v: unknown) => { const n = typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN; return n > 0 && n < 1 ? 1 : Math.round(n); };
   return arrayOrThrow(parseJson<Diagnosis[]>(text), "diagnose")
-    .filter((d) => d && typeof d.id === "string")
-    .map((d) => ({ ...d, issues: Array.isArray(d.issues) ? d.issues.filter((x): x is string => typeof x === "string").slice(0, 3) : [], suggestion_value: str(d.suggestion_value), suggestion_experience: str(d.suggestion_experience) }));
+    .filter((d) => d && typeof d.id === "string" && !seen.has(d.id) && !!seen.add(d.id))
+    .map((d) => ({ ...d, vague_score: score(d.vague_score), issues: Array.isArray(d.issues) ? d.issues.filter((x): x is string => typeof x === "string").slice(0, 3) : [], suggestion_value: str(d.suggestion_value), suggestion_experience: str(d.suggestion_experience) }));
 }
