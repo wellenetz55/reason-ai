@@ -259,11 +259,13 @@ export async function issueSignInLink(formData: FormData) {
   if (!email) return;
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
-  const { data: prof } = await admin.from("profiles").select("id").eq("company_id", companyId);
-  const { data: list } = await listAllUsers(admin);
+  const { data: prof, error: pe } = await admin.from("profiles").select("id").eq("company_id", companyId);
+  const { data: list, failed } = await listAllUsers(admin);
   const u = list?.users.find((x) => x.email?.toLowerCase() === email);
   if (!u || !(prof ?? []).some((p) => p.id === u.id)) {
     const { redirect } = await import("next/navigation");
+    // 読み込めなかっただけのときに「登録されていない」と出すと、登録済みの人をもう一度招待することになる
+    if (pe || (!u && failed)) redirect(`/admin/${companyId}?link_error=${encodeURIComponent("担当者の一覧を読み込めず、登録されているかを確かめられませんでした。リンクは発行していません。少し待って、もう一度「発行」を押してください")}`);
     redirect(`/admin/${companyId}?link_error=${encodeURIComponent("その会社の担当者として登録されていないメールアドレスです")}`);
   }
   const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback` } });
