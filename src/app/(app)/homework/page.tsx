@@ -2,6 +2,7 @@ import { requireCustomer } from "@/lib/session";
 import { answerHomework } from "./actions";
 import { KeepForm } from "@/components/KeepForm";
 import { OnceNote } from "@/components/OnceNote";
+import { LoadFailedNote } from "@/components/LoadFailed";
 import { ClearQuery } from "@/components/ClearQuery";
 
 const HW_QUERY_KEYS = ["e", "ok", "hw"];
@@ -15,7 +16,9 @@ export default async function HomeworkPage({ searchParams }: PageProps<"/homewor
   const formError = typeof sp?.e === "string" && Object.hasOwn(FORM_ERRORS, sp.e) ? FORM_ERRORS[sp.e] : null;
   const noteKey = typeof sp?.hw === "string" ? sp.hw : ""; // どの宿題への知らせか（続けて別の宿題に答えたとき、新しい知らせとして出し直す）
   const { supabase, company } = await requireCustomer();
-  const { data: items } = await supabase.from("homeworks").select("*").eq("company_id", company.id).order("priority", { ascending: false }).order("due_at");
+  const { data: items, error } = await supabase.from("homeworks").select("*").eq("company_id", company.id).order("priority", { ascending: false }).order("due_at");
+  // 読めなかっただけのときに「宿題はありません」「すべて済みました」と出さない
+  if (error) console.error("homework load", error.code);
   const open = (items ?? []).filter((h) => h.status === "open");
   const done = (items ?? []).filter((h) => h.status !== "open");
   const closed = ["diagnosed", "grace", "locked", "cancelled"].includes(company.status); // grace（閲覧のみ）も回答欄が隠れるので、理由を出す
@@ -24,9 +27,10 @@ export default async function HomeworkPage({ searchParams }: PageProps<"/homewor
       <ClearQuery keys={HW_QUERY_KEYS} />
       <h1 className="serif text-[28px] leading-tight">宿題</h1>
       {formError && <OnceNote key={`e-${noteKey}`}><p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{formError}。今回の入力は保存していません。</p></OnceNote>}
-      {okNote && !formError && <OnceNote key={`ok-${noteKey}`}><p role="status" className="mt-4 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[40em]">{okNote}。{open.length > 0 ? `未回答の宿題は、あと${open.length}件です。` : "いま出ている宿題は、これですべて済みました。"}内容は下の「済んだ宿題」で確認できます。</p></OnceNote>}
+      {okNote && !formError && <OnceNote key={`ok-${noteKey}`}><p role="status" className="mt-4 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[40em]">{okNote}。{error ? "" : open.length > 0 ? `未回答の宿題は、あと${open.length}件です。` : "いま出ている宿題は、これですべて済みました。"}{error ? "" : "内容は下の「済んだ宿題」で確認できます。"}</p></OnceNote>}
       <p className="text-ink-2 text-sm mt-2 max-w-[40em]">一人で決めないでください。周りの人に聞いてから書いてください。誰に聞いたかも残します。</p>
-      {open.length === 0 && <p className="mt-10 text-sm text-ink-3">いま出ている宿題はありません。</p>}
+      {error && <LoadFailedNote className="mt-10" what="宿題" />}
+      {!error && open.length === 0 && <p className="mt-10 text-sm text-ink-3">いま出ている宿題はありません。</p>}
       <ul className="mt-8 divide-y divide-hair">
         {open.map((h) => (
           <li key={h.id} className="py-6">

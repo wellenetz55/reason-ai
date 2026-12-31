@@ -25,7 +25,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // 契約前（適合診断済み）はキックオフ以外の面談を見せない。枠は残して「——」
   let meetingQ = supabase.from("company_meetings").select("kind, scheduled_at, meeting_url").eq("company_id", company.id).is("held_at", null).gte("scheduled_at", new Date(Date.now() - 3 * 3600_000).toISOString());
   if (company.status === "diagnosed") meetingQ = meetingQ.eq("kind", "kickoff");
-  const [{ data: openHw }, { data: upcomingMeetings }, { data: progress, error: progressErr }, { data: diag }, { count: hwTotal }, { data: heldKickoff }, { data: allMeetings }] = await Promise.all([
+  const [{ data: openHw, error: openHwErr }, { data: upcomingMeetings }, { data: progress, error: progressErr }, { data: diag }, { count: hwTotal }, { data: heldKickoff }, { data: allMeetings }] = await Promise.all([
     supabase.from("homeworks").select("id, title, due_at").eq("company_id", company.id).eq("status", "open").order("due_at"),
     meetingQ.order("scheduled_at").limit(8),
     supabase.from("v_divergence_progress").select("pair_count").eq("company_id", company.id).maybeSingle(),
@@ -127,7 +127,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             <p className={`mt-2 text-[13px] font-semibold ${overdue > 0 ? "text-on-accent" : "text-warm"}`}>回答する →</p>
           </Link>
         ) : (
-          <Link href="/homework" className="mt-3 block rounded-[var(--radius)] border hairline px-3.5 py-2 text-[12px] text-ink-3 hover:text-ink">{(hwTotal ?? 0) > 0 ? "宿題 · すべて回答済み ✓" : "宿題 · まだ出ていません"}</Link>
+          <Link href="/homework" className="mt-3 block rounded-[var(--radius)] border hairline px-3.5 py-2 text-[12px] text-ink-3 hover:text-ink">{openHwErr || hwTotal === null ? "宿題を見る →" : hwTotal > 0 ? "宿題 · すべて回答済み ✓" : "宿題 · まだ出ていません"}</Link>
         ))}
         {company.status === "diagnosed" ? (
           <nav className="mt-6">
