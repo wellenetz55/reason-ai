@@ -6,10 +6,12 @@ import { revalidatePath } from "next/cache";
 import { requireStage } from "@/server/stageGuard";
 import { draftCounters, type CounterIn } from "@/server/counter";
 import { loadProfileContext } from "@/server/profile";
-import { aiGuard } from "@/server/aiGuard";
+import { aiGuard, lastAiError } from "@/server/aiGuard";
 import { MAX, cut, nl } from "@/lib/limits";
 import { decodeCounter, encodeCounter } from "@/lib/history";
 
+type Result = { ok: boolean; error?: string; /** その答えが一覧から消えている（知らせは画面の下に出す） */ gone?: boolean };
+const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 const TAGS = ["fact", "verify", "hypothesis"];
 /** 封の判定に使う印：承認前のAIの答えは仮封（封の対象にしない） */
 const COUNTER_BATCH = 8; // 1回のAI呼び出しで扱うブレーキの枚数
@@ -63,36 +65,43 @@ export async function requestCounterDrafts() {
   revalidatePath("/sheet/counter");
 }
 
-/** 1枚だけ、AIに別の答えを出してもらう（前の案と同じにならないように伝える） */
-export async function redraftCounter(formData: FormData) {
+/** 1枚だけ、AIに別の答えを出してもらう（前の案と同じにならないように伝える）。できなかったときは理由を返す（画面がその答えの下に知らせる） */
+export async function redraftCounter(formData: FormData): Promise<Result> {
   const { supabase, company, user } = await requireStage("counter");
   const id = String(formData.get("id"));
   const all = await loadOpenBrakes(supabase, company.id);
   const b = all.find((x) => x.id === id);
-  if (!b || !b.customer_words) return;
+  if (!b || !b.customer_words) { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
   // 封をした答え（根拠が事実）は、AIの案で置き換えない（直すときは「直す」から理由を書く）
-  if (b.counter_message && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return; }
+  if (b.counter_message && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return { ok: false, error: "確認セッションで封をした答えは、AIの案で置き換えません。「直す」から理由を書いて直してください。" }; }
   // 前の答えは ⑥なぜなら・印ごと履歴に残す（あとで「この答えに戻す」で選び直せるように）
   const history = [...(b.counter_history ?? []), ...(b.counter_message ? [encodeCounter({ c: b.counter_message, b: b.because ?? null, t: b.because_tag ?? null, a: b.counter_by ?? null })] : [])].slice(-5);
   const profile = await loadProfileContext(supabase, company.id);
   const drafts = await aiGuard(supabase, company.id, user.id, "counter.draft", () => draftCounters({ companyName: company.name, profile, items: [{ ...toIn(b), avoid: history.map((h) => decodeCounter(h).c) }] }));
   const d = drafts?.find((x) => x.id === id);
-  if (!d) { revalidatePath("/sheet/counter"); return; }
+  if (!d) {
+    revalidatePath("/sheet/counter");
+    // AIの失敗そのもの（drafts が無い）は、画面の上と同じ理由を出す。AIは答えたがこの1枚の答えが無かったときも、黙って終わらせない
+    const why = drafts ? null : await lastAiError(supabase, company.id, "counter.draft");
+    return { ok: false, error: why ?? "AIに頼みましたが、別の答えが返りませんでした。いまの答えはそのままです。もう一度お試しください。" };
+  }
   // AIを待つ間に答えが直されていたら上書きしない（そのときはAIの答えを「前に出た答え」に入れて選べるようにする）
   let q = supabase.from("brakes").update({ counter_message: d.counter, because: d.because || null, because_tag: d.tag, counter_by: "ai", counter_approved_at: null, counter_history: history }).eq("id", id);
   q = b.counter_message ? q.eq("counter_message", b.counter_message) : q.is("counter_message", null);
   q = b.because ? q.eq("because", b.because) : q.is("because", null); // ⑥だけ直された場合も上書きしない
-  const { data: upd } = await q.select("id");
-  if (!upd?.length) {
+  const { data: upd, error: updErr } = await q.select("id");
+  if (updErr) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
+  const replaced = !!upd?.length;
+  if (!replaced) {
     const { data: now } = await supabase.from("brakes").select("counter_history").eq("id", id).maybeSingle();
-    await supabase.from("brakes").update({ counter_history: [...((now?.counter_history as string[] | null) ?? []), encodeCounter({ c: d.counter, b: d.because || null, t: d.tag, a: "ai" })].slice(-5) }).eq("id", id);
+    const { data: kept, error: keepErr } = await supabase.from("brakes").update({ counter_history: [...((now?.counter_history as string[] | null) ?? []), encodeCounter({ c: d.counter, b: d.because || null, t: d.tag, a: "ai" })].slice(-5) }).eq("id", id).select("id");
+    if (keepErr || !kept?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "counter.draft", payload: { n: 1, redraft: true } });
   revalidatePath("/sheet/counter");
+  if (!replaced) return { ok: false, error: "AIを待つあいだに答えが直されたので、いまの答えはそのままにしました。AIの答えは「前に出た答えから選ぶ」に入れてあります。" };
+  return { ok: true };
 }
-
-type Result = { ok: boolean; error?: string };
-const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 
 /** ⑤⑥を 直す／承認する。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
 export async function saveCounter(formData: FormData) { await doSaveCounter(formData); }

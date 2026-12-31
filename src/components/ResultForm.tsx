@@ -6,8 +6,8 @@ import { usePathname } from "next/navigation";
 let current: string | null = null;
 const listeners = new Set<() => void>();
 const set = (text: string | null) => { current = text; listeners.forEach((f) => f()); };
-/** ResultForm でないフォームから、画面の下に知らせるとき（書いた文ごと編集欄が一覧から消える場合など） */
-export const showResultNotice = (text: string) => set(text);
+/** ResultForm でないフォームから、画面の下に知らせるとき（書いた文ごと編集欄が一覧から消える場合など）。null で前の知らせを消す */
+export const showResultNotice = (text: string | null) => set(text);
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
 /**
