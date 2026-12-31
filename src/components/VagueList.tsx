@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
+import { useEdits } from "@/lib/useEdits";
 import { findVague, hasConcrete, findBlank } from "@/lib/vague";
 import { resolveDiagnosisWithResult, redraftDiagnosis, reopenDiagnosis, restoreDiagnosis } from "@/app/(app)/sheet/merge/actions";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
-import { ResultForm, showResultNotice } from "@/components/ResultForm";
+import { ResultForm, LostText, showResultNotice } from "@/components/ResultForm";
 import { MAX, cut, nl } from "@/lib/limits";
 import { Blanks } from "@/components/Blanks";
 import { callAction } from "@/lib/callAction";
@@ -29,16 +30,40 @@ function Mark({ text }: { text: string | null }) {
   return <>{text.split(re).map((p, i) => (words.includes(p) ? <mark key={i} className="bg-hypo/20 text-ink rounded-sm px-0.5">{p}</mark> : <span key={i}>{p}</span>))}</>;
 }
 
+type Now = { v: string; e: string };
+
+/** 「一部自社で直す」の欄。中身は state で持つ（保存できなかったときも書いた文が残るように。組ごとに持つので、別の組の欄を開いても消えない） */
+function EditFields({ r, initial, rev, now }: { r: Row; /** 開いたときに入れておく文（AIの案か、いまの文） */ initial: Now; /** 保存に失敗するたびに変わる数 */ rev: number; /** 開いているあいだに変わっていた、いまの文 */ now?: Now }) {
+  const [draft, setDraft] = useState(initial);
+  const [base, setBase] = useState<Now>({ v: r.value_raw ?? "", e: r.experience_value_v1 ?? "" }); // 開いたときの、組の文
+  const [seen, setSeen] = useState(rev);
+  // 変わっていて保存されなかったとき：元の文のままだった欄だけ、いまの文に入れ替える（書いた文は残す）
+  if (rev !== seen) {
+    setSeen(rev);
+    if (now) { setDraft({ v: nl(draft.v) === nl(base.v) ? now.v : draft.v, e: nl(draft.e) === nl(base.e) ? now.e : draft.e }); setBase(now); }
+  }
+  return (
+    <>
+      <input type="hidden" name="base_v" value={base.v} /><input type="hidden" name="base_e" value={base.e} />
+      <LostText rev={rev} text={`御社は ${draft.v}${draft.e.trim() ? `　だから、お客様は ${draft.e}` : ""}`} />
+      <p className="text-[11px] text-ink-3 mt-1">御社は</p>
+      <textarea name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={draft.v} onChange={(e) => setDraft((x) => ({ ...x, v: e.target.value }))} rows={2} required maxLength={500} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "提供価値を書いてください（空のままでは決定できません）")} className="w-full border-b hairline py-1 text-sm bg-transparent" />
+      <p className="text-[11px] text-ink-3 mt-2">だから、お客様は</p>
+      <textarea name="after_experience" data-sealed data-seal-empty-keeps data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={draft.e} onChange={(e) => setDraft((x) => ({ ...x, e: e.target.value }))} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" placeholder="…と感じることができる" />
+      {findBlank(draft.v, draft.e) && <p className="text-[12px] text-warm mt-1 leading-relaxed">「{findBlank(draft.v, draft.e)}」の空欄が残っています。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
+      <p className="text-[11px] text-ink-3 mt-1">それぞれ500字まで</p>
+    </>
+  );
+}
+
 /** ふわっと診断の一覧。辞書の印は即時、AIの点検は checked があるときだけ */
 export function VagueList({ rows, diags, dropped = [], redraftError = null, unreviewed = 0 }: { rows: Row[]; diags: Diag[]; dropped?: Row[]; redraftError?: string | null; unreviewed?: number }) {
-  const [editing, setEditing] = useState<string | null>(null);
-  // 「一部自社で直す」の入力欄の文。保存できなかったときも書いた文が残るよう、state で持つ（開くたびに、そのときの案で埋める）
-  const [draft, setDraft] = useState<{ v: string; e: string }>({ v: "", e: "" });
-  const [base, setBase] = useState<{ v: string; e: string }>({ v: "", e: "" }); // 編集欄を開いたときの、組の文
-  const [editErr, setEditErr] = useState<string | null>(null);
+  const edits = useEdits<Now>(); // 開いている「一部自社で直す」の欄と、できなかった理由（組ごと）
   // 「この組だけAIに頼む」を最後に押した組。失敗したとき、その組のすぐ下に知らせる
   const [asked, setAsked] = useState<string | null>(null);
   const dmap = new Map(diags.map((d) => [d.row_id, d]));
+  const undecidedId = (id: string) => rows.some((r) => r.id === id) && dmap.get(id)?.resolved == null;
+  edits.prune(undecidedId);
   const flagged = rows.map((r) => {
     const d = dmap.get(r.id);
     const dict = [...findVague(r.value_raw), ...findVague(r.experience_value_v1)];
@@ -53,7 +78,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
     const stale = !!d && d.resolved == null && score === 0 && !!d.suggestion_value;
     // AIのレビューのあとで、STEP 1 などで文が直された未決の組。AIの指摘・点数・案は、直す前の文へのもの
     const edited = !!d && d.resolved == null && !stale && !!d.edited;
-    return { r, d, dict, concrete, score, aiOk, stale, edited, show: undecided && (editing === r.id || ((dict.length > 0 || score >= 1 || !concrete || stale) && !aiOk)), okShow: editing !== r.id && aiOk && (dict.length > 0 || !concrete) };
+    return { r, d, dict, concrete, score, aiOk, stale, edited, show: undecided && (edits.isOpen(r.id) || ((dict.length > 0 || score >= 1 || !concrete || stale) && !aiOk)), okShow: !edits.isOpen(r.id) && aiOk && (dict.length > 0 || !concrete) };
   });
   const aiOkRows = flagged.filter((x) => x.okShow);
   const flaggedList = flagged.filter((x) => x.show).sort((a, b) => b.score - a.score || b.dict.length - a.dict.length);
@@ -172,19 +197,14 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                 )}
               </p>
               {(!d || d.resolved == null) && (
-                editing === r.id ? (
-                  <form action={async (fd) => { const res = await callAction(() => resolveDiagnosisWithResult(fd)); if (res.ok) { setEditErr(null); setEditing(null); } else if ("moved" in res && res.moved) { setEditErr(null); setEditing(null); showResultNotice(`${res.error}\n書いた文（必要なら写しておいてください）：御社は ${draft.v}${draft.e.trim() ? `　だから、お客様は ${draft.e}` : ""}`); } else { const now = "now" in res ? res.now : undefined; if (now) { setDraft((x) => ({ v: nl(x.v) === nl(base.v) ? now.v : x.v, e: nl(x.e) === nl(base.e) ? now.e : x.e })); setBase(now); } setEditErr(res.error ?? "保存できませんでした。"); } }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
-                    <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><input type="hidden" name="editing" value="1" /><input type="hidden" name="base_v" value={base.v} /><input type="hidden" name="base_e" value={base.e} />
+                edits.isOpen(r.id) ? (
+                  <form action={async (fd) => { const res = await callAction(() => resolveDiagnosisWithResult(fd)); if (res.ok) edits.close(r.id); else if ("moved" in res && res.moved) { edits.close(r.id); const e = String(fd.get("after_experience") ?? "").trim(); showResultNotice(`${res.error}\n書いた文（必要なら写しておいてください）：御社は ${String(fd.get("after") ?? "")}${e ? `　だから、お客様は ${e}` : ""}`); } else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
+                    <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><input type="hidden" name="editing" value="1" />
                     <label className="block text-[11px] text-navy">{d?.suggestion_value && !stale && !edited ? "AIの案を元に、御社の言葉で直す（加筆・修正してから決定）" : "御社の言葉で直す（数字・固有名詞・条件を足すと強くなります）"}</label>
-                    <p className="text-[11px] text-ink-3 mt-1">御社は</p>
-                    <textarea name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={draft.v} onChange={(e) => setDraft((x) => ({ ...x, v: e.target.value }))} rows={2} required maxLength={500} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "提供価値を書いてください（空のままでは決定できません）")} className="w-full border-b hairline py-1 text-sm bg-transparent" />
-                    <p className="text-[11px] text-ink-3 mt-2">だから、お客様は</p>
-                    <textarea name="after_experience" data-sealed data-seal-empty-keeps data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={draft.e} onChange={(e) => setDraft((x) => ({ ...x, e: e.target.value }))} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" placeholder="…と感じることができる" />
-                    {findBlank(draft.v, draft.e) && <p className="text-[12px] text-warm mt-1 leading-relaxed">「{findBlank(draft.v, draft.e)}」の空欄が残っています。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
-                    <p className="text-[11px] text-ink-3 mt-1">それぞれ500字まで</p>
+                    <EditFields r={r} initial={stale || edited ? { v: r.value_raw ?? "", e: r.experience_value_v1 ?? "" } : { v: d?.suggestion_value ?? r.value_raw ?? "", e: d?.suggestion_experience ?? r.experience_value_v1 ?? "" }} rev={edits.err(r.id)?.n ?? 0} now={edits.err(r.id)?.now} />
                     {r.sealed && <SealReason />}
-                    {editErr && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{editErr}</p>}
-                    <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">この内容で決定する</button><button type="button" className="btn-text" onClick={() => { setEditErr(null); setEditing(null); }}>やめる</button></div>
+                    {edits.err(r.id) && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{edits.err(r.id)!.text}</p>}
+                    <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">この内容で決定する</button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(r.id)}>やめる</button></div>
                   </form>
                 ) : (
                   <div className={`mt-3 rounded-[var(--radius)] px-4 py-3 ${d?.suggestion_value ? "bg-navy-soft" : "bg-paper-2"}`}>
@@ -221,7 +241,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                       {d?.suggestion_value && <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><Base r={r} /><input type="hidden" name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={d.suggestion_value} /><input type="hidden" name="after_experience" data-sealed data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={d.suggestion_experience ?? r.experience_value_v1 ?? ""} />{r.sealed && <SealReason />}<button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">この案で決定する</button></ResultForm>}
                       <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink hover:bg-paper-2"} type="submit">{stale || edited ? "いまの文のままにする" : "初期案（自社入力）のままにする"}</button></ResultForm>
                       <form action={async (fd) => { setAsked(r.id); showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftDiagnosis(fd)); if (!res.ok && res.error && window.location.pathname === from) showResultNotice(res.error); }} data-busy-timeout="300000"><input type="hidden" name="row_id" value={r.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}</button></form>
-                      <button type="button" data-admin-only data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => { setBase({ v: r.value_raw ?? "", e: r.experience_value_v1 ?? "" }); setDraft(stale || edited ? { v: r.value_raw ?? "", e: r.experience_value_v1 ?? "" } : { v: d?.suggestion_value ?? r.value_raw ?? "", e: d?.suggestion_experience ?? r.experience_value_v1 ?? "" }); setEditErr(null); setEditing(r.id); }}>一部自社で直す</button>
+                      <button type="button" data-admin-only data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => edits.open(r.id)}>一部自社で直す</button>
                       {!r.sealed && <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">保留にする</button></ResultForm>}
                       {!r.sealed && <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="drop" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-3 hover:bg-paper-2 hover:text-ink"} type="submit" title="インパクトに欠ける・使わない組を外します。シートには残り、あとで戻せます">却下する</button></ResultForm>}
                     </div>
