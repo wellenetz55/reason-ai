@@ -51,7 +51,8 @@ export async function buildBackup(admin: SupabaseClient) {
   }
 
   // サインイン用アカウント（パスワード等は含めない）
-  const { data: list } = await listAllUsers(admin);
+  const { data: list, failed: usersFailed } = await listAllUsers(admin);
+  if (usersFailed) failed.push("users.json（サインイン用アカウント）: 一覧を最後まで読めませんでした");
   files["users.json"] = strToU8(JSON.stringify((list?.users ?? []).map((u) => ({ id: u.id, email: u.email, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at })), null, 1));
 
   // アップロードされた資料（company-docs バケット。フォルダをたどる）
@@ -88,7 +89,7 @@ export async function buildBackup(admin: SupabaseClient) {
     "",
     "件数：",
     ...counts,
-    ...(failed.length ? ["", "読めなかった表：", ...failed] : []),
+    ...(failed.length ? ["", "読めなかったデータ：", ...failed] : []),
     ...(fileErrors.length ? ["", "読めなかったファイル：", ...fileErrors] : []),
     "",
     "注意：メソッド資産（method_*）を含みます。社外に出さないでください。",
