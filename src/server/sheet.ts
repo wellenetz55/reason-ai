@@ -69,7 +69,7 @@ value（提供価値）: 主語は自社、「〜できる」で終える。特�
 experience（体験価値）: 主語はお客様、「〜と感じることができる」で終える。value の「だから」の先。
 「御社は value。だから、お客様は experience」と読んで自然であること。根拠がサマリーに無いものは source に "仮説" と書く。
 JSONのみで返す: [{"value":"...","experience":"...","target":"誰向けか","one_liner":"中学生に説明する一言","source":"サマリーのどこ / 仮説"}]`;
-  const text = await complete({ promptKey: "diverge", user, maxTokens: 1500 });
+  const text = await complete({ promptKey: "diverge", user, maxTokens: 4000 }); // 長めの答えでも途中で切れない長さ（切れると1組も使えず、押し直しても同じになる）
   return arrayOrThrow(parseJson<DraftRow[]>(text), "row_draft").filter((d) => d && typeof d === "object" && typeof (d as { value?: unknown }).value === "string");
 }
 
@@ -87,6 +87,6 @@ ${contextText(opts.summary, 9000)}
 ${opts.rows.map((r) => `- id:${r.id} / ${r.value}${r.target ? "（" + forWhom(r.target) + "）" : ""}`).join("\n")}
 
 JSONのみで返す: [{"id":"...","experience":"..."}]`;
-  const text = await complete({ promptKey: "diverge", user, maxTokens: 1500 });
+  const text = await complete({ promptKey: "diverge", user, maxTokens: 4000 }); // 長めの答えでも途中で切れない長さ（切れると1組も使えず、押し直しても同じになる）
   return arrayOrThrow(parseJson<{ id: string; experience: string }[]>(text), "experience_draft").filter((d) => d && typeof d.id === "string" && typeof d.experience === "string");
 }
