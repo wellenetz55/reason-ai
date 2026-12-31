@@ -15,7 +15,9 @@ export async function applyProgram() {
   const admin = createAdminClient();
   // 契約前で、結果が公開されていて、閲覧期限内のときだけ受け付ける
   if (company.status !== "diagnosed") { revalidatePath("/diagnosis"); return; }
-  const { data: dr } = await admin.from("diagnosis_results").select("published_at, expires_at").eq("company_id", company.id).maybeSingle();
+  const { data: dr, error: drErr } = await admin.from("diagnosis_results").select("published_at, expires_at").eq("company_id", company.id).maybeSingle();
+  // 読めなかったとき：締め切り・非公開とは限らないので、黙って戻さず、申込の欄で知らせる（もう一度押せる）
+  if (drErr) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply"); }
   if (!dr?.published_at || (dr.expires_at && new Date(dr.expires_at) < new Date())) { revalidatePath("/diagnosis"); return; }
   // 判定が「適合」のときだけ受け付ける（公開後に判定を変えた場合の取りこぼしを止める）
   // ボタンは出たままになるので、黙って戻さず、受け付けられなかったことを申込の欄で知らせる

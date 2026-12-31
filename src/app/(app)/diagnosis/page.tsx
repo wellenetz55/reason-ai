@@ -6,7 +6,9 @@ import { loadKickoff } from "@/server/kickoff";
 export default async function DiagnosisPage({ searchParams }: PageProps<"/diagnosis">) {
   const sp = await searchParams;
   const { supabase, company } = await requireCustomer();
-  const { data: d } = await supabase.from("diagnosis_results").select("company_id, one_liner_before, seeds, brakes, fit_reasons, competitor, candidate_dates, operator_note, chosen_date, chosen_at, published_at, expires_at, updated_at, summary, risk_line").eq("company_id", company.id).maybeSingle();
+  const { data: d, error } = await supabase.from("diagnosis_results").select("company_id, one_liner_before, seeds, brakes, fit_reasons, competitor, candidate_dates, operator_note, chosen_date, chosen_at, published_at, expires_at, updated_at, summary, risk_line").eq("company_id", company.id).maybeSingle();
+  // 読めなかっただけのときに「まだ公開されていません」と出さない（読み込み直しの画面 error.tsx を出す）
+  if (error) throw new Error("diagnosis_results.select failed: " + error.code);
   if (!d) {
     return (
       <div>
