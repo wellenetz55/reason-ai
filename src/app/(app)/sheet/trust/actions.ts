@@ -8,6 +8,7 @@ import { draftBecause } from "@/server/because";
 import { loadProfileContext } from "@/server/profile";
 import { aiGuard } from "@/server/aiGuard";
 import { BECAUSE_TYPES } from "@/lib/because";
+import { markOf, movedUnder } from "@/lib/editBase";
 
 /** 根拠の種類は、決まった3つのどれかだけを保存する（それ以外の文字は入れない） */
 const axisOf = (v: unknown): string | null => BECAUSE_TYPES.find((t) => t.key === v)?.key ?? null;
@@ -51,7 +52,9 @@ export async function requestBecauseDrafts() {
   revalidatePath("/sheet/trust");
 }
 
-type Result = { ok: boolean; error?: string };
+/** now：「直す」を開いているあいだに文が変わっていて保存しなかったとき、いま保存されている内容 */
+type Result = { ok: boolean; error?: string; now?: { experience: string; because: string; tag: string; type: string; only: boolean } };
+const TAG_LABEL: Record<string, string> = { fact: "事実", verify: "要確認", hypothesis: "仮説" };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 
 /** 三連を直す／承認する。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
@@ -62,7 +65,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // fix | approve
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/trust"); return { ok: false, error: "承認は担当者が行います。" }; } // 承認は担当者だけ
-  const { data: row } = await supabase.from("sheet_rows").select("id, experience_value, experience_value_v1, because_phrase, because_tag, because_by, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row } = await supabase.from("sheet_rows").select("id, experience_value, experience_value_v1, because_phrase, because_tag, because_by, because_only_us, trust_axis, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   if (!row) { revalidatePath("/sheet/trust"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
   const member = isMember(profile);
   // 見直しの記録は、保存できたあとに書く（保存に失敗したのに「直した」という記録だけが残らないように）
@@ -74,6 +77,17 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
     const exp = cut(String(formData.get("experience") || "").trim(), MAX.value);
     const because = cut(String(formData.get("because") || "").trim(), MAX.value);
     const tag = String(formData.get("tag") || "hypothesis");
+    // 「直す」を開いているあいだに文が変わっていたら、開いた時点の文で上書きしない（待つ間に付いたAIの「なぜなら」や、別の人の直しが、知らせなしに消えるため）
+    const expNow = row.experience_value ?? row.experience_value_v1 ?? ""; // 編集欄の初めの値と同じ見方
+    const markNow = markOf(row.because_tag, row.trust_axis, row.because_only_us);
+    const markMoved = formData.has("base_mark") && String(formData.get("base_mark")) !== markNow && markOf(tag, String(formData.get("type") ?? ""), formData.get("only_us") === "1") !== markNow;
+    if (movedUnder(formData.get("base_experience"), expNow, exp) || movedUnder(formData.get("base_because"), row.because_phrase, because) || markMoved) {
+      revalidatePath("/sheet/trust");
+      return {
+        ok: false, now: { experience: expNow, because: row.because_phrase ?? "", tag: row.because_tag ?? "hypothesis", type: row.trust_axis ?? "", only: !!row.because_only_us },
+        error: `編集欄を開いているあいだに、この組の文か根拠の印が変わっていたため（AIの下書きが付いた、または別の画面で直された）、まだ保存していません。\nいま保存されている内容：お客様は「${expNow || "（空）"}」　なぜなら「${row.because_phrase || "（空）"}」${row.because_phrase ? `（${TAG_LABEL[row.because_tag ?? "hypothesis"] ?? "仮説"}）` : ""}\n御社が書き換えた欄はそのまま残し、書き換えていない欄だけ、この内容に入れ替えました。もう一度押すと、上の欄の内容で保存します。`,
+      };
+    }
     const sealTagNow = row.because_by === "ai" ? "hypothesis" : row.because_tag ?? "hypothesis"; // 承認前のAIの下書きは仮封
     // メンバーの修正は承認待ち（AIの下書き扱い）に戻るため、封をした言葉を変えると記録なしで封が外れてしまう。封をした言葉はメンバーには変えさせない
     if (member) {

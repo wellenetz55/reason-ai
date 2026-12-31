@@ -7,6 +7,8 @@ import { BECAUSE_TYPES } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { Blanks } from "@/components/Blanks";
 import { findBlank } from "@/lib/vague";
+import { nl } from "@/lib/limits";
+import { markOf } from "@/lib/editBase";
 
 type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value: string | null;
@@ -16,17 +18,40 @@ type Row = {
 const TAG: Record<string, string> = { fact: "事実", verify: "要確認", hypothesis: "仮説" };
 const tagCls: Record<string, string> = { fact: "tag-fact", verify: "tag-verify", hypothesis: "tag-hypo" };
 
+/** 編集欄を開いているあいだに変わっていた、いま保存されている内容 */
+type Now = { experience: string; because: string; tag: string; type: string; only: boolean };
+
 /** 「直す」の欄。中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文・選んだ値が消えないように。select・チェックは、失敗のたびに、選んだ値を初期値にして作り直す） */
-function EditFields({ r, rev }: { r: Row; /** 保存に失敗するたびに変わる数 */ rev: number }) {
+function EditFields({ r, rev, now }: { r: Row; /** 保存に失敗するたびに変わる数 */ rev: number; now?: Now }) {
   const [exp, setExp] = useState(r.experience_value ?? r.experience_value_v1 ?? "");
   const [bec, setBec] = useState(r.because_phrase ?? "");
   const [type, setType] = useState(r.trust_axis ?? "");
   const [tag, setTag] = useState(r.because_tag ?? "hypothesis");
   const [only, setOnly] = useState(r.because_only_us);
+  // 開いたときの内容。開いているあいだに保存済みの文が変わっていないかを、サーバで確かめる
+  const [base, setBase] = useState<Now>({ experience: exp, because: bec, tag, type, only });
+  const [seen, setSeen] = useState(rev);
+  // 変わっていて保存されなかったとき：書き換えていない欄だけ、いまの内容に入れ替える（書いた文は残す）
+  if (rev !== seen) {
+    setSeen(rev);
+    if (now) {
+      if (nl(exp) === nl(base.experience)) setExp(now.experience);
+      // 印・種類・「当社しか」は「なぜなら」に付くもの。御社が「なぜなら」を書き換えていたら、別の文（AIの下書きなど）の印を付けない
+      if (nl(bec) === nl(base.because)) {
+        setBec(now.because);
+        if (tag === base.tag) setTag(now.tag);
+        if (type === base.type) setType(now.type);
+        if (only === base.only) setOnly(now.only);
+      }
+      setBase(now);
+    }
+  }
   const blank = findBlank(exp, bec);
   const sealedB = r.because_by !== "ai" && r.because_tag === "fact" ? "" : undefined;
   return (
     <>
+      <input type="hidden" name="base_experience" value={base.experience} /><input type="hidden" name="base_because" value={base.because} />
+      <input type="hidden" name="base_mark" value={markOf(base.tag, base.type, base.only)} />
       <label className="block"><span className="text-[11px] text-ink-3">だから、お客様は</span>
         <textarea name="experience" data-sealed data-seal-base={r.experience_value ?? ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
       <label className="block"><span className="text-[11px] text-ink-3">なぜなら</span>
@@ -50,7 +75,7 @@ function EditFields({ r, rev }: { r: Row; /** 保存に失敗するたびに変�
 /** 三連（提供価値／体験価値／なぜなら）の一覧と編集 */
 export function TripleList({ rows }: { rows: Row[] }) {
   const [editing, setEditing] = useState<string | null>(null);
-  const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
+  const [err, setErr] = useState<{ at: string; text: string; n: number; now?: Now } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
   if (rows.length === 0) return <p className="text-sm text-ink-3">まだ組がありません。STEP 1 で提供価値・体験価値を出してください。</p>;
   return (
     <ol className="divide-y divide-hair">
@@ -67,11 +92,11 @@ export function TripleList({ rows }: { rows: Row[] }) {
               <div className="flex-1 min-w-0">
                 <p className="serif text-[17px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
                 {open ? (
-                  <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: r.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="mt-3 space-y-3">
+                  <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: r.id, text: res.error ?? "保存できませんでした。", n: Date.now(), now: "now" in res ? res.now : undefined }); }} className="mt-3 space-y-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="fix" />
-                    <EditFields r={r} rev={err?.at === r.id ? err.n : 0} />
+                    <EditFields r={r} rev={err?.at === r.id ? err.n : 0} now={err?.at === r.id ? err.now : undefined} />
                     {r.sealed && <SealReason />}
-                    {err?.at === r.id && <p role="alert" className="text-[13px] text-warm">{err.text}</p>}
+                    {err?.at === r.id && <p role="alert" className="text-[13px] text-warm whitespace-pre-line break-words">{err.text}</p>}
                     <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => { setErr(null); setEditing(null); }}>やめる</button></div>
                   </form>
                 ) : (

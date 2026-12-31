@@ -8,3 +8,6 @@ import { MAX, cut, nl } from "@/lib/limits";
 export function movedUnder(base: FormDataEntryValue | null, now: string | null | undefined, after: string): boolean {
   return base !== null && nl(String(base)) !== nl(now) && after !== cut(nl(now).trim(), MAX.value);
 }
+
+/** STEP 5 の「なぜなら」に付く、根拠の印・種類・「当社しか」を1つの文字にまとめる（開いたときと、いまを比べるため） */
+export const markOf = (tag: string | null, type: string | null, only: boolean | null) => `${tag ?? "hypothesis"}|${type ?? ""}|${only ? 1 : 0}`;
