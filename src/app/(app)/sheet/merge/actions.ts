@@ -190,7 +190,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
 }
 
 /** この組だけ、AIに別の言い直し案を出してもらう（前の案と同じにならないように伝える） */
-export async function redraftDiagnosis(formData: FormData) {
+export async function redraftDiagnosis(formData: FormData): Promise<Result> {
   const { supabase, company, user } = await requireStage("merge");
   const rowId = String(formData.get("row_id"));
   const readAt = new Date().toISOString(); // 文を読んだ時刻（runVagueCheck と同じ理由で、レビューの時刻はこれで残す）
@@ -199,7 +199,7 @@ export async function redraftDiagnosis(formData: FormData) {
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("id", rowId).eq("company_id", company.id).maybeSingle(),
     supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history, checked_at, resolved, vague_score").eq("row_id", rowId).maybeSingle(),
   ]);
-  if (!row?.value_raw) return;
+  if (!row?.value_raw) return failed(NOT_FOUND);
   // 前のレビューのあとで文が直されていた組か（そのときの案は、直す前の文へのもの）
   const edited = d && Number(d.vague_score) >= 1 ? (await editedAfterReview(supabase, [row], [{ row_id: row.id, checked_at: d.checked_at as string, resolved: d.resolved as string | null }])).has(row.id) : false;
   const prev = histWithCurrent(d?.redraft_history, d?.suggestion_value as string | null, d?.suggestion_experience as string | null);
@@ -209,7 +209,7 @@ export async function redraftDiagnosis(formData: FormData) {
     // AIは答えたが、この組の案が入っていなかったときも知らせる（AIの失敗そのものは aiGuard が記録している）
     if (results) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.redraft.error", payload: { msg: "empty_review" } });
     revalidatePath("/sheet/merge");
-    return;
+    return { ok: true }; // 理由は、その組の下に出る（redraftError）
   }
   // 文が直されていた組は、AIが案を返さなくても、直す前の文への案を引き継がない（古い案が「AIの言い直し案」として残るため）
   const rec = {
@@ -218,10 +218,14 @@ export async function redraftDiagnosis(formData: FormData) {
     resolved: null, checked_at: readAt, redraft_history: prev,
   };
   // AIを待つ間に別の画面でこの組を決めていたら、決定を「未決」に戻さない
-  if (d) await supabase.from("row_diagnoses").update(rec).eq("row_id", row.id).is("resolved", null);
-  else await supabase.from("row_diagnoses").upsert(rec, { onConflict: "row_id" });
+  const { error: saveErr } = d
+    ? await supabase.from("row_diagnoses").update(rec).eq("row_id", row.id).is("resolved", null)
+    : await supabase.from("row_diagnoses").upsert(rec, { onConflict: "row_id" });
+  // 保存できなかったときは、案を出したことにしない（操作の記録も残さない）
+  if (saveErr) return failed(NOT_SAVED);
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.redraft", payload: { row_id: row.id } });
   revalidatePath("/sheet/merge");
+  return { ok: true };
 }
 
 /** 決めた組をもう一度ふわっと診断の一覧に戻す（決定した言葉はそのまま。保留にしていた行は戻さない） */
