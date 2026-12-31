@@ -3,8 +3,10 @@ import { redirect } from "next/navigation";
 import { MAX, cut } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
 import { requireCustomer } from "@/lib/session";
+import type { KeepResult } from "@/components/KeepForm";
 
-export async function answerHomework(formData: FormData) {
+/** 宿題に答える・パスする。できなかったときは理由を返し、書いた文は欄に残す（KeepForm） */
+export async function answerHomework(formData: FormData): Promise<KeepResult> {
   const { supabase, company, user, viewing } = await requireCustomer();
   if (viewing) redirect("/"); // ベレネッツの閲覧モードでは書き込まない
   const id = String(formData.get("id"));
@@ -14,12 +16,11 @@ export async function answerHomework(formData: FormData) {
   // 早く戻るときも画面を描き直す（送信中表示が残らないように）
   if (["diagnosed", "grace", "locked", "cancelled"].includes(company.status)) {
     revalidatePath("/homework");
-    return;
+    return { ok: false, error: "編集できる期間が終わったため、回答はできません。" };
   }
-  // redirect だけでは左メニューを含む外枠が描き直されず、送信中の表示が残るので、先に描き直しを頼む
   if (!askedWhom || !answer) {
     revalidatePath("/homework");
-    redirect(`/homework?e=${!askedWhom ? "whom" : mode === "pass" ? "pass" : "answer"}`);
+    return { ok: false, error: !askedWhom ? "「誰に聞いたか」を入れてください。" : mode === "pass" ? "パスする理由を回答欄に書いてください。" : "回答を書いてください。" };
   }
   const { data: saved, error } = await supabase
     .from("homeworks")
@@ -35,12 +36,12 @@ export async function answerHomework(formData: FormData) {
     .eq("company_id", company.id)
     .eq("status", "open") // 答えた・パスした宿題は上書きしない（古いタブ・二度押し）
     .select("id");
-  // 保存に失敗したら、黙って終わらせず画面に出す
+  // redirect だけでは左メニューを含む外枠が描き直されず、送信中の表示が残るので、先に描き直しを頼む
   revalidatePath("/homework");
-  if (error) redirect("/homework?e=save");
+  if (error) return { ok: false, error: "保存できませんでした。書いた文は欄に残してあります。少し待って、もう一度お試しください。" };
   // 1件も変わらなかった（別のタブで先に答えた・パスした）ときは、保存したと言わない
-  if (!saved?.length) redirect("/homework?e=gone");
+  if (!saved?.length) redirect(`/homework?e=gone&hw=${encodeURIComponent(id)}`);
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "homework.answer" });
   // 答えた宿題は「済んだ宿題」（畳まれている）へ移るので、保存できたことを画面に出す
-  redirect(`/homework?ok=${mode === "pass" ? "passed" : "answered"}`);
+  redirect(`/homework?ok=${mode === "pass" ? "passed" : "answered"}&hw=${encodeURIComponent(id)}`);
 }
