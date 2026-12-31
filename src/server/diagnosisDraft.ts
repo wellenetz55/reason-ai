@@ -1,6 +1,7 @@
 import "server-only";
 import { complete, parseJson } from "@/server/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { joinDocs } from "@/server/ai/context";
 import { loadIntakeContext, loadDiagTexts, targetRule } from "@/server/intake";
 import { extractCompanyDocs } from "@/server/extract";
 import { FIT_CONDITIONS, BRAKE_LABEL } from "@/lib/diagnosis";
@@ -31,7 +32,7 @@ export async function startDiagnosis(companyId: string): Promise<{ verdict: stri
   const [intake, docsRes] = await Promise.all([loadIntakeContext(companyId, name, 30_000), extractCompanyDocs(companyId).catch(() => ({ docs: [], skipped: [], errors: [] }))]);
   if (!intake.notes && !intake.transcript && !intake.memos) throw new Error("面談の記録がまだありません。7問の答え、書き起こし、面談メモのどれかを入れてから始めてください");
 
-  const docText = docsRes.docs.map((d) => `[${d.title}] ${d.text.slice(0, 2000)}`).join("\n").slice(0, 8000);
+  const docText = joinDocs(docsRes.docs, 8000);
   const user = `会社: ${name}
 ${targetRule(intake.target)}
 

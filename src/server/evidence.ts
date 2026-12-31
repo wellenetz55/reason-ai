@@ -1,11 +1,17 @@
 import "server-only";
 import { q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
+import { fitText } from "@/server/ai/context";
 import { EVIDENCE_KINDS, KIND_SET } from "@/lib/evidence";
 
 export type ClaimIn = { ref: string; label: string; text: string };
 export type RowIn = { id: string; value: string; experience: string | null; claims: ClaimIn[] };
 export type EvidenceCandidate = { row_id: string; claim_ref: string | null; what: string; content: string; kind: string; source: string };
+
+/** AIに渡す材料の合計の長さ */
+const MATERIAL_MAX = 48_000;
+/** そのうち会社の資料・適合診断の書き起こし・面談の記録に使う長さ（ほかが短ければ、ここまで入る） */
+export const EVIDENCE_READ = { docs: 30_000, transcript: 16_000, meetings: 24_000 };
 
 /** 比べるために、空白と記号の違いをならす（資料の改行・全角半角の空白・句読点の揺れで一致を見落とさないように） */
 const squash = (s: string) => s.normalize("NFKC").replace(/[\s「」『』"'“”‘’、。，．・…]/g, "");
@@ -19,9 +25,9 @@ export async function findEvidenceCandidates(opts: { companyName: string; materi
   if (opts.rows.length === 0) return [];
   // 見出しごとに上限を決めて切る（後ろの見出しだけが丸ごと落ちないように）。面談の記録（新しい情報）は先に置く
   const entries = Object.entries(opts.materials).sort(([a], [b]) => Number(b.startsWith("面談の記録")) - Number(a.startsWith("面談の記録")));
-  // 全体24000字を、短い見出しはそのまま、余りを長い見出しで等分する（短い項目が多くても、面談記録や資料が2000字で切れないように）
+  // 全体の字数（MATERIAL_MAX）を、短い見出しはそのまま、余りを長い見出しで等分する（短い項目が多くても、面談記録や資料が2000字で切れないように）
   const cap = new Map<string, number>();
-  let budget = 24000;
+  let budget = MATERIAL_MAX;
   let rest = [...entries].sort(([, a], [, b]) => a.length - b.length);
   while (rest.length) {
     const share = Math.floor(budget / rest.length);
@@ -30,7 +36,7 @@ export async function findEvidenceCandidates(opts: { companyName: string; materi
     for (const [kk] of rest) cap.set(kk, share);
     break;
   }
-  const sections = entries.map(([k, v]) => [k, v.slice(0, cap.get(k) ?? 0)] as const);
+  const sections = entries.map(([k, v]) => [k, fitText(v, cap.get(k) ?? 0)] as const);
   const matText = sections.map(([k, v]) => `【${k}】\n${v}`).join("\n\n");
   const user = `会社: ${opts.companyName}
 

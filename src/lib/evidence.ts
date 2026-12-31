@@ -43,7 +43,9 @@ export function buildClaims(
   ];
 }
 
+/** 探し方の版。材料の渡し方を広げたら上げる（前の版で「見つからなかった」組を、もう一度探せるようにする） */
+const SEARCH_VER = 2;
 /** AIが一度探した組の印：組のidと、そのときの主張の中身から作る（主張を書き直したら、もう一度探せる） */
 export function triedKey(rowId: string, claims: { text: string }[]): string {
-  return `${rowId}:${fingerprint(claims.map((c) => c.text).join("\u0001"))}`;
+  return `v${SEARCH_VER}:${rowId}:${fingerprint(claims.map((c) => c.text).join("\u0001"))}`;
 }

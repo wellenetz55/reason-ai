@@ -5,7 +5,7 @@ import { requireStage } from "@/server/stageGuard";
 import { isMember } from "@/lib/session";
 import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
-import { findEvidenceCandidates, type RowIn } from "@/server/evidence";
+import { findEvidenceCandidates, EVIDENCE_READ, type RowIn } from "@/server/evidence";
 import { CLAIM_RE, KIND_SET, STRENGTH_OF, buildClaims, triedKey, claimKey, claimRefOf } from "@/lib/evidence";
 import { cut } from "@/lib/limits";
 
@@ -150,7 +150,7 @@ export async function requestEvidenceCandidates() {
     supabase.from("sheet_rows").select("id, seq, rank, value_raw, experience_value, experience_value_v1, because_phrase, because_tag").eq("company_id", company.id).eq("status", "active"),
     supabase.from("brakes").select("id, row_id, customer_words, counter_message, because, because_tag, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id).eq("status", "active"),
     supabase.from("evidences").select("row_id, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
-    loadProfileContext(supabase, company.id),
+    loadProfileContext(supabase, company.id, EVIDENCE_READ), // 「見つからなかった」組は二度と探さないので、資料・記録は下書きのときより長く渡す
     supabase.from("activity_log").select("payload").eq("company_id", company.id).eq("event", "evidence.draft"),
   ]);
   // 御社の内容（説明・資料・組・証拠）を読めなかったときは、AIに頼まずに知らせる（材料なしで「見つからなかった」とすると、その組は二度と探さなくなる）

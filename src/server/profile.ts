@@ -4,7 +4,7 @@ import { complete, parseJson, loadFixedText } from "@/server/ai/client";
 import { extractCompanyDocs } from "@/server/extract";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
 import { q } from "@/lib/limits";
-import { shareLimit } from "@/server/ai/context";
+import { joinDocs, shareLimit } from "@/server/ai/context";
 import { loadIntakeContext, targetRule } from "@/server/intake";
 import { loadMeetingContext } from "@/server/meetingRecords";
 
@@ -68,21 +68,21 @@ JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"資料1 �
 
 /**
  * AI下書き用の会社コンテキスト。
- * 「御社の説明」（承認・直した項目を優先、無ければAI下書き）＋ B の回答 ＋ 資料テキストの冒頭。
+ * 「御社の説明」（承認・直した項目を優先、無ければAI下書き）＋ B の回答 ＋ 資料テキストの冒頭（すべての資料で max.docs 字を分け合う）。
  * どれか1つでも読めなかったときは null（材料が無いものとしてAIに頼むと、どの会社でも言える下書きや、対象外の事業の話が書かれるため）。
  * 呼ぶ側は、AIに頼まずに知らせる（noteReadFailure）。
  */
-export async function loadProfileContext(supabase: { from: SupabaseClient["from"] }, companyId: string): Promise<Record<string, string> | null> {
+export async function loadProfileContext(supabase: { from: SupabaseClient["from"] }, companyId: string, max = { docs: 6000, transcript: 6000, meetings: 8000 }): Promise<Record<string, string> | null> {
   const [{ data: items, error: itemsErr }, { data: docs, error: docsErr }, { data: sum, error: sumErr }, { data: cname, error: nameErr }, { data: comps, error: compsErr }] = await Promise.all([
     supabase.from("profile_items").select("key, draft, value, status, source").eq("company_id", companyId),
-    supabase.from("company_documents").select("title, text_content").eq("company_id", companyId).not("text_content", "is", null).order("created_at").limit(5),
+    supabase.from("company_documents").select("title, text_content").eq("company_id", companyId).not("text_content", "is", null).order("created_at"),
     supabase.from("company_profile_summary").select("q1_before").eq("company_id", companyId).maybeSingle(),
     supabase.from("companies").select("name").eq("id", companyId).maybeSingle(),
     supabase.from("competitors").select("name, product, website, is_reference").eq("company_id", companyId),
   ]);
   const readErr = itemsErr ?? docsErr ?? sumErr ?? nameErr ?? compsErr;
   if (readErr) { console.error("profile.context", readErr.code); return null; }
-  const loaded = await Promise.all([loadIntakeContext(companyId, cname?.name ?? "", 6000), loadMeetingContext(companyId, 8000)]).catch(() => null); // 理由は読んだ側でログに残している
+  const loaded = await Promise.all([loadIntakeContext(companyId, cname?.name ?? "", max.transcript), loadMeetingContext(companyId, max.meetings)]).catch(() => null); // 理由は読んだ側でログに残している
   if (!loaded) return null;
   const [intake, meetings] = loaded;
   const ctx: Record<string, string> = {};
@@ -95,8 +95,8 @@ export async function loadProfileContext(supabase: { from: SupabaseClient["from"
     // 下書きのうち、御社（メンバー）が書いた文はAIの下書きと分ける
     if (text) ctx[def.label + (it.status === "draft" ? ((it as { source?: string | null }).source === "御社が書いた文" ? "（御社の修正案・未承認）" : "（AI下書き・未承認）") : "")] = text;
   }
-  const docText = (docs ?? []).map((d) => `[${d.title}] ${(d.text_content ?? "").slice(0, 1500)}`).join("\n");
-  if (docText) ctx["資料の抜粋"] = docText.slice(0, 6000);
+  const docText = joinDocs((docs ?? []).filter((d) => d.text_content?.trim()).map((d) => ({ title: d.title ?? "", text: d.text_content as string })), max.docs);
+  if (docText) ctx["資料の抜粋"] = docText;
   if (intake.notes) ctx["適合診断の面談記録（ベレネッツが聞き取った要点）"] = intake.notes.slice(0, 4000);
   if (intake.transcript) ctx["適合診断の書き起こし（抜粋。お客様の発言だけを材料にする）"] = intake.transcript;
   if (intake.memos) ctx["適合診断の面談メモ・資料（抜粋。お客様の発言・事実だけを材料にする）"] = intake.memos;
