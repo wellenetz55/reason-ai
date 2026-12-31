@@ -56,23 +56,28 @@ export async function applyProgram() {
   redirect("/");
 }
 
+const NOT_NOW = "いまはキックオフの日程を選べません。画面を読み込み直しても変わらない場合は、「ベレネッツに質問を残す」からお知らせください。";
+
 /** 顧客がキックオフ候補日を選ぶ（契約・入金の確認後のみ） → 面談として登録し、ベレネッツに知らせる */
-export async function chooseKickoff(formData: FormData) {
+export async function chooseKickoff(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const { company, user, profile, viewing } = await requireCustomer();
   if (viewing) redirect("/"); // ベレネッツの閲覧モードでは書き込まない
-  if (isMember(profile)) return; // キックオフの日程を選ぶのは担当者だけ
+  // 選べなかったとき：画面を描き直し（送信中の表示を残さず、いまの候補を出す）、理由を返す
+  const failed = (error: string) => { revalidatePath("/", "layout"); return { ok: false, error }; };
+  if (isMember(profile)) return failed("キックオフの日程は、御社の担当者（主担当）が選びます。"); // キックオフの日程を選ぶのは担当者だけ
   const iso = String(formData.get("date") || "");
   // キックオフ日を選ぶのは、キックオフ前の会社（diagnosed／入金後にベレネッツが「キックオフ前」に進めた onboarding）
-  if (company.status !== "diagnosed" && company.status !== "onboarding") return;
+  if (company.status !== "diagnosed" && company.status !== "onboarding") return failed(NOT_NOW);
   const admin = createAdminClient();
   const { data: c } = await admin.from("companies").select("paid_at").eq("id", company.id).single();
-  if (!c?.paid_at) return;
+  if (!c?.paid_at) return failed(NOT_NOW);
   // 候補は、結果ページの候補日と、面談に登録した未実施のキックオフの両方（過ぎた日は選べない）
   const { loadKickoff } = await import("@/server/kickoff");
   const k = await loadKickoff(company.id);
   if (k.chosen || !k.candidates.includes(iso) || new Date(iso) <= new Date()) {
-    revalidatePath("/diagnosis");
-    return;
+    // 二度押しで、同じ日がもう決まっているときは、できたとみなす
+    if (k.chosen && new Date(k.chosen).getTime() === new Date(iso).getTime()) { revalidatePath("/", "layout"); return { ok: true }; }
+    return failed("選んだ候補日は、日時が過ぎたか、日程が先に決まった・変わったため、選べませんでした。いま出ている日程をご確認ください。");
   }
   // 二度押しでも1回だけ：まだ選ばれていないときだけ書き込み、書き込めた側だけが先へ進む
   const chosenAt = new Date().toISOString();
@@ -80,7 +85,7 @@ export async function chooseKickoff(formData: FormData) {
   if (!won?.length) {
     // 結果の行がまだ無い（候補が面談にだけある）ときは作る。同時に2回来ても、会社ごとに1行なので片方は失敗して止まる
     const { error } = await admin.from("diagnosis_results").insert({ company_id: company.id, chosen_date: iso, chosen_at: chosenAt });
-    if (error) { revalidatePath("/diagnosis"); return; }
+    if (error) return failed("保存できなかったか、先に日程が決まっていました。いま出ている日程をご確認ください。候補が残っているときは、少し待って、もう一度お選びください。");
   }
   // 面談のキックオフ：選んだ日時のものがあればそれを残し（会議URLは残る）、ほかの未実施の候補は外す。無ければ1件作る
   const { data: kms } = await admin.from("company_meetings").select("id, scheduled_at").eq("company_id", company.id).eq("kind", "kickoff").is("held_at", null);
@@ -104,6 +109,7 @@ export async function chooseKickoff(formData: FormData) {
   revalidatePath("/");
   // プログラム開始後のホームで選んだときは候補の枠が消えるだけになるので、決まった印を付けてホームへ戻す
   if (formData.get("from") === "home") redirect("/?meeting=chosen&kind=kickoff");
+  return { ok: true };
 }
 
 /** 顧客が診断結果ページを開いた記録。開くたびにベレネッツに通知する（10分以内の連続表示は1回と数える） */
