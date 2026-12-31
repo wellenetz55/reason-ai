@@ -7,6 +7,7 @@ import { readTranscript, MAX_TRANSCRIPT } from "@/server/transcript";
 import { advanceAfterMeeting } from "@/server/statusAdvance";
 
 const back = (companyId: string, meetingId: string, q: string): never => redirect(`/admin/${companyId}/meetings/${meetingId}?${q}`);
+const HELD_FAILED = "ただし、「実施済」にはできませんでした（会社の状態も進めていません）。少し待って、もう一度「保存して、実施済にする」を押してください。";
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 
 /** 面談の記録を保存（書き起こし・外すも同じフォームで1回で。入力中の内容が消えないように） */
@@ -34,17 +35,22 @@ export async function saveMeetingRecord(formData: FormData) {
   const { error } = await admin.from("meeting_records").upsert(patch, { onConflict: "meeting_id" });
   if (error) back(companyId, meetingId, `error=${encodeURIComponent("保存できませんでした" + (/meeting_records/.test(error.message) ? "（SQL 0026 が未実行の可能性があります）" : "") + "：" + error.message)}`);
   let advanced = false;
+  let heldFailed = false;
   if (formData.get("held") === "1") {
-    await admin.from("company_meetings").update({ held_at: new Date().toISOString() }).eq("id", meetingId);
+    const { data: held, error: heldErr } = await admin.from("company_meetings").update({ held_at: new Date().toISOString() }).eq("id", meetingId).select("id");
+    // 実施済みにできていないのに、要対応を済みにしたり会社の状態を進めたりしない
+    heldFailed = !!heldErr || !held?.length;
+    if (heldFailed) console.error("saveMeetingRecord.held", heldErr?.message ?? "no row");
     // 実施済みにしたら、この種類の「日程が選ばれました（URLを入れる）」は済み
-    await admin.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "meeting_chosen", kind: m!.kind });
-    advanced = !!(await advanceAfterMeeting(admin, companyId, m!.kind));
+    if (!heldFailed) await admin.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "meeting_chosen", kind: m!.kind });
+    if (!heldFailed) advanced = !!(await advanceAfterMeeting(admin, companyId, m!.kind));
   }
   await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "admin.meeting.record", payload: { meeting_id: meetingId, kind: m!.kind, transcript: !!(tr && "text" in tr) } });
   revalidatePath(`/admin/${companyId}`);
   revalidatePath(`/admin/${companyId}/meetings/${meetingId}`);
   revalidatePath("/", "layout");
-  if (tr && "error" in tr) back(companyId, meetingId, `error=${encodeURIComponent("記録は保存しました。" + tr.error)}`);
+  if (tr && "error" in tr) back(companyId, meetingId, `error=${encodeURIComponent("記録は保存しました。" + (heldFailed ? HELD_FAILED : "") + tr.error)}`);
+  if (heldFailed) back(companyId, meetingId, `error=${encodeURIComponent("記録は保存しました。" + HELD_FAILED)}`);
   if (advanced) back(companyId, meetingId, "ok=advanced");
   back(companyId, meetingId, removing ? "ok=removed" : tr && "text" in tr ? "ok=saved_tr" : "ok=saved");
 }
