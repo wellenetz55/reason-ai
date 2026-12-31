@@ -41,7 +41,9 @@ export async function requireUser() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+  const { data: profile, error: profileErr } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  // 読めなかっただけのときに「アカウント設定が完了していません」とサインイン画面へ戻さない（読み込み直しの画面 error.tsx を出す）
+  if (profileErr) throw new Error("profiles.select failed: " + profileErr.code);
   if (!profile) redirect(loginErrorUrl("noprofile"));
   if (profile.disabled_at) {
     await supabase.auth.signOut();
@@ -70,12 +72,15 @@ export async function requireCustomer() {
     return { ...ctx, profile: { ...ctx.profile, company_id: id }, company: data as Company, viewing: true as const };
   }
   if (!ctx.profile.company_id) redirect(loginErrorUrl("nocompany"));
-  const { data } = await ctx.supabase.from("companies").select("*").eq("id", ctx.profile.company_id).maybeSingle();
+  const { data, error } = await ctx.supabase.from("companies").select("*").eq("id", ctx.profile.company_id).maybeSingle();
+  // 読めなかっただけのときに「会社が紐づいていません」とサインイン画面へ戻さない
+  if (error) throw new Error("companies.select failed: " + error.code);
   // 解約した会社は、ベレネッツが再アクセスを許可するまで何も読めない（SQL 0047。会社の行も見えなくなる）。
   // 読めなかったときは、解約かどうかをサーバ側で確かめ、解約なら「閲覧の再開を依頼する」画面へ
   if (!data) {
     const { createAdminClient } = await import("@/lib/supabase/admin");
-    const { data: c } = await createAdminClient().from("companies").select("status, reaccess_until").eq("id", ctx.profile.company_id).maybeSingle();
+    const { data: c, error: cErr } = await createAdminClient().from("companies").select("status, reaccess_until").eq("id", ctx.profile.company_id).maybeSingle();
+    if (cErr) throw new Error("companies.select(admin) failed: " + cErr.code);
     if (c?.status === "cancelled") redirect("/closed");
     redirect(loginErrorUrl("nocompany"));
   }
