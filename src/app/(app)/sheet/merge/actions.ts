@@ -231,6 +231,15 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
     revalidatePath("/sheet/merge");
     return { ok: true }; // 理由は、その組の下に出る（redraftError）
   }
+  // AIが新しい案を返さなかったとき（案を省いた・いま出ている案と同じ文を返した）は、待ったのに何も変わらない理由を知らせる
+  const sameText = (a: unknown, b: unknown) => nl(String(a ?? "")).trim() === nl(String(b ?? "")).trim();
+  const current = !edited && d?.suggestion_value ? d : null; // いまの文に出ている案（直す前の文への案は数えない）
+  const isNew = current
+    ? (!!r.suggestion_value && !sameText(r.suggestion_value, current.suggestion_value)) || (!!r.suggestion_experience && !sameText(r.suggestion_experience, current.suggestion_experience))
+    : !!r.suggestion_value;
+  const noNew = "AIに頼みましたが、新しい言い直し案は出ませんでした。";
+  // いまの案があるときは、何も書き換えない（書くと、いま出ている案と同じものが「前に出た案」にも重なって入るため）
+  if (!isNew && current) return failed(`${noNew}\nいま出ている案は、そのまま残しています。`);
   // 文が直されていた組は、AIが案を返さなくても、直す前の文への案を引き継がない（古い案が「AIの言い直し案」として残るため）
   const rec = {
     row_id: row.id, vague_score: Math.max(1, Math.min(3, Number(r.vague_score) || 1)), issues: (r.issues ?? []).slice(0, 3),
@@ -244,6 +253,7 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
   // 保存できなかったときは、案を出したことにしない（操作の記録も残さない）
   if (saveErr) return failed(NOT_SAVED);
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.redraft", payload: { row_id: row.id } });
+  if (!isNew) return failed(`${noNew}\nこの組の文は変えていません。`);
   revalidatePath("/sheet/merge");
   return { ok: true };
 }
