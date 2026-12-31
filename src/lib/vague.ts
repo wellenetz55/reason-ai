@@ -21,3 +21,11 @@ export function hasConcrete(text: string | null | undefined): boolean {
   if (!text) return false;
   return /[0-9０-９]|[A-Za-z]{3,}|％|%|年|回|件|名|社|分|時間|円|km|kg|m²|㎡/.test(text);
 }
+
+/** AIの言い直し案に残る空欄（【要：実数】など）。材料に無い数字・名前をAIが作らず、御社に入れてもらう場所 */
+const BLANK = "【要[^】]*】";
+export const BLANK_SPLIT = new RegExp(`(${BLANK})`);
+export const findBlank = (...texts: (string | null | undefined)[]): string | null => {
+  for (const t of texts) { const m = t?.match(BLANK_SPLIT); if (m) return m[0]; }
+  return null;
+};

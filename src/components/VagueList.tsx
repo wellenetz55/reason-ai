@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { findVague, hasConcrete } from "@/lib/vague";
+import { findVague, hasConcrete, findBlank, BLANK_SPLIT } from "@/lib/vague";
 import { resolveDiagnosisWithResult, redraftDiagnosis, reopenDiagnosis, restoreDiagnosis } from "@/app/(app)/sheet/merge/actions";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
@@ -23,6 +23,11 @@ function Mark({ text }: { text: string | null }) {
   if (words.length === 0) return <>{text}</>;
   const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
   return <>{text.split(re).map((p, i) => (words.includes(p) ? <mark key={i} className="bg-hypo/20 text-ink rounded-sm px-0.5">{p}</mark> : <span key={i}>{p}</span>))}</>;
+}
+
+/** 案の中の空欄（【要：実数】など）を目立たせて出す */
+function Blanks({ text }: { text: string }) {
+  return <>{text.split(BLANK_SPLIT).map((p, i) => (i % 2 === 1 ? <mark key={i} className="bg-warm-soft text-warm font-semibold px-0.5 rounded-sm">{p}</mark> : <span key={i}>{p}</span>))}</>;
 }
 
 /** ふわっと診断の一覧。辞書の印は即時、AIの点検は checked があるときだけ */
@@ -75,7 +80,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {decided.map(({ r, d }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}</span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
             <span className="text-[11px] text-ink-3 whitespace-nowrap">{decidedLabel(r, d!)}</span>
             <ResultForm adminOnly action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">もう一度見直す</button></ResultForm>
           </li>
@@ -174,6 +179,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                     <textarea name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={draft.v} onChange={(e) => setDraft((x) => ({ ...x, v: e.target.value }))} rows={2} required maxLength={500} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "提供価値を書いてください（空のままでは決定できません）")} className="w-full border-b hairline py-1 text-sm bg-transparent" />
                     <p className="text-[11px] text-ink-3 mt-2">だから、お客様は</p>
                     <textarea name="after_experience" data-sealed data-seal-empty-keeps data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={draft.e} onChange={(e) => setDraft((x) => ({ ...x, e: e.target.value }))} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" placeholder="…と感じることができる" />
+                    {findBlank(draft.v, draft.e) && <p className="text-[12px] text-warm mt-1 leading-relaxed">「{findBlank(draft.v, draft.e)}」の空欄が残っています。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
                     <p className="text-[11px] text-ink-3 mt-1">それぞれ500字まで</p>
                     {r.sealed && <SealReason />}
                     {editErr && <p role="alert" className="mt-2 text-[13px] text-warm">{editErr}</p>}
@@ -184,8 +190,9 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                     {d?.suggestion_value ? (
                       <>
                         <p className="text-[11px] text-navy">{stale ? (same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience)) ? "前に出たAIの言い直し案（いまの文と同じです）" : "前に出たAIの言い直し案（いまの文とは違います。「この案で決定する」を押すと、いまの文がこの案に置き換わります）") : edited ? "直す前の文にAIが出した言い直し案（「この案で決定する」を押すと、いまの文がこの案に置き換わります）" : "AIの言い直し案"}</p>
-                        <p className="text-sm mt-1">{d.suggestion_value}</p>
-                        {d.suggestion_experience && <p className="text-sm text-ink-2 mt-0.5">だから、お客様は {d.suggestion_experience}</p>}
+                        <p className="text-sm mt-1"><Blanks text={d.suggestion_value} /></p>
+                        {d.suggestion_experience && <p className="text-sm text-ink-2 mt-0.5">だから、お客様は <Blanks text={d.suggestion_experience} /></p>}
+                        {findBlank(d.suggestion_value, d.suggestion_experience) && <p className="mt-2 text-[12px] text-ink-2 leading-relaxed">「{findBlank(d.suggestion_value, d.suggestion_experience)}」は、AIが分からなかったところを、御社に入れていただく空欄です（数字や名前など）。<span data-admin-only data-edit>「この案で決定する」を押すと、空欄のまま決まります。「一部自社で直す」を押して、御社の数字や言葉に書き換えてから決めるのがおすすめです。</span></p>}
                       </>
                     ) : (
                       <p className="text-[12px] text-ink-2">{edited ? "AIは、直したあとの文をまだ見ていません" : d ? "AIは言い直し案を出していません（印の理由を見て、御社で直すか、AIに案を頼めます）" : "まだAIのレビュー前です。いまの印は、言葉の特徴から自動で付けたものです。上のボタンでAIにレビューを頼むと、AIの見立てと、ふわっとしている組には言い直し案が出ます"}</p>
