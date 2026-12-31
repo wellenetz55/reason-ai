@@ -3,7 +3,7 @@ import { requireStage } from "@/server/stageGuard";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { setFlash } from "@/server/flash";
+import { setFlash, clearFlash } from "@/server/flash";
 // 文は cookie で渡し、URLには印だけを載せる（URLの文をそのまま出す画面にしないため）
 const fail = async (msg: string): Promise<never> => { await setFlash("step0", msg); redirect("/step0?error=1"); };
 // 登録できたことを画面の上に出す（一覧はフォームより下にあり、押したあと欄が空に戻るだけでは登録できたか分からないため）
@@ -329,6 +329,8 @@ export async function addCompetitor(formData: FormData) {
     await fail("登録できませんでした。時間をおいてもう一度お試しください。続く場合は「ベレネッツに質問を残す」からお知らせください。");
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "competitor.add", payload: { name, reference: isReference } });
+  // 前の失敗の文（「URLの形式が正しくありません」など）を残さない。別の画面へは送らない（下の「御社の説明」の書きかけの文が消えるため）
+  await clearFlash("step0", "step0_ok");
   revalidatePath("/step0");
 }
 
@@ -338,5 +340,6 @@ export async function removeCompetitor(formData: FormData) {
   const id = String(formData.get("id") || "");
   await supabase.from("competitors").delete().eq("id", id).eq("company_id", company.id);
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "competitor.remove", payload: { id } });
+  await clearFlash("step0", "step0_ok"); // 「競合は3社までです」などの前の文を残さない
   revalidatePath("/step0");
 }
