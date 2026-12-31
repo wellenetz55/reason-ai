@@ -7,7 +7,8 @@ import { requireStage } from "@/server/stageGuard";
 import { draftBrakes } from "@/server/brakes";
 import { loadProfileContext } from "@/server/profile";
 import { aiGuard } from "@/server/aiGuard";
-import { BRAKE_KINDS, BRAKE_SOURCES } from "@/lib/brakes";
+import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
+import { brakeMark, movedUnder, unseen } from "@/lib/editBase";
 import { encodeCounter } from "@/lib/history";
 import { cut, nl } from "@/lib/limits";
 
@@ -59,7 +60,8 @@ export async function requestBrakeDrafts() {
   revalidatePath("/sheet/brakes");
 }
 
-type Result = { ok: boolean; error?: string };
+/** now：「直す」を開いているあいだに内容が変わっていて保存しなかったとき、いま保存されている内容。moved：編集欄ごと一覧から消えるとき */
+type Result = { ok: boolean; error?: string; now?: { words: string; source: string; tag: string }; moved?: boolean };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 
 /** ブレーキ1枚を 直す／承認／保留（外す）／戻す。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
@@ -71,8 +73,13 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
   const action = String(formData.get("action")); // fix | approve | drop | restore
   // メンバーは承認・外す・戻すができない（直すだけ。直したブレーキは担当者の承認待ち）
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/brakes"); return { ok: false, error: "承認・外す・戻すは担当者が行います。" }; }
-  const { data: b } = await supabase.from("brakes").select("id, row_id, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  const { data: b } = await supabase.from("brakes").select("id, row_id, customer_words, source_tag, evidence_tag, status, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
   if (!b) { revalidatePath("/sheet/brakes"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; } // 早く戻るときも画面を描き直す（送信中の表示が残らないように）
+  // 別の画面で先に外されたブレーキを、古い画面から直したり承認したりしない（一覧に出ないまま変わるため）
+  if ((action === "fix" || action === "approve") && b.status !== "active") { revalidatePath("/sheet/brakes"); return { ok: false, moved: true, error: "このブレーキは、別の画面で先に外されていたため、保存していません。使うときは「外したブレーキ」から戻してください。" }; }
+  const markNow = brakeMark(b.source_tag, b.evidence_tag);
+  // 画面で見ていた言葉・出所・印と、いまの内容が違うときは承認しない
+  if (action === "approve" && (unseen(formData.get("shown"), b.customer_words) || unseen(formData.get("shown_mark"), markNow))) { revalidatePath("/sheet/brakes"); return { ok: false, error: "このブレーキは、別の画面で先に変わっていたため、承認していません。いま出ている内容を確かめて、まだ承認していないときは、もう一度「承認」を押してください。" }; }
   // 封（確認セッション②）：封の時点であったブレーキは外せず、言葉を変えるときは理由が要る
   // 外したブレーキを戻すのも、封の時点の状態を変えることになるので止める（必要ならベレネッツが封をし直す）
   if ((action === "drop" || action === "restore") && (await isSealed(supabase, company.id, "brakes.status", b.created_at))) { revalidatePath("/sheet/brakes"); return { ok: false, error: "確認セッションで封をしたブレーキは、外したり戻したりできません。" }; }
@@ -81,6 +88,14 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
   if (action === "fix") {
     const words = cut(String(formData.get("words") || "").trim(), 400);
     if (!words) { revalidatePath("/sheet/brakes"); return { ok: false, error: "お客様の心の声を入力してください（空白だけでは保存できません）。" }; } // 空白だけ（画面側の入力チェックで先に止まる）
+    // 「直す」を開いているあいだに変わっていたら、開いた時点の内容で上書きしない（古い言葉に戻ると、STEP 4 の答えまで外れるため）
+    if (movedUnder(formData.get("base"), b.customer_words, words) || (unseen(formData.get("base_mark"), markNow) && brakeMark(String(formData.get("source") || "own"), String(formData.get("tag") || "hypothesis")) !== markNow)) {
+      revalidatePath("/sheet/brakes");
+      return {
+        ok: false, now: { words: b.customer_words ?? "", source: b.source_tag ?? "", tag: b.evidence_tag ?? "hypothesis" },
+        error: `編集欄を開いているあいだに、このブレーキが別の画面で変わっていたため、まだ保存していません。\nいま保存されている内容：「${b.customer_words ?? ""}」（${BRAKE_SOURCE_LABEL[b.source_tag ?? ""] ?? "出所なし"}・${EVIDENCE_TAG_LABEL[b.evidence_tag ?? ""] ?? "仮説"}）\n御社が言葉を書き換えていたときは、上の欄をそのまま残しています（書き換えていなかったときは、この内容に入れ替えました）。もう一度押すと、上の欄の内容で保存します。`,
+      };
+    }
     // 言葉が変わると STEP 4 の答え（④⑥）も外れるので、答えの封も一緒に確かめ、変更の記録に残す
     const clears = words !== nl(b.customer_words) && !!b.counter_message?.trim();
     const t = sealTag(b);
