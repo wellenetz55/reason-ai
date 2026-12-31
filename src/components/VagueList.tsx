@@ -1,11 +1,12 @@
 "use client";
 import { useState } from "react";
-import { findVague, hasConcrete, findBlank, BLANK_SPLIT } from "@/lib/vague";
+import { findVague, hasConcrete, findBlank } from "@/lib/vague";
 import { resolveDiagnosisWithResult, redraftDiagnosis, reopenDiagnosis, restoreDiagnosis } from "@/app/(app)/sheet/merge/actions";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { ResultForm, showResultNotice } from "@/components/ResultForm";
 import { MAX, cut } from "@/lib/limits";
+import { Blanks } from "@/components/Blanks";
 import { callAction } from "@/lib/callAction";
 
 /** AIのふわっと度（1〜3）の言葉。0 は印なし */
@@ -23,11 +24,6 @@ function Mark({ text }: { text: string | null }) {
   if (words.length === 0) return <>{text}</>;
   const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
   return <>{text.split(re).map((p, i) => (words.includes(p) ? <mark key={i} className="bg-hypo/20 text-ink rounded-sm px-0.5">{p}</mark> : <span key={i}>{p}</span>))}</>;
-}
-
-/** 案の中の空欄（【要：実数】など）を目立たせて出す */
-function Blanks({ text }: { text: string }) {
-  return <>{text.split(BLANK_SPLIT).map((p, i) => (i % 2 === 1 ? <mark key={i} className="bg-warm-soft text-warm font-semibold px-0.5 rounded-sm">{p}</mark> : <span key={i}>{p}</span>))}</>;
 }
 
 /** ふわっと診断の一覧。辞書の印は即時、AIの点検は checked があるときだけ */

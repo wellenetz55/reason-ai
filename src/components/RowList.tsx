@@ -5,6 +5,8 @@ import clsx from "clsx";
 import { reviewRowWithResult } from "@/app/(app)/sheet/diverge/actions";
 import { callAction } from "@/lib/callAction";
 import { SealReason, SealBadge } from "@/components/SealReason";
+import { Blanks } from "@/components/Blanks";
+import { findBlank } from "@/lib/vague";
 
 type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value?: string | null; target: string | null; one_liner: string | null;
@@ -42,6 +44,8 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
   const quick = async (fd: FormData) => { const r = await callAction(() => reviewRowWithResult(fd)); setErr(r.ok ? null : r.error ?? "保存できませんでした。"); };
   const shownAt = useRef<number>(Date.now());
   useEffect(() => { shownAt.current = Date.now(); }, [row.id]);
+  const blank = findBlank(row.value_raw, row.experience_value_v1); // AIが分からず空けた所（【要：実数】など）が残っているか
+  const editBlank = findBlank(text, exp);
   const isDraft = row.created_by === "ai";
   const held = row.status === "held" || row.status === "dropped";
   const confirmed = !!row.confirmed_at && !held;
@@ -61,6 +65,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               <textarea name="after" data-sealed data-seal-base={row.value_raw ?? ""} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={500} className="serif w-full text-[18px] leading-snug border-b hairline" />
               <label className="block text-[11px] text-ink-3 mt-3">だから、お客様は</label>
               <textarea name="after_experience" data-sealed data-seal-base={row.experience_value_v1 || row.experience_value || ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full text-[16px] leading-snug border-b hairline" />
+              {editBlank && <p className="mt-2 text-[12px] text-warm leading-relaxed">「{editBlank}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
               {row.sealed && <SealReason />}
               {err && <p role="alert" className="mt-2 text-[13px] text-warm">{err}</p>}
               <div className="mt-2 flex gap-2">
@@ -70,9 +75,9 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
             </form>
           ) : (
             <>
-              <p className="serif text-[18px] leading-snug"><span className="text-[12px] text-ink-3 font-normal mr-1.5">御社は</span>{row.value_raw}</p>
+              <p className="serif text-[18px] leading-snug"><span className="text-[12px] text-ink-3 font-normal mr-1.5">御社は</span><Blanks text={row.value_raw ?? ""} /></p>
               {hasExp ? (
-                <p className="text-[16px] leading-snug mt-1 text-ink"><span className="text-[12px] text-ink-3 mr-1.5">だから、お客様は</span>{row.experience_value_v1}</p>
+                <p className="text-[16px] leading-snug mt-1 text-ink"><span className="text-[12px] text-ink-3 mr-1.5">だから、お客様は</span><Blanks text={row.experience_value_v1 ?? ""} /></p>
               ) : (
                 <button type="button" data-edit onClick={startEdit} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">だから、お客様は…？　← 体験価値を書くと1組になります</button>
               )}
@@ -87,6 +92,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
             {confirmed && <span className="text-navy font-medium">確定</span>}
             {row.sealed && <SealBadge label={row.sealed} />}
           </p>
+          {!editing && !held && blank && <p className="text-[12px] text-warm mt-1.5 leading-relaxed">「{blank}」の空欄が残っています。<span data-edit>「直す」を押して、御社の数字や言葉に書き換えてください。</span></p>}
           {row.one_liner && <p className="text-sm text-ink-2 mt-1">一言で：{row.one_liner}</p>}
           {!editing && err && <p role="alert" className="mt-2 text-[13px] text-warm">{err}</p>}
         </div>
