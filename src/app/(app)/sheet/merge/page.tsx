@@ -20,6 +20,7 @@ import { AiNotice } from "@/components/AiNotice";
 import { loadMeetingAfter } from "@/server/meetingNext";
 import { MeetingNextBlock } from "@/components/MeetingNext";
 import { editedAfterReview } from "@/server/reviewedText";
+import { LoadFailed } from "@/components/LoadFailed";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
@@ -28,18 +29,22 @@ export default async function Page() {
   if (!isStageOpen(STAGES.find((x) => x.key === "merge")!, company.status)) return <ClosedStage stageKey="merge" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="merge" />;
   if (company.status === "week1_2") {
-    const { data: pg } = await supabase.from("v_divergence_progress").select("pair_count").eq("company_id", company.id).maybeSingle();
+    const { data: pg, error: pgErr } = await supabase.from("v_divergence_progress").select("pair_count").eq("company_id", company.id).maybeSingle();
     const n = pg?.pair_count ?? 0;
     // いったんレビューを始めた会社は、却下で20組を割っても画面を閉じない（「却下した組」から戻せるように）
-    const { count: started } = n < 20 ? await supabase.from("row_diagnoses").select("row_id, sheet_rows!inner(company_id)", { count: "exact", head: true }).eq("sheet_rows.company_id", company.id) : { count: 1 };
+    const { count: started, error: startedErr } = n < 20 ? await supabase.from("row_diagnoses").select("row_id, sheet_rows!inner(company_id)", { count: "exact", head: true }).eq("sheet_rows.company_id", company.id) : { count: 1, error: null };
+    // 組の数を読めなかっただけのときに「あと20組」「まだ開いていません」と出さない
+    if (n < 20 && !started && (pgErr || startedErr)) { console.error("sheet/merge gate", pgErr?.code, startedErr?.code); return <LoadFailed stageKey="merge" />; }
     if (n < 20 && !started) return <ClosedStage stageKey="merge" status={company.status} note={`STEP 1 で、提供価値と体験価値の組があと${20 - n}組そろうと開きます（いま${n}組）。`} />;
   }
-  const [{ data: rows }, { data: diags }, ctx, meeting] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: diags, error: diagsErr }, ctx, meeting] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, facet, target, value_raw, experience_value_v1, experience_value, status, created_at").eq("company_id", company.id).in("status", ["active", "dropped", "held"]).order("seq"),
     supabase.from("row_diagnoses").select("row_id, vague_score, issues, suggestion_value, suggestion_experience, resolved, checked_at, redraft_history, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     loadGateCtx(supabase, company.id, company.status),
     loadMeetingAfter(supabase, company.id, "merge"),
   ]);
+  // 読めないまま進むと、組が無い・決めた組が「レビュー前」に戻ったように見える
+  if (rowsErr || diagsErr) { console.error("sheet/merge load", rowsErr?.code, diagsErr?.code); return <LoadFailed stageKey="merge" />; }
   const gate = stepGate("merge", ctx);
   const aiErr = await lastAiError(supabase, company.id, "vague_check.run");
   // 「この組だけAIに頼む」の失敗（30分たったら出さない）

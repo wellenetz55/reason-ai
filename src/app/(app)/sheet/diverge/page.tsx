@@ -20,6 +20,7 @@ import { loadSeals } from "@/server/seals";
 import { sealOn, SEAL_LABEL } from "@/lib/seals";
 import { lastAiError, lastRowNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
+import { LoadFailedNote } from "@/components/LoadFailed";
 
 export const maxDuration = 300; // AIの下書きが画面側の待ち時間より先に打ち切られないように
 
@@ -28,12 +29,15 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
   const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "diverge")!, company.status)) return <ClosedStage stageKey="diverge" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="diverge" />;
-  const [{ data: rows }, seals, { data: progress }, fixed] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, seals, { data: progress, error: progressErr }, fixed] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value_v1, experience_value, target, one_liner, target_tag, facet, round, status, created_by, confirmed_at, created_at").eq("company_id", company.id).order("seq"),
     loadSeals(supabase, company.id),
     supabase.from("v_divergence_progress").select("*").eq("company_id", company.id).maybeSingle(),
     loadFixedText("round1_intro"),
   ]);
+  // 読み込めなかったときは、「0組」「まだ1組もありません」と出さない（書いた組が消えたように見えるため）。入力欄は残す
+  const loadFailed = !!rowsErr || !!progressErr;
+  if (loadFailed) console.error("sheet/diverge load", rowsErr?.code, progressErr?.code);
   const byFacet = (progress?.by_facet ?? {}) as Record<string, number>;
   const count = progress?.pair_count ?? 0;      // 対になっている組数
   const total = progress?.row_count ?? 0;       // 行数（体験価値が空も含む）
@@ -57,12 +61,12 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
 
   return (
     <div>
-      {!chosen && <PinFacet facet={facet.key} />}
+      {!chosen && !loadFailed && <PinFacet facet={facet.key} />}
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-8">
         <div>
           <h1 className="serif text-[28px] leading-tight">提供価値・体験価値を出す</h1>
           <p className="text-ink-2 text-sm mt-2 max-w-[40em]">
-            {count < 20 && gate.ready ? `いま${count}組。ベレネッツが次の段階を開いています。組を足しながら進めて構いません。目標は30組。` : count < 20 ? `あと${20 - count}組で、まとめて絞る段階に進めます。目標は30組。` : count < 30 ? `${count}組。目標の30組まで出し切ると、絞ったあとに残る言葉が強くなります。` : `${count}組。出し切りました。まとめて絞る段階へ。`}
+            {loadFailed ? "いまの組の数を読み込めませんでした。少し待って、画面を読み込み直してください。" : count < 20 && gate.ready ? `いま${count}組。ベレネッツが次の段階を開いています。組を足しながら進めて構いません。目標は30組。` : count < 20 ? `あと${20 - count}組で、まとめて絞る段階に進めます。目標は30組。` : count < 30 ? `${count}組。目標の30組まで出し切ると、絞ったあとに残る言葉が強くなります。` : `${count}組。出し切りました。まとめて絞る段階へ。`}
             {missingActive > 0 && <span className="text-warm">　体験価値が空の行が{missingActive}行。</span>}
             {confirmed > 0 && <span className="text-navy">　確定 {confirmed}組。</span>}
             {aiPending > 0 && <span className="text-ink-3">　ほかに、AIが下書きした組（体験価値だけAIが書いた行も含みます）が{aiPending}組あります（承認・確定するまで組の数には入りません。<span data-admin-only>保留の組は「戻す」から</span><span data-member-only>承認・確定と、保留の組を戻す操作は、御社の担当者（主担当）が行います</span>）。</span>}
@@ -70,10 +74,10 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
         </div>
         <div className="sm:text-right shrink-0">
           <div className="serif leading-none">
-            <span className="text-[56px]">{count}</span>
+            <span className="text-[56px]">{loadFailed ? "—" : count}</span>
             <span className="text-[20px] text-ink-3"> / 30<span className="text-[13px] font-normal ml-1">組</span></span>
           </div>
-          <FacetBars facets={FACETS.map((f) => ({ key: f.key, label: f.label, short: f.short, n: byFacet[f.key] ?? 0 }))} />
+          {!loadFailed && <FacetBars facets={FACETS.map((f) => ({ key: f.key, label: f.label, short: f.short, n: byFacet[f.key] ?? 0 }))} />}
         </div>
       </header>
 
@@ -81,11 +85,11 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
       <div className="mt-3"><ExportButton stageKey="diverge" /></div>
 
       <section className="mt-10">
-        <p className="text-xs text-ink-3">面（問いの角度）を選ぶ · {round}周目{facet.key === rec.facet.key ? "（まだ組が少ない面をおすすめしています）" : "（● は、まだ組が少ないおすすめの面です）"}</p>
+        <p className="text-xs text-ink-3">面（問いの角度）を選ぶ · {round}周目{loadFailed ? "" : facet.key === rec.facet.key ? "（まだ組が少ない面をおすすめしています）" : "（● は、まだ組が少ないおすすめの面です）"}</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {FACETS.map((f) => (
             <FacetLink key={f.key} href={`/sheet/diverge?facet=${f.key}`} current={f.key === facet.key} className={`rounded-full border px-3 py-1 text-[13px] ${f.key === facet.key ? "bg-navy border-navy text-on-accent" : "border-hair text-ink-2 hover:text-ink"}`}>
-              {f.label} <span className="num opacity-70">{byFacet[f.key] ?? 0}</span>{f.key === rec.facet.key && f.key !== facet.key ? <span className="ml-1 text-warm">●</span> : null}
+              {f.label} {!loadFailed && <span className="num opacity-70">{byFacet[f.key] ?? 0}</span>}{!loadFailed && f.key === rec.facet.key && f.key !== facet.key ? <span className="ml-1 text-warm">●</span> : null}
             </FacetLink>
           ))}
         </div>
@@ -152,9 +156,10 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
             <span data-member-only>各組の「直す」で、文を書き直せます。承認・確定・保留は、御社の担当者（主担当）が行います。</span>
           </p>
         )}
-        <RowList rows={(rows ?? []).map((r) => { const s = sealOn(seals, "sheet_rows.value_raw", r.created_at) ?? (r.experience_value ? sealOn(seals, "sheet_rows.experience_value", r.created_at) : null); return { ...r, sealed: s ? SEAL_LABEL[s.session] : null }; })} facets={FACETS.map((f) => ({ key: f.key, label: f.label }))} />
+        {rowsErr && <LoadFailedNote />}
+        {!rowsErr && <RowList rows={(rows ?? []).map((r) => { const s = sealOn(seals, "sheet_rows.value_raw", r.created_at) ?? (r.experience_value ? sealOn(seals, "sheet_rows.experience_value", r.created_at) : null); return { ...r, sealed: s ? SEAL_LABEL[s.session] : null }; })} facets={FACETS.map((f) => ({ key: f.key, label: f.label }))} />}
       </section>
-      <NextStepBar gate={gate} />
+      {!loadFailed && <NextStepBar gate={gate} />}
     </div>
   );
 }
