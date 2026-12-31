@@ -135,7 +135,7 @@ export default async function Page() {
                 <span className="num text-[11px] text-ink-3 shrink-0">{d.storage_path ? fmtSize(d.size_bytes) : d.url ? "URL" : `テキスト ${d.text_content?.length ?? 0}字`}</span>
                 {isImage(d) ? <span className="text-[11px] text-ink-3 shrink-0">画像（AIは読みません）</span> : unread(d) ? <span className="text-[11px] text-warm shrink-0">AIは文字を読み取れませんでした</span> : null}
                 <span className="num text-[11px] text-ink-3 shrink-0">{fmtDate(d.created_at)}</span>
-                <ResultForm action={removeDocument} adminOnly><input type="hidden" name="id" value={d.id} /><button className="btn-text" type="submit">取り下げ</button></ResultForm>
+                <ResultForm action={removeDocument} adminOnly><input type="hidden" name="id" value={d.id} /><button className="btn-text" type="submit" data-confirm={`「${d.title}」を取り下げます。登録した資料は消え、元に戻せません。よろしいですか？`}>取り下げ</button></ResultForm>
               </li>
             ))}
           </ul>
@@ -155,7 +155,7 @@ export default async function Page() {
                 <span className="font-medium">{c.name}</span>
                 {c.product && <span className="text-ink-2">{c.product}</span>}
                 {c.website && <a href={c.website} target="_blank" rel="noopener noreferrer" className="num text-[12px] underline underline-offset-4 break-all">{c.website.replace(/^https?:\/\//, "")} ↗</a>}
-                <ResultForm action={removeCompetitor} adminOnly className="ml-auto"><input type="hidden" name="id" value={c.id} /><button className="btn-text text-xs" type="submit">外す</button></ResultForm>
+                <ResultForm action={removeCompetitor} adminOnly className="ml-auto"><input type="hidden" name="id" value={c.id} /><button className="btn-text text-xs" type="submit" data-confirm={`「${c.name}」を一覧から外します。使うときは、もう一度入れていただくことになります。よろしいですか？`}>外す</button></ResultForm>
               </li>
             ))}
           </ul>
