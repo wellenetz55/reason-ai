@@ -7,6 +7,7 @@ import { callAction } from "@/lib/callAction";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { Blanks } from "@/components/Blanks";
 import { findBlank } from "@/lib/vague";
+import { nl } from "@/lib/limits";
 
 type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value?: string | null; target: string | null; one_liner: string | null;
@@ -31,14 +32,28 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(row.value_raw ?? "");
   const [exp, setExp] = useState(row.experience_value_v1 ?? "");
+  const [base, setBase] = useState({ v: "", e: "" }); // 編集欄を開いたときの文（開いているあいだに保存済みの文が変わっていないかを、サーバで確かめる）
   const [err, setErr] = useState<string | null>(null);
   const hasExp = !!row.experience_value_v1;
   // 開くたびに最新の行の内容で入力欄を埋める（AIの下書きが後から付いた場合に空欄で上書きしないため）
   const startEdit = () => {
     setText(row.value_raw ?? "");
     setExp(row.experience_value_v1 ?? "");
+    setBase({ v: row.value_raw ?? "", e: row.experience_value_v1 ?? "" });
     setErr(null);
     setEditing(true);
+  };
+  const save = async (fd: FormData) => {
+    const r = await callAction(() => reviewRowWithResult(fd));
+    if (r.ok) { setErr(null); setEditing(false); return; }
+    // 開いているあいだに文が変わっていたとき：書き換えていない欄だけ、いまの文に入れ替える（書いた文は残す）
+    const now = "now" in r ? r.now : undefined;
+    if (now) {
+      setText((t) => (nl(t) === nl(base.v) ? now.value : t));
+      setExp((t) => (nl(t) === nl(base.e) ? now.experience : t));
+      setBase({ v: now.value, e: now.experience });
+    }
+    setErr(r.error ?? "保存できませんでした。");
   };
   // 確定・承認・保留・戻す：できなかったときだけ、その組の下に知らせる
   const quick = async (fd: FormData) => { const r = await callAction(() => reviewRowWithResult(fd)); setErr(r.ok ? null : r.error ?? "保存できませんでした。"); };
@@ -57,9 +72,10 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
         <span className="num text-xs text-ink-3 w-6 pt-1.5">{row.seq}</span>
         <div className="flex-1 min-w-0">
           {editing ? (
-            <form action={async (fd) => { const r = await callAction(() => reviewRowWithResult(fd)); if (r.ok) { setErr(null); setEditing(false); } else setErr(r.error ?? "保存できませんでした。"); }}>
+            <form action={save}>
               <input type="hidden" name="row_id" value={row.id} />
               <input type="hidden" name="action" value="fix" />
+              <input type="hidden" name="base" value={base.v} /><input type="hidden" name="base_experience" value={base.e} />
               <DwellField since={shownAt} />
               <label className="block text-[11px] text-ink-3">御社は</label>
               <textarea name="after" data-sealed data-seal-base={row.value_raw ?? ""} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={500} className="serif w-full text-[18px] leading-snug border-b hairline" />
@@ -67,7 +83,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               <textarea name="after_experience" data-sealed data-seal-base={row.experience_value_v1 || row.experience_value || ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full text-[16px] leading-snug border-b hairline" />
               {editBlank && <p className="mt-2 text-[12px] text-warm leading-relaxed">「{editBlank}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
               {row.sealed && <SealReason />}
-              {err && <p role="alert" className="mt-2 text-[13px] text-warm">{err}</p>}
+              {err && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{err}</p>}
               <div className="mt-2 flex gap-2">
                 <button className="btn-primary" type="submit"><span data-admin-only>直して確定</span><span data-member-only>直す（担当者の確定待ち）</span></button>
                 <button className="btn-text" type="button" onClick={() => { setErr(null); setEditing(false); }}>やめる</button>

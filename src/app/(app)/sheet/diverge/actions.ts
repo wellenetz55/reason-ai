@@ -9,6 +9,7 @@ import { draftRows, draftExperiences, FACETS, type FacetKey } from "@/server/she
 import { aiGuard } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
 import type { KeepResult } from "@/components/KeepForm";
+import { movedUnder } from "@/lib/editBase";
 
 type Sb = Awaited<ReturnType<typeof requireStage>>["supabase"];
 async function nextSeq(supabase: Sb, companyId: string) {
@@ -59,10 +60,13 @@ export async function addRow(formData: FormData): Promise<KeepResult> {
   return { ok: true };
 }
 
-/** 行の承認・直す・保留・確定。結果を画面に返し、できなかったときはその組の下に理由を出す（「直す」では編集欄を閉じない） */
-export async function reviewRowWithResult(formData: FormData): Promise<{ ok: boolean; error?: string }> { return doReviewRow(formData); }
+/** now：「直す」を開いているあいだに文が変わっていて保存しなかったとき、いま保存されている文 */
+type ReviewResult = { ok: boolean; error?: string; now?: { value: string; experience: string } };
 
-async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: string }> {
+/** 行の承認・直す・保留・確定。結果を画面に返し、できなかったときはその組の下に理由を出す（「直す」では編集欄を閉じない） */
+export async function reviewRowWithResult(formData: FormData): Promise<ReviewResult> { return doReviewRow(formData); }
+
+async function doReviewRow(formData: FormData): Promise<ReviewResult> {
   const { supabase, company, user, profile } = await requireStage("diverge");
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")) as "approve" | "fix" | "hold" | "confirm" | "unconfirm";
@@ -80,6 +84,12 @@ async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: s
   if ((action === "approve" || action === "confirm") && (nl(String(formData.get("shown") ?? "")) !== nl(row.value_raw) || nl(String(formData.get("shown_experience") ?? "")) !== nl(row.experience_value_v1))) {
     revalidatePath("/sheet/diverge");
     return { ok: false, error: "この組の文は、別の画面で先に変わっていたため、まだ何も変えていません。いま出ている文を確かめてから、もう一度押してください。" };
+  }
+  // 「直す」を開いているあいだに文が変わっていたら、開いた時点の文で上書きしない（待つ間に付いたAIの体験価値や、別の人の直しが、知らせなしに消えるため）
+  if (action === "fix" && (movedUnder(formData.get("base"), row.value_raw, after) || (afterExp !== null && movedUnder(formData.get("base_experience"), row.experience_value_v1, afterExp)))) {
+    revalidatePath("/sheet/diverge");
+    const now = { value: row.value_raw ?? "", experience: row.experience_value_v1 ?? "" };
+    return { ok: false, now, error: `編集欄を開いているあいだに、この組の文が変わっていたため（AIの下書きが付いた、または別の画面で直された）、まだ保存していません。\nいま保存されている文：御社は「${now.value}」　だから、お客様は「${now.experience || "（空）"}」\n御社が書き換えた欄はそのまま残し、書き換えていない欄だけ、この文に入れ替えました。もう一度押すと、上の欄の内容で保存します。` };
   }
   // 封（確認セッション①）：封の時点であった組は、保留にできず、直すときは理由が要る（理由と変更前後を記録）
   // 封の時点で保留・却下だった組も、承認・確定で戻せない（封をした状態を理由なしに変えない）
