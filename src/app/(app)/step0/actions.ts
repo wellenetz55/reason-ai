@@ -178,22 +178,32 @@ export async function addText(formData: FormData) {
   await done(`テキストを登録しました（${text.length.toLocaleString("ja-JP")}字）：${short(title.replace(/\s+/g, " "))}`);
 }
 
-/** 資料を取り下げる（ファイルも削除） */
-export async function removeDocument(formData: FormData) {
+/** 資料を取り下げる（ファイルも削除）。できなかったときは理由を返す */
+export async function removeDocument(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const { company, supabase, profile } = await requireStage("step0");
-  if (isMember(profile)) { revalidatePath("/step0"); return; } // 資料の取り下げ（ファイルも消える）は担当者だけ
+  if (isMember(profile)) { revalidatePath("/step0"); return { ok: false, error: "資料の取り下げは担当者が行います。" }; } // 資料の取り下げ（ファイルも消える）は担当者だけ
   const id = String(formData.get("id"));
   const { data: doc } = await supabase.from("company_documents").select("id, storage_path").eq("id", id).eq("company_id", company.id).maybeSingle();
-  if (!doc) { revalidatePath("/step0"); return; } // 別のタブで先に取り下げた資料。画面を描き直して、一覧から消す（送信中の表示が残らないように）
+  if (!doc) { revalidatePath("/step0"); return { ok: true }; } // 別のタブで先に取り下げた資料。画面を描き直して、一覧から消す（送信中の表示が残らないように）
   // 最後の1件を取り下げると STEP 0 が空になり、STEP 1 以降が開けなくなる。御社の説明を1項目も承認していなければ止める
   const [{ count: docs }, { count: items }] = await Promise.all([
     supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id),
     supabase.from("profile_items").select("key", { count: "exact", head: true }).eq("company_id", company.id).in("status", ["approved", "fixed"]),
   ]);
   if (company.status !== "onboarding" && (docs ?? 0) <= 1 && (items ?? 0) === 0) await fail("これが最後の資料です。取り下げると STEP 1 以降が開けなくなるので、先に差し替える資料を登録するか、御社の説明を1項目以上承認してから取り下げてください。");
-  if (isOwnDocPath(company.id, doc.storage_path)) await createAdminClient().storage.from("company-docs").remove([doc.storage_path]);
-  await supabase.from("company_documents").delete().eq("id", doc.id);
+  // 記録を先に消し、消せたときだけファイルを消す（逆の順だと、記録を消せなかったとき、開けない資料だけが一覧に残るため）
+  const { data: gone, error } = await supabase.from("company_documents").delete().eq("id", doc.id).select("id");
   revalidatePath("/step0");
+  if (error || !gone?.length) {
+    if (error) console.error("[step0.removeDocument]", error.message);
+    return { ok: false, error: "取り下げられませんでした。少し待って、もう一度お試しください。" };
+  }
+  if (isOwnDocPath(company.id, doc.storage_path)) {
+    // ファイルだけ残ったときは、次にファイルを上げるときに片づく（prepareUpload）
+    const { error: rmErr } = await createAdminClient().storage.from("company-docs").remove([doc.storage_path]);
+    if (rmErr) console.error("[step0.removeDocument.file]", rmErr.message);
+  }
+  return { ok: true };
 }
 
 // ---------- 御社の説明（profile_items） ----------
@@ -334,12 +344,20 @@ export async function addCompetitor(formData: FormData) {
   revalidatePath("/step0");
 }
 
-export async function removeCompetitor(formData: FormData) {
+/** 競合を外す。外せなかったときは理由を返す */
+export async function removeCompetitor(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const { company, user, supabase, profile } = await requireStage("step0");
-  if (isMember(profile)) { revalidatePath("/step0"); return; } // 競合を外すのは担当者だけ
+  if (isMember(profile)) { revalidatePath("/step0"); return { ok: false, error: "競合を外す操作は担当者が行います。" }; } // 競合を外すのは担当者だけ
   const id = String(formData.get("id") || "");
-  await supabase.from("competitors").delete().eq("id", id).eq("company_id", company.id);
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "competitor.remove", payload: { id } });
+  const { data: gone, error } = await supabase.from("competitors").delete().eq("id", id).eq("company_id", company.id).select("id");
+  if (error) {
+    console.error("[step0.removeCompetitor]", error.message);
+    revalidatePath("/step0");
+    return { ok: false, error: "外せませんでした。少し待って、もう一度お試しください。" };
+  }
+  // 別の画面で先に外されていたとき（1行も消えなかった）は、記録を二重に残さない
+  if (gone?.length) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "competitor.remove", payload: { id } });
   await clearFlash("step0", "step0_ok"); // 「競合は3社までです」などの前の文を残さない
   revalidatePath("/step0");
+  return { ok: true };
 }
