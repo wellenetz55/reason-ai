@@ -53,10 +53,11 @@ export async function confirmRanking(formData: FormData) {
   const { supabase, user } = await requireOperator();
   const companyId = String(formData.get("company_id") ?? "");
   if (!UUID.test(companyId)) return;
-  const [{ data: rows }, { data: ops }] = await Promise.all([
+  const [{ data: rows, error: re }, { data: ops, error: oe }] = await Promise.all([
     supabase.from("sheet_rows").select("id, rank, created_at").eq("company_id", companyId).eq("status", "active"),
     createAdminClient().from("litmus_market").select("row_id, rank, sheet_rows!inner(company_id)").eq("scored_by", "operator").eq("sheet_rows.company_id", companyId),
   ]);
+  if (re || oe) return back(companyId, "error=" + encodeURIComponent("組と仮順位を読み込めませんでした。順位は変えていません。もう一度ボタンを押してください"));
   // 外した組・保留の組に残っている仮順位は数えない（重なりの判定や1位がずれないように）
   const active = new Set((rows ?? []).map((r) => r.id as string));
   const rankOf = new Map((ops ?? []).filter((o) => o.rank != null && active.has(o.row_id as string)).map((o) => [o.row_id as string, o.rank as number]));
@@ -71,10 +72,12 @@ export async function confirmRanking(formData: FormData) {
   // 全行を一度外してから付け直す（順位は active の行だけ）
   const { error: e1 } = await supabase.from("sheet_rows").update({ rank: null, is_primary: false }).eq("company_id", companyId);
   if (e1) return back(companyId, "error=" + encodeURIComponent(`確定できませんでした：${e1.message}`));
+  let missed = 0; // 順位を付け直せなかった組。封の記録とお知らせは、実際に入った順位で書く
   for (const r of rows ?? []) {
     const n = rankOf.get(r.id);
     if (n === undefined) continue;
-    await supabase.from("sheet_rows").update({ rank: n, is_primary: n === top }).eq("id", r.id).eq("company_id", companyId);
+    const { data: saved, error } = await supabase.from("sheet_rows").update({ rank: n, is_primary: n === top }).eq("id", r.id).eq("company_id", companyId).select("id");
+    if (error || !saved?.length) { missed++; rankOf.delete(r.id); }
   }
   // 確認セッション②の封のあとに順位を確定し直したときは、封の変更の記録に残す（封をした順位が、記録なしで変わらないように）
   const { data: lock } = await supabase.from("sheet_locks").select("id, locked_at, columns").eq("company_id", companyId).eq("session", "s2").maybeSingle();
@@ -85,9 +88,10 @@ export async function confirmRanking(formData: FormData) {
       reason: "ベレネッツが順位を確定し直した", changed_by: user.id,
     })));
   }
-  await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "admin.litmus.rank", payload: { n: rankOf.size } });
+  await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "admin.litmus.rank", payload: { n: rankOf.size, ...(missed ? { missed } : {}) } });
   revalidatePath(`/admin/${companyId}/litmus`);
   revalidatePath(`/admin/${companyId}`);
+  if (missed) return back(companyId, "error=" + encodeURIComponent(`${missed}組の順位を保存できませんでした（お客様のシートでは、その組の順位が空いています）。もう一度「仮順位をお客様のシートに確定する」を押してください`));
   back(companyId, `notice=${encodeURIComponent(`${rankOf.size}組の順位をお客様のシートに確定しました${renumbered ? "（仮順位が1から続いていなかったため、並びのまま1・2・3…に詰めました）" : ""}`)}`);
 }
 
@@ -96,11 +100,12 @@ export async function autoRank(formData: FormData) {
   const { supabase } = await requireOperator();
   const companyId = String(formData.get("company_id") ?? "");
   if (!UUID.test(companyId)) return;
-  const [{ data: rows }, { data: market }, { data: niche }] = await Promise.all([
+  const [{ data: rows, error: re }, { data: market, error: me }, { data: niche, error: ne }] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq").eq("company_id", companyId).eq("status", "active"),
     supabase.from("litmus_market").select("row_id, scored_by, total, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
     supabase.from("litmus_niche").select("row_id, q1_pain_urgency, q2_actively_seeking, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
   ]);
+  if (re || me || ne) return back(companyId, "error=" + encodeURIComponent("採点を読み込めませんでした。仮順位は変えていません。もう一度ボタンを押してください"));
   const op = new Map((market ?? []).filter((m) => m.scored_by === "operator").map((m) => [m.row_id as string, m.total as number | null]));
   const cu = new Map((market ?? []).filter((m) => m.scored_by === "customer").map((m) => [m.row_id as string, (m.total as number | null) ?? 0]));
   const hold = new Set((niche ?? []).filter((n) => n.q1_pain_urgency === false && n.q2_actively_seeking === false).map((n) => n.row_id as string));
@@ -110,10 +115,13 @@ export async function autoRank(formData: FormData) {
   if (!ranked.length) return back(companyId, "error=" + encodeURIComponent("ベレネッツの採点が入った組がまだありません"));
   const pos = new Map(ranked.map((r, i) => [r.id, i + 1]));
   const admin = createAdminClient();
+  let missed = 0;
   for (const r of rows ?? []) {
     if (!op.has(r.id)) continue;
-    await admin.from("litmus_market").update({ rank: pos.get(r.id) ?? null }).eq("row_id", r.id).eq("scored_by", "operator");
+    const { error } = await admin.from("litmus_market").update({ rank: pos.get(r.id) ?? null }).eq("row_id", r.id).eq("scored_by", "operator");
+    if (error) missed++;
   }
   revalidatePath(`/admin/${companyId}/litmus`);
+  if (missed) return back(companyId, "error=" + encodeURIComponent(`${missed}組の仮順位を保存できませんでした。前の仮順位が残っている組があります。もう一度ボタンを押してください`));
   back(companyId, `notice=${encodeURIComponent(`合計点の高い順に${ranked.length}組へ仮順位を入れました（まだお客様のシートには出ていません）`)}`);
 }
