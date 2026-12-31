@@ -1,6 +1,7 @@
 import { answerNiche, saveMarket } from "@/app/(app)/sheet/litmus/actions";
 import { SealReason } from "@/components/SealReason";
-import { MARKS, MARK_LABEL, NICHE_QUESTIONS, MARKET_AXES, marketTotal, nicheAnswered, marketScored, type AxisKey } from "@/lib/litmus";
+import { LitmusForm, MarkSelect, YesNoRadios } from "@/components/LitmusForm";
+import { MARK_LABEL, NICHE_QUESTIONS, MARKET_AXES, marketTotal, nicheAnswered, marketScored, type AxisKey } from "@/lib/litmus";
 
 export type LitmusRow = { id: string; seq: number; value_raw: string | null; experience: string | null; because: string | null; sealedNiche?: string | null; sealedMarket?: string | null };
 export type Niche = { row_id: string; judged_by?: string | null; q1_pain_urgency: boolean | null; q2_actively_seeking: boolean | null; ai_q1: boolean | null; ai_q2: boolean | null; ai_note: string | null };
@@ -51,7 +52,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
               )}
               <div className="px-5 py-4 grid gap-6 lg:grid-cols-2">
                 {/* ニッチの2問 */}
-                <form action={answerNiche} className="space-y-3">
+                <LitmusForm action={answerNiche} className="space-y-3">
                   <input type="hidden" name="row_id" value={r.id} />
                   <p className="text-[12px] font-semibold text-ink-2">1. 見込み客の切実さ（2問）</p>
                   {NICHE_QUESTIONS.map((qq) => {
@@ -63,11 +64,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                       <fieldset key={qq.key} className="text-[13px]">
                         <legend className="leading-snug">{qq.text}</legend>
                         <div className="flex flex-wrap gap-3 mt-1.5">
-                          {[["yes", "はい"], ["no", "いいえ"], ["", "わからない"]].map(([v, l]) => (
-                            <label key={v} className="inline-flex items-center gap-1.5">
-                              <input type="radio" name={qq.key} value={v} defaultChecked={yn(cur) === v} />{l}
-                            </label>
-                          ))}
+                          <YesNoRadios name={qq.key} saved={yn(cur)} />
                           {aiv !== undefined && n?.ai_note && <span className="text-[11px] text-ink-3">AIの仮判定：{ynLabel(aiv)}</span>}
                         </div>
                       </fieldset>
@@ -77,10 +74,10 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                   {hold && <p className="text-[12px] text-ink-2">2問とも「いいえ」です。この組は保留候補として、確認セッション②でベレネッツと扱いを決めます。</p>}
                   {r.sealedNiche && answered && <SealReason optional label={`${r.sealedNiche}で封をした答えです。答えを変えるときは、`} />}
                   <button className="btn-primary" type="submit">2問を保存</button>
-                </form>
+                </LitmusForm>
 
                 {/* 市場フィット */}
-                <form action={saveMarket} className="space-y-3">
+                <LitmusForm action={saveMarket} className="space-y-3">
                   <input type="hidden" name="row_id" value={r.id} />
                   <p className="text-[12px] font-semibold text-ink-2">2. 市場で通用するか（◎○△×）</p>
                   <table className="w-full text-[13px]">
@@ -93,10 +90,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                           <tr key={ax.key}>
                             <td className="py-1.5 pr-2"><span title={ax.hint}>{ax.label}</span></td>
                             <td className="py-1.5 whitespace-nowrap">
-                              <select name={ax.key} defaultValue={cur === null ? "" : String(cur)} className="border-b hairline py-0.5 bg-transparent">
-                                <option value="">—</option>
-                                {MARKS.map((mk) => <option key={mk.v} value={mk.v}>{mk.label}</option>)}
-                              </select>
+                              <MarkSelect name={ax.key} saved={cur === null ? "" : String(cur)} label={ax.label} />
                             </td>
                             <td className="py-1.5 pl-2 text-[11px] text-ink-3 whitespace-nowrap">
                               {aiv !== null && <span>AI {MARK_LABEL[aiv]}</span>}
@@ -113,7 +107,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                     <textarea name="adjust_note" defaultValue={m?.zougenjofu ?? ""} rows={2} maxLength={500} className="w-full border-b hairline py-1 bg-transparent" /></label>
                   {r.sealedMarket && m && marketScored(m) && <SealReason optional label={`${r.sealedMarket}で封をした点数です。点数を変えるときは、`} />}
                   <button className="btn-primary" type="submit">市場の評価を保存</button>
-                </form>
+                </LitmusForm>
               </div>
             </details>
           </li>
