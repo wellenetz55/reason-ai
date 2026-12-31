@@ -4,6 +4,7 @@ import { complete, parseJson, loadFixedText } from "@/server/ai/client";
 import { extractCompanyDocs } from "@/server/extract";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
 import { q } from "@/lib/limits";
+import { shareLimit } from "@/server/ai/context";
 import { loadIntakeContext, targetRule } from "@/server/intake";
 import { loadMeetingContext } from "@/server/meetingRecords";
 
@@ -22,18 +23,6 @@ type DraftItem = { key: string; draft: string; tag: "fact" | "verify" | "hypothe
 export async function loadBQuestions() {
   const entries = await Promise.all(PROFILE_ITEMS.filter((i) => i.group === "B").map(async (i) => [i.key, await loadFixedText(`step0_${i.key}`)] as const));
   return Object.fromEntries(entries) as Record<string, string>;
-}
-
-/** 合計が total に収まるように、1件に渡せる長さの上限を決める（短い資料は全文、長い資料どうしは同じ長さ。登録が後の資料がまるごと落ちないように） */
-function shareLimit(lengths: number[], total: number): number {
-  let left = Math.max(0, total);
-  const sorted = [...lengths].sort((a, b) => a - b);
-  for (let i = 0; i < sorted.length; i++) {
-    const share = Math.floor(left / (sorted.length - i));
-    if (sorted[i] > share) return share;
-    left -= sorted[i];
-  }
-  return Infinity;
 }
 
 /** 資料から「御社の説明」の下書きを作る。partial：長さの上限のため、途中までしかAIに渡せなかった資料の名前 */

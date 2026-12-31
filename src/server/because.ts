@@ -1,6 +1,7 @@
 import "server-only";
 import { q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
+import { contextText } from "@/server/ai/context";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /** AIの返答がJSONの配列として読めなければ失敗にする（途中で切れた返答を「0件成功」にしない） */
@@ -19,13 +20,14 @@ export async function draftBecause(opts: { companyName: string; profile: Record<
   const { data: tech } = await admin.from("method_techniques").select("name, usage").eq("kind", "because").order("id");
   const techniques = (tech ?? []).map((t) => `- ${t.name}: ${t.usage ?? ""}`).join("\n");
   const user = `会社: ${opts.companyName}
-御社の説明（承認済み）:
-${Object.entries(opts.profile).map(([k, v]) => `[${k}] ${v}`).join("\n").slice(0, 8000)}
+御社の説明（聞き取り・面談記録・競合を含む。承認済みを優先）:
+${contextText(opts.profile, 8000)}
 
 ${techniques ? "根拠の作り方（参考）:\n" + techniques + "\n" : ""}
 次の各組について、「なぜなら、〜だから」を書く。
 - because は「御社がどうやってその成果をもたらすか」を示す根拠（プロセス・手順・素材・数字・資格・体制・保証）。約束の言い換え（「お客様を大切にするから」）は根拠ではない。
 - 御社の説明にある事実だけを使う。無い数字は【要：実数】。無い固有名詞は作らない。
+- 「未承認」と付いた項目だけが根拠のときは、tag を fact にしない（verify まで）。競合の項目に書かれたことは、御社の事実として書かない。
 - type: systematic（体系的）/ perceived（知覚される）/ created（生み出された）
 - tag: 御社の説明に明記＝fact／あるが確認が要る＝verify／推測＝hypothesis
 - only_us: 「〜するのは当社しかありません」と言えそうなら true

@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { complete, parseJson } from "@/server/ai/client";
+import { contextText } from "@/server/ai/context";
 import { forWhom } from "@/lib/forWhom";
 
 export { FACETS, type FacetKey } from "@/lib/facets";
@@ -45,7 +46,7 @@ type DraftRow = {
 /** AI drafts 3–5 candidate rows for a facet from company context + existing rows. */
 export async function draftRows(opts: {
   companyName: string;
-  summary: unknown;
+  summary: Record<string, string>;
   facet: FacetKey;
   round: number;
   existing: string[];
@@ -53,7 +54,8 @@ export async function draftRows(opts: {
   const f = FACETS.find((x) => x.key === opts.facet)!;
   const tpl = await loadFacetPrompt(opts.facet, opts.round);
   const user = `会社: ${opts.companyName}
-御社の説明（承認済みを優先）: ${JSON.stringify(opts.summary ?? {}, null, 0).slice(0, 9000)}
+御社の説明・聞き取り・面談記録・競合（承認済みを優先）:
+${contextText(opts.summary, 9000)}
 
 今日の面: ${f.label}（${f.hint}）
 周回: ${opts.round}（1=広く / 2=細分化・マイクロニッチ / 3=面の掛け合わせ）
@@ -72,10 +74,11 @@ JSONのみで返す: [{"value":"...","experience":"...","target":"誰向けか",
 }
 
 /** 体験価値が空の行に、「だから、お客様は〜と感じることができる」の下書きを付ける */
-export async function draftExperiences(opts: { companyName: string; summary: unknown; rows: { id: string; value: string; target: string | null }[] }): Promise<{ id: string; experience: string }[]> {
+export async function draftExperiences(opts: { companyName: string; summary: Record<string, string>; rows: { id: string; value: string; target: string | null }[] }): Promise<{ id: string; experience: string }[]> {
   if (opts.rows.length === 0) return [];
   const user = `会社: ${opts.companyName}
-御社の説明（承認済みを優先）: ${JSON.stringify(opts.summary ?? {}, null, 0).slice(0, 9000)}
+御社の説明・聞き取り・面談記録・競合（承認済みを優先）:
+${contextText(opts.summary, 9000)}
 
 次の提供価値（御社は〜できる）それぞれに、体験価値を1つずつ書く。
 体験価値: 主語はお客様、「〜と感じることができる」で終える。「御社は〔提供価値〕。だから、お客様は〔体験価値〕」と読んで自然であること。

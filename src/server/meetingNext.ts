@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MEETING_AFTER_STEP, MEETING_LABEL, fmtMeeting } from "@/lib/meetings";
 
-export type MeetingNext = { kind: string; label: string; at: string | null; held: boolean; url: string | null; candidates: string[] };
+export type MeetingNext = { kind: string; label: string; at: string | null; held: boolean; url: string | null; candidates: string[]; /** 予定を読み込めなかった（「まだ日程が無い」とは分ける） */ failed?: boolean };
 
 /**
  * あるステップの直後に挟まるベレネッツ面談（確認セッション①など）の状況。
@@ -10,12 +10,13 @@ export type MeetingNext = { kind: string; label: string; at: string | null; held
 export async function loadMeetingAfter(supabase: SupabaseClient, companyId: string, stageKey: string): Promise<MeetingNext | null> {
   const def = MEETING_AFTER_STEP[stageKey];
   if (!def) return null;
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("company_meetings")
     .select("scheduled_at, held_at, meeting_url")
     .eq("company_id", companyId)
     .eq("kind", def.kind)
     .order("scheduled_at", { ascending: false });
+  if (error) { console.error("loadMeetingAfter", error.code); return { kind: def.kind, label: def.label, at: null, held: false, url: null, candidates: [], failed: true }; }
   const list = data ?? [];
   const held = list.find((m) => m.held_at);
   if (held) return { kind: def.kind, label: def.label, at: held.held_at, held: true, url: null, candidates: [] };

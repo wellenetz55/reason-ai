@@ -1,6 +1,7 @@
 import "server-only";
 import { cut, q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
+import { contextText } from "@/server/ai/context";
 import { BRAKE_KINDS, BRAKE_SOURCES } from "@/lib/brakes";
 
 type RowIn = { id: string; value: string; experience: string | null };
@@ -19,7 +20,7 @@ export async function draftBrakes(opts: { companyName: string; profile: Record<s
   if (opts.rows.length === 0) return [];
   const user = `会社: ${opts.companyName}
 御社の説明・聞き取り・面談記録（材料）:
-${Object.entries(opts.profile).map(([k, v]) => `[${k}] ${v}`).join("\n").slice(0, 12000)}
+${contextText(opts.profile, 12000)}
 
 ブレーキの種類（kind）:
 ${BRAKE_KINDS.map((k) => `- ${k.key}（${k.label}）: ${k.ask}`).join("\n")}

@@ -1,6 +1,7 @@
 import "server-only";
 import { q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
+import { contextText } from "@/server/ai/context";
 import { MARKET_AXES, NICHE_QUESTIONS } from "@/lib/litmus";
 
 export type LitmusIn = { id: string; value: string; experience: string | null; because: string | null };
@@ -14,7 +15,7 @@ export async function draftLitmus(opts: { companyName: string; profile: Record<s
   if (opts.rows.length === 0) return [];
   const user = `会社: ${opts.companyName}
 御社の説明・聞き取り・面談記録・競合（材料）:
-${Object.entries(opts.profile).map(([k, v]) => `[${k}] ${v}`).join("\n").slice(0, 12000)}
+${contextText(opts.profile, 12000)}
 
 ニッチの2問（true=はい / false=いいえ / null=材料から判断できない）:
 ${NICHE_QUESTIONS.map((x) => `- ${x.key}: ${x.text}`).join("\n")}

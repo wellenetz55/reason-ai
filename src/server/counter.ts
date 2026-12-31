@@ -1,6 +1,7 @@
 import "server-only";
 import { q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
+import { contextText } from "@/server/ai/context";
 import { BRAKE_KINDS } from "@/lib/brakes";
 
 export type CounterIn = { id: string; kind: string; words: string; value: string; experience: string | null; avoid: string[] };
@@ -16,7 +17,7 @@ export async function draftCounters(opts: { companyName: string; profile: Record
   const label = (k: string) => BRAKE_KINDS.find((x) => x.key === k)?.label ?? k;
   const user = `会社: ${opts.companyName}
 御社の説明・聞き取り・面談記録（材料）:
-${Object.entries(opts.profile).map(([k, v]) => `[${k}] ${v}`).join("\n").slice(0, 12000)}
+${contextText(opts.profile, 12000)}
 
 次の各ブレーキ（お客様の心の声）に、⑤先回りの答え と ⑥なぜなら を書く。
 - counter: お客様の言葉に、御社の言葉で先回りして答える一文〜二文。反論・説得ではなく「それなら安心だ」と思える答え。数字・条件・固有名詞を入れる。
