@@ -41,9 +41,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     const kickoffPassed = !!kickoffAt && isKickoffPassed(kickoffAt);
     const kickoffDone = paid && !!heldKickoff?.held_at;
     const now = kickoffDone ? "キックオフが終わりました。ベレネッツが STEP 1 を開くまで、少しお待ちください。" : !contracted ? "ベレネッツから申込書・契約書と請求書がメールで届きます（2営業日以内）。" : !paid ? "入金が確認されると、この画面でキックオフの日を選べるようになります。" : !kickoffAt ? (kickoff.candidates.length === 0 ? "キックオフの候補日が届くまで、少しお待ちください。" : isMember(profile) ? "キックオフの日は、主担当の方が選びます。" : "キックオフの日を選んでください。") : kickoffPassed ? "キックオフの予定の日時を過ぎました。" : "キックオフの日が決まりました。当日まで、会社案内や資料を手元にそろえておいてください。";
+    // 別日を希望すると候補が消えるだけになるので、希望が届いたことを出す（プログラム開始後のホームと同じ）。日を選んだときは、下の案内に決まった日が出るので重ねない
+    const kickoffNote = sp?.meeting === "declined" && sp?.kind === "kickoff" ? await loadMeetingNote(supabase, company.id, "declined", "kickoff", kickoff) : null;
     return (
       <div>
+        <ClearQuery keys={HOME_QUERY_KEYS} />
         <h1 className="serif text-[30px] leading-tight">{company.name}様、{greeting()}。</h1>
+        {kickoffNote && <p role="status" className="mt-6 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{kickoffNote}</p>}
         <p className="text-ink-2 mt-3 max-w-[40em] leading-relaxed">お申し込みありがとうございます。8週間は、キックオフから始まります。</p>
         <Link href="/diagnosis" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border-2 border-navy bg-navy-soft px-5 py-4 hover:brightness-[0.98]">
           <span>

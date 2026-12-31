@@ -51,7 +51,7 @@ export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = 
           ) : dates.length > 0 ? (
             <>
               <p className="text-sm">入金を確認しました。<span data-admin-only>キックオフ（3時間・オンライン）の日を選んでください。</span><span data-member-only>キックオフ（3時間・オンライン）の日は、主担当の方が選びます。</span></p>
-              <KickoffPicker dates={dates} action={chooseKickoff} preview={preview} kind="kickoff" declineAction={requestOtherDates} />
+              <KickoffPicker dates={dates} action={chooseKickoff} preview={preview} kind="kickoff" declineAction={requestOtherDates} from="home" />
             </>
           ) : (
             <p className="text-sm">入金を確認しました。キックオフの候補日は、ベレネッツからご連絡します。</p>
