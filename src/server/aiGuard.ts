@@ -97,12 +97,14 @@ export async function lastEvidenceNotice(supabase: SupabaseClient, companyId: st
   const since = new Date(Date.now() - 2 * 60_000).toISOString();
   const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", "evidence.draft").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
-  const p = (data.payload ?? {}) as { n?: unknown; tried?: unknown };
+  const p = (data.payload ?? {}) as { n?: unknown; tried?: unknown; unread?: unknown };
   const searched = Array.isArray(p.tried) ? p.tried.length : 0;
   if (searched <= 0) return null;
   const n = Number(p.n) || 0;
-  if (n > 0) return `今回、AIが${searched}組を探し、証拠の候補を${n}件見つけました。下の組ごとの一覧に「候補」として入れました。候補は、担当者が採用するまで証拠になりません。`;
-  return `今回、AIが${searched}組を探しましたが、会社の資料・面談の記録・適合診断の中に、裏づけになる箇所は見つかりませんでした（長い資料・記録は、一部だけを読んでいます）。この${searched}組は、「なぜなら」を書き直すまで、AIがもう一度探すことはありません。お客様の声や数字を集めて、下の組ごとの「証拠を足す」から入れてください。`;
+  const unread = Array.isArray(p.unread) ? p.unread.map((t) => String(t).replace(/\s+/g, " ")) : [];
+  const unreadNote = unread.length ? `\n次の資料は文字を読み取れなかったため、探していません：${unread.slice(0, 3).map((t) => `「${t}」`).join("")}${unread.length > 3 ? ` ほか${unread.length - 3}件` : ""}。この中に裏づけがあるときは、下の組ごとの「証拠を足す」から入れてください。` : "";
+  if (n > 0) return `今回、AIが${searched}組を探し、証拠の候補を${n}件見つけました。下の組ごとの一覧に「候補」として入れました。候補は、担当者が採用するまで証拠になりません。${unreadNote}`;
+  return `今回、AIが${searched}組を探しましたが、会社の資料・面談の記録・適合診断の中に、裏づけになる箇所は見つかりませんでした（長い資料・記録は、一部だけを読んでいます）。この${searched}組は、「なぜなら」を書き直すまで、AIがもう一度探すことはありません。お客様の声や数字を集めて、下の組ごとの「証拠を足す」から入れてください。${unreadNote}`;
 }
 
 /**

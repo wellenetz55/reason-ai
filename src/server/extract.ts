@@ -346,9 +346,10 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
   return out;
 }
 
-export async function extractCompanyDocs(companyId: string): Promise<{ docs: { title: string; kind: string; text: string; /** 1件の上限で切ったか */ cut: boolean }[]; skipped: string[]; errors: string[] }> {
+export async function extractCompanyDocs(companyId: string, onlyIds?: string[]): Promise<{ docs: { title: string; kind: string; text: string; /** 1件の上限で切ったか */ cut: boolean }[]; skipped: string[]; errors: string[] }> {
   const admin = createAdminClient();
-  const { data, error } = await admin.from("company_documents").select("id, title, kind, storage_path, url, text_content, mime_type").eq("company_id", companyId).order("created_at");
+  const all = admin.from("company_documents").select("id, title, kind, storage_path, url, text_content, mime_type").eq("company_id", companyId);
+  const { data, error } = await (onlyIds ? all.in("id", onlyIds) : all).order("created_at");
   // 一覧を読めなかったときは「資料が無い」ことにせず、失敗にする（資料を使わない下書きができたり、「文字を読み取れなかった」と出たりするため）
   if (error) throw new Error(`extract.docs: ${error.code}`);
   const out: { title: string; kind: string; text: string; cut: boolean }[] = [];
@@ -394,4 +395,33 @@ export async function extractCompanyDocs(companyId: string): Promise<{ docs: { t
     else skipped.push(r.d.title);
   }
   return { docs: out, skipped, errors };
+}
+
+/** 文字の取り出しを試した資料（読めない資料やURLを、AIに頼むたびに開き直さない。同じサーバ内で30分） */
+const TRIED = new Map<string, number>();
+
+/**
+ * 登録してから一度も文字を取り出していない資料・URLがあれば、取り出しておく。
+ * 取り出しは STEP 0 の「下書きを作る」でしか動かないため、資料を登録しただけで STEP 1 へ進んだ会社や、下書きのあとに足した資料では、
+ * 本文がAIに渡らず、どの会社でも言える下書きになる。
+ * 戻り値 false = 資料の一覧を読めなかった・取り出しそのものに失敗した
+ */
+export async function ensureDocTexts(companyId: string): Promise<boolean> {
+  const { data, error } = await createAdminClient().from("company_documents").select("id, url, mime_type").eq("company_id", companyId).is("text_content", null);
+  if (error) { console.error("extract.ensure", error.code); return false; }
+  const todo = (data ?? []).filter((d) => (d.url || d.mime_type === "application/pdf" || d.mime_type === "text/plain") && Date.now() - (TRIED.get(d.id) ?? 0) > 30 * 60_000);
+  if (!todo.length) return true;
+  if (TRIED.size > 500) TRIED.clear();
+  // 読めなかった資料は、これまでどおり材料に入らないだけ（ほかの資料でAIに頼む）。取り出しそのものができなかったときは、本文の無いまま進めない。
+  // 時間がかかりすぎるときは、取り出せた分で進む（AIの時間を残す。残りも読め次第保存されるので、次に頼むときに使われる）
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const done = await Promise.race([
+    extractCompanyDocs(companyId, todo.map((d) => d.id)).then(() => "all" as const, (e) => { console.error("extract.ensure", e instanceof Error ? e.message : String(e)); return "failed" as const; }),
+    new Promise<"late">((r) => { timer = setTimeout(() => r("late"), 90_000); }),
+  ]);
+  clearTimeout(timer);
+  if (done === "failed") return false;
+  // 途中で切り上げたときは、まだ開いていない資料もあるので「試した」にしない
+  if (done === "all") for (const d of todo) TRIED.set(d.id, Date.now());
+  return true;
 }

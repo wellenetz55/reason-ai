@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { complete, parseJson, loadFixedText } from "@/server/ai/client";
-import { extractCompanyDocs } from "@/server/extract";
+import { ensureDocTexts, extractCompanyDocs } from "@/server/extract";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
 import { q } from "@/lib/limits";
 import { joinDocs, shareLimit } from "@/server/ai/context";
@@ -73,6 +73,7 @@ JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"資料1 �
  * 呼ぶ側は、AIに頼まずに知らせる（noteReadFailure）。
  */
 export async function loadProfileContext(supabase: { from: SupabaseClient["from"] }, companyId: string, max = { docs: 6000, transcript: 6000, meetings: 8000 }): Promise<Record<string, string> | null> {
+  if (!(await ensureDocTexts(companyId))) return null; // まだ文字を取り出していない資料は、先に取り出す
   const [{ data: items, error: itemsErr }, { data: docs, error: docsErr }, { data: sum, error: sumErr }, { data: cname, error: nameErr }, { data: comps, error: compsErr }] = await Promise.all([
     supabase.from("profile_items").select("key, draft, value, status, source").eq("company_id", companyId),
     supabase.from("company_documents").select("title, text_content").eq("company_id", companyId).not("text_content", "is", null).order("created_at"),

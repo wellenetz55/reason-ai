@@ -83,7 +83,7 @@ export default async function Page() {
           ))}
         </ol>
         <AiNotice message={aiErr} />
-        {evNotice && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{evNotice}</p>}
+        {evNotice && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed whitespace-pre-line break-words max-w-[40em]">{evNotice}</p>}
         {searchable > 0 ? (
           <form action={requestEvidenceCandidates} className="mt-5" data-busy-timeout="300000">
             <button className="btn-primary" type="submit">{searchable > 6 ? `証拠がまだ無い${searchable}組のうち、まず6組の候補をAIに探してもらう` : `証拠がまだ無い${searchable}組の候補を、AIに探してもらう`}</button>

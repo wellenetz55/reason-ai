@@ -7,7 +7,7 @@ import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
 import { findEvidenceCandidates, EVIDENCE_READ, type RowIn } from "@/server/evidence";
 import { CLAIM_RE, KIND_SET, STRENGTH_OF, buildClaims, triedKey, claimKey, claimRefOf } from "@/lib/evidence";
-import { cut } from "@/lib/limits";
+import { cut, q } from "@/lib/limits";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BATCH = 6;
@@ -174,6 +174,15 @@ export async function requestEvidenceCandidates() {
   const materials = Object.fromEntries(Object.entries(ctx)
     .filter(([k]) => !k.includes("AI下書き") && !k.includes("修正案") && !k.startsWith("競合") && !k.startsWith("対象"))
     .map(([k, v]) => [k, v.replace(/その場で作った組：\n[\s\S]*?(?=\n(?:メモ・資料：|書き起こし（抜粋）：|【)|\n\n|$)/g, "")]));
+  // 文字を読めなかった資料（画像は除く）は、名前を知らせる（読んでいないのに「資料の中に見つかりませんでした」とだけ出さない）。
+  // AIに頼む前に取る（待つ間に取り出しが済んだ資料も、今回のAIには渡っていないため）
+  const { data: noText, error: noTextErr } = await supabase.from("company_documents").select("title, mime_type").eq("company_id", company.id).is("text_content", null);
+  if (noTextErr) {
+    console.error("evidence.draft unread", noTextErr.code);
+    await noteReadFailure(supabase, company.id, user.id, "evidence.draft");
+    back(); return;
+  }
+  const unread = (noText ?? []).filter((d) => !d.mime_type?.startsWith("image/")).map((d) => q(d.title, 60));
   const found = await aiGuard(supabase, company.id, user.id, "evidence.draft", () => findEvidenceCandidates({ companyName: company.name, materials, rows: targets }));
   if (!found) { back(); return; }
   const recs = found.slice(0, BATCH * 3).map((d) => ({
@@ -193,6 +202,6 @@ export async function requestEvidenceCandidates() {
       back(); return;
     }
   }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.draft", payload: { n: fresh.length, rows: targets.length, tried: targets.filter((t) => !busy.has(t.id)).map((t) => triedKey(t.id, t.claims)) } });
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.draft", payload: { unread, n: fresh.length, rows: targets.length, tried: targets.filter((t) => !busy.has(t.id)).map((t) => triedKey(t.id, t.claims)) } });
   back();
 }
