@@ -7,6 +7,7 @@ import { STATUS_LABEL } from "@/lib/stages";
 import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, updateMeeting, answerQuestion, resolveErrorReport, issueSignInLink, setContractStep, inviteCustomer, disableCustomer, setMainContact } from "../actions";
 import { MEETING_LABEL, ADVANCE_AFTER_MEETING, fmtMeeting, toLocalInput } from "@/lib/meetings";
 import { createHomework, updateHomework, withdrawHomework, reopenHomework } from "./homework-actions";
+import { ResultForm } from "@/components/ResultForm";
 import { ClearQuery } from "@/components/ClearQuery";
 import { loadKickoff } from "@/server/kickoff";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -429,11 +430,11 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
               {e.user_agent && <p className="text-[11px] text-ink-3 num break-all">{e.user_agent}</p>}
               {e.screenshot_path && <a href={`/api/admin/file?path=${encodeURIComponent(e.screenshot_path)}`} target="_blank" rel="noopener" className="text-xs underline underline-offset-4">スクリーンショット</a>}
               {!e.resolved_at ? (
-                <form action={resolveErrorReport} className="mt-2 flex gap-3 items-center">
+                <ResultForm action={resolveErrorReport} className="mt-2 flex gap-3 items-center">
                   <input type="hidden" name="id" value={e.id} /><input type="hidden" name="company_id" value={c.id} />
                   <input name="note" placeholder="対応内容（顧客に表示）" className="border-b hairline py-1 text-sm flex-1 max-w-[44em]" />
                   <button className="btn-text" type="submit">対応済みにする</button>
-                </form>
+                </ResultForm>
               ) : <p className="text-xs mt-1">対応済み{e.resolved_note ? `：${e.resolved_note}` : ""}</p>}
             </li>
           ))}
@@ -448,7 +449,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
             <li key={q.id} className="py-4">
               <p className="whitespace-pre-line">{q.body}</p>
               <p className="text-xs text-ink-3 mt-1 num">{new Date(q.created_at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}</p>
-              <form action={answerQuestion} className="mt-3 max-w-[40em]">
+              <ResultForm action={answerQuestion} className="mt-3 max-w-[40em]">
                 <input type="hidden" name="id" value={q.id} />
                 <input type="hidden" name="company_id" value={c.id} />
                 <textarea name="answered_body" rows={3} defaultValue={q.answered_body ?? ""} placeholder="返事を書く（顧客の質問の直下に表示されます）" className="w-full border-b hairline py-2 text-sm" />
@@ -456,7 +457,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
                   <button className="btn-text" type="submit">{q.answered_at ? "返事を更新" : "返事する"}</button>
                   {q.answered_at && <span className="text-xs text-ink-3 num">返答 {new Date(q.answered_at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}</span>}
                 </div>
-              </form>
+              </ResultForm>
             </li>
           ))}
         </ul>

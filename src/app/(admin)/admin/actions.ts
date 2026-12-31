@@ -237,26 +237,39 @@ export async function updateMeeting(formData: FormData) {
   revalidatePath("/");
 }
 
+/** ボタン1つの操作の結果。できなかったときは画面の下に理由を出し、書いた文は欄に残す（ResultForm） */
+type Result = { ok: boolean; error?: string };
+
 /** 顧客の質問に返事する。顧客側では質問の直下に表示される */
-export async function answerQuestion(formData: FormData) {
+export async function answerQuestion(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("id"));
   const companyId = String(formData.get("company_id"));
   const body = String(formData.get("answered_body") || "").trim();
-  if (!id || !body) return;
-  await supabase.from("questions_to_operator").update({ answered_body: body, answered_at: new Date().toISOString() }).eq("id", id);
   revalidatePath(`/admin/${companyId}`);
+  if (!id || !body) return { ok: false, error: "返事の文が空のため、保存していません。" };
+  const { data: saved, error } = await supabase.from("questions_to_operator").update({ answered_body: body, answered_at: new Date().toISOString() }).eq("id", id).select("id");
+  if (error || !saved?.length) {
+    console.error("answerQuestion", error?.message ?? "no row");
+    return { ok: false, error: "返事を保存できませんでした。お客様の画面には出ていません。書いた文は欄に残しています。少し待って、もう一度押してください。" };
+  }
   revalidatePath("/ask");
+  return { ok: true };
 }
 
-export async function resolveErrorReport(formData: FormData) {
+export async function resolveErrorReport(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("id"));
   const companyId = String(formData.get("company_id"));
-  await supabase.from("error_reports").update({ resolved_at: new Date().toISOString(), resolved_note: String(formData.get("note") || "").trim() || null }).eq("id", id);
+  const { data: saved, error } = await supabase.from("error_reports").update({ resolved_at: new Date().toISOString(), resolved_note: String(formData.get("note") || "").trim() || null }).eq("id", id).select("id");
   revalidatePath(`/admin/${companyId}`);
+  if (error || !saved?.length) {
+    console.error("resolveErrorReport", error?.message ?? "no row");
+    return { ok: false, error: "「対応済み」を保存できませんでした。書いた対応内容は欄に残しています。少し待って、もう一度押してください。" };
+  }
   revalidatePath("/admin");
   revalidatePath("/report");
+  return { ok: true };
 }
 
 /** 顧客のサインインリンクを発行（メールが届かないときにベレネッツが直接渡す）。URLはクエリで会社ページに返す */

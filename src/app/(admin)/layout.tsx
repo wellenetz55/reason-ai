@@ -5,6 +5,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { ReasonLogo, OperatedBy } from "@/components/Brand";
 import { APP_VERSION } from "@/lib/version";
 import { PendingBar } from "@/components/PendingBar";
+import { ResultNotice } from "@/components/ResultForm";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 export default async function AdminLayout({ children }: LayoutProps<"/">) {
@@ -18,6 +19,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex-1 flex min-h-screen">
       <PendingBar stamp={Date.now()} />
+      <ResultNotice />
       <aside className="w-[260px] shrink-0 border-r hairline px-6 py-8 flex flex-col">
         <Link href="/admin" className="block"><ReasonLogo width={212} /></Link>
         <p className="text-xs text-ink-3 mt-3">ベレネッツ管理</p>
