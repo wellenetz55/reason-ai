@@ -67,9 +67,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   }
   // キックオフ前（onboarding）でまだ日を選んでいないときは、ホームで候補から選べるようにする（diagnosed のときと同じ選び方）
   const kickoffPick = company.status === "onboarding" && company.paid_at ? await loadKickoff(company.id) : null;
-  const [{ data: progress, error: progressErr }, { data: hw }, pick] = await Promise.all([
+  const [{ data: progress, error: progressErr }, { data: hw, count: hwCount }, pick] = await Promise.all([
     supabase.from("v_divergence_progress").select("pair_count").eq("company_id", company.id).maybeSingle(),
-    supabase.from("homeworks").select("id, title, why, due_at, priority").eq("company_id", company.id).eq("status", "open").order("priority", { ascending: false }).order("due_at").limit(3),
+    supabase.from("homeworks").select("id, title, why, due_at, priority", { count: "exact" }).eq("company_id", company.id).eq("status", "open").order("priority", { ascending: false }).order("due_at").limit(3),
     ["grace", "locked", "cancelled"].includes(company.status) ? Promise.resolve(null) : loadPendingCandidates(supabase, company.id),
   ]);
   const openHomework = hw?.length ?? 0;
@@ -186,6 +186,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </li>
             ))}
           </ul>
+          {(hwCount ?? 0) > openHomework && <p className="text-[13px] text-ink-2 mt-3">ほかに <span className="num font-semibold text-ink">{hwCount! - openHomework}</span> 件あります。「宿題を見る」で、すべて確かめられます。</p>}
           <Link href="/homework" className="btn-primary inline-block mt-4">宿題を見る</Link>
         </section>
       )}
