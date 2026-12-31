@@ -26,6 +26,8 @@ function MeetingRow({ label, m, pickHref = "/#meeting-pick", failed = false }: {
  */
 export function NavRail({ stages, meetings = {}, meetingsFailed = false }: { stages: S[]; meetings?: Record<string, MeetingMark>; meetingsFailed?: boolean }) {
   const path = usePathname();
+  const closed = stages.filter((s) => !s.open);
+  const lockNotes = [...new Set(closed.flatMap((s) => s.lockNote ?? []))];
   return (
     <nav className="mt-6">
       <ol className="space-y-0">
@@ -73,6 +75,8 @@ export function NavRail({ stages, meetings = {}, meetingsFailed = false }: { sta
         })}
       </ol>
       <p className="mt-3 text-[11px] text-ink-3 flex items-center gap-2"><span className="now-dot" />いま進める段階</p>
+      {/* 開いていない段階は押しても何も起きない。理由は title（マウスを重ねたとき）だけでは、スマホで読めない */}
+      {closed.length > 0 && closed.length < stages.length && <p className="mt-1 text-[11px] text-ink-3 leading-relaxed">点線の STEP は、まだ開いていません。{lockNotes.map((t) => `${closed.filter((s) => s.lockNote === t).map((s) => s.step).join("・")} は、${t}。`).join("")}{closed.some((s) => !s.lockNote) && `${lockNotes.length ? "ほかの STEP は、" : ""}面談のあと、ベレネッツが開きます。`}</p>}
       <p className="mt-1 text-[11px] text-ink-3">STEP＝AIとの壁打ち／面談＝ベレネッツと直接</p>
     </nav>
   );
