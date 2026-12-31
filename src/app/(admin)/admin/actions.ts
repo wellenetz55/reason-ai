@@ -332,14 +332,20 @@ export async function setReaccess(formData: FormData) {
 }
 
 /** 猶予・延長の終わりの日を変える（日本時間の日付。その日の終わりまで） */
-export async function setPhaseEnd(formData: FormData) {
+export async function setPhaseEnd(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("company_id"));
   const col = String(formData.get("col"));
   const day = String(formData.get("until") || "").trim();
-  if (!["grace_until", "extension_until"].includes(col) || !day) return;
-  await supabase.from("companies").update({ [col]: new Date(`${day}T23:59:00+09:00`).toISOString() }).eq("id", id);
   revalidatePath(`/admin/${id}`);
+  if (!["grace_until", "extension_until"].includes(col) || !day) return { ok: false, error: "終わりの日が空のため、保存していません。" };
+  const { data: saved, error } = await supabase.from("companies").update({ [col]: new Date(`${day}T23:59:00+09:00`).toISOString() }).eq("id", id).select("id");
+  // 延ばしたつもりで保存できていないと、毎朝の自動処理が前の日付のまま次の状態へ移してしまう
+  if (error || !saved?.length) {
+    console.error("setPhaseEnd", error?.message ?? "no row");
+    return { ok: false, error: "終わりの日を保存できませんでした。会社の記録は変わっていません。少し待って、もう一度「保存」を押してください。" };
+  }
+  return { ok: true };
 }
 
 /** アラートを手で「済み」にする */

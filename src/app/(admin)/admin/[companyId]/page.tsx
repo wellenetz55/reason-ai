@@ -252,14 +252,14 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
           const col = c.status === "grace" ? "grace_until" : "extension_until";
           const until = c.status === "grace" ? c.grace_until : c.extension_until;
           return (
-            <form action={setPhaseEnd} className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+            <ResultForm key={`${col}:${until ?? ""}`} action={setPhaseEnd} className="mt-3 flex flex-wrap items-center gap-3 text-sm">
               <input type="hidden" name="company_id" value={c.id} />
               <input type="hidden" name="col" value={col} />
               <span className="text-xs text-ink-3">{c.status === "grace" ? "猶予の終わり（過ぎると「編集終了」に）" : "延長の終わり（過ぎると「顧問」に）"}</span>
               <input type="date" name="until" required defaultValue={until ? toLocalInput(until).slice(0, 10) : ""} className="border-b hairline py-1 num" />
               <button className="btn-text" type="submit">保存</button>
               {!until && <span className="text-xs text-warm">未設定です。日付を入れてください</span>}
-            </form>
+            </ResultForm>
           );
         })()}
         {c.status === "cancelled" && (
