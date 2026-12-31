@@ -66,11 +66,11 @@ export async function lastRowNotice(supabase: SupabaseClient, companyId: string,
   const since = new Date(Date.now() - 2 * 60_000).toISOString();
   const { data } = await supabase.from("activity_log").select("event, payload").eq("company_id", companyId).eq("user_id", userId).in("event", opts?.addOnly ? ["row.add"] : ["row.draft", "row.add"]).gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
-  const p = (data.payload ?? {}) as { n?: unknown; kind?: unknown; first?: unknown; seq?: unknown };
+  const p = (data.payload ?? {}) as { n?: unknown; kind?: unknown; first?: unknown; seq?: unknown; half?: unknown };
   if (data.event === "row.add") {
     const seq = Number(p.seq) || 0;
     if (!seq) return null; // 足せなかったときの理由は、入力欄の下に出している（addRow・KeepForm）
-    return { text: `御社が書いた行を、No.${seq} として下の一覧のいちばん下に足しました。`, seq };
+    return { text: `御社が書いた行を、No.${seq} として下の一覧のいちばん下に足しました。${p.half ? "体験価値が空の行は、まだ組の数に入りません。その行の「直す」から体験価値を書くと、1組になります。" : ""}`, seq };
   }
   const n = Number(p.n) || 0;
   if (n <= 0) return null;

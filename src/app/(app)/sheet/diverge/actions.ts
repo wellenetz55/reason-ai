@@ -53,7 +53,7 @@ export async function addRow(formData: FormData): Promise<KeepResult> {
   if (!value) { revalidatePath("/sheet/diverge"); return { ok: false, error: "「御社は、」の欄を入力してください（空白だけでは足せません）。" }; }
   const seq = await insertRow(supabase, company.id, { value_raw: value, experience_value_v1: experience, facet, round, target, created_by: "customer" });
   // 足せなかったことも記録する（少し前に足した行の「足しました」のお知らせを、続けて出さないため）
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.add", payload: { seq, facet } });
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.add", payload: { seq, facet, ...(experience ? {} : { half: true }) } });
   revalidatePath("/sheet/diverge");
   if (seq === null) return { ok: false, error: "足せませんでした。書いた文は欄に残しています。少し待って、もう一度「1組足す」を押してください。続くときは「エラーレポート」からお知らせください。" };
   stayOnFacet(formData, facet);
