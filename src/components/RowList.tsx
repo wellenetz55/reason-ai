@@ -77,9 +77,9 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               )}
             </>
           )}
-          <p className="text-xs text-ink-3 mt-1.5 flex gap-3">
+          <p className="text-xs text-ink-3 mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
             {facetLabel && <span>{facetLabel}</span>}
-            {row.target && <span>{row.target}向け</span>}
+            {row.target && <span className="min-w-0 break-words">{row.target}向け</span>}
             {isDraft && <span className="text-verify">AIの下書き</span>}
             {row.target_tag === "仮説（体験価値はAI下書き）" ? <span className="text-hypo">体験価値はAIの下書き</span> : row.target_tag?.includes("仮説") && <span className="text-hypo">仮説</span>}
             {held && <span>{row.status === "dropped" ? "却下" : "保留"}</span>}
