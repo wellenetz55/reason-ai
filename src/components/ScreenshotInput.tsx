@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** サーバが受け取れる大きさ（約4.5MB）に収まるよう、送る前にブラウザで縮める目安 */
 const LIMIT = 3.5 * 1024 * 1024;
@@ -12,6 +12,15 @@ const MAX_SIDE = 2000;
 export function ScreenshotInput({ name }: { name: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState<string | null>(null);
+
+  // 送り終えて欄が空に戻ったら（KeepForm）、前の画像についての案内も消す
+  useEffect(() => {
+    const form = ref.current?.form;
+    if (!form) return;
+    const onReset = () => { setTimeout(() => { if (!ref.current?.files?.length) setNote(null); }, 0); };
+    form.addEventListener("reset", onReset);
+    return () => form.removeEventListener("reset", onReset);
+  }, []);
 
   async function shrink(file: File): Promise<File | null> {
     const url = URL.createObjectURL(file);

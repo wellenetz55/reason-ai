@@ -8,8 +8,9 @@ export type KeepResult = { ok: boolean; error?: string; notice?: string; warn?: 
  * 何かを足す・登録するフォーム。できなかったときは、書いた文・選んだ値を欄に残したまま、フォームの中に理由を出す。
  * できたときだけ欄を空に戻し、できたことを同じ場所に出す。別の画面へは送らない（同じ画面のほかの欄の、書きかけの文を消さないため）
  */
-export function KeepForm({ action, className, noticeClassName = "", noticeLink, children }: {
+export function KeepForm({ action, className, noticeClassName = "", noticeLink, keep = false, children }: {
   action: (fd: FormData) => Promise<KeepResult>; className?: string; noticeClassName?: string;
+  /** 猶予期間（閲覧のみ）でも残すフォーム（質問・エラーレポート。globals.css の data-keep） */ keep?: boolean;
   /** できたことの文に続けて出すリンク（登録したものの一覧など） */ noticeLink?: { href: string; label: string }; children: ReactNode;
 }) {
   const ref = useRef<HTMLFormElement>(null);
@@ -23,7 +24,7 @@ export function KeepForm({ action, className, noticeClassName = "", noticeLink, 
   }, []);
   const text = res ? (res.ok ? res.notice : res.error ?? "登録できませんでした。少し待って、もう一度お試しください。") : null;
   return (
-    <form ref={ref} className={className} onReset={(e) => { if (!clearing.current) e.preventDefault(); }} action={async (fd) => {
+    <form ref={ref} className={className} {...(keep ? { "data-keep": true } : {})} onReset={(e) => { if (!clearing.current) e.preventDefault(); }} action={async (fd) => {
       setRes(null);
       const r = await action(fd);
       if (r.ok) { clearing.current = true; ref.current?.reset(); clearing.current = false; }
