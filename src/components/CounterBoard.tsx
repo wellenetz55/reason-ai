@@ -120,7 +120,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                           <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
                           <EditFields b={b} rev={edits.err(b.id)?.n ?? 0} />
                           <p className="text-[11px] text-ink-3">分からない数字・固有名詞は「○」のまま残してください。○ が残っている答えは、まだ完成扱いになりません。</p>
-                          {b.sealed && <SealReason />}
+                          {b.sealed && <SealReason adminOnly />}
                           {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm">{edits.err(b.id)!.text}</p>}
                           <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(b.id)}>やめる</button></div>
                         </form>

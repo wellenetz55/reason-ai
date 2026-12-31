@@ -97,7 +97,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                   <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) edits.close(r.id); else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 space-y-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="fix" />
                     <EditFields r={r} rev={edits.err(r.id)?.n ?? 0} now={edits.err(r.id)?.now} />
-                    {r.sealed && <SealReason />}
+                    {r.sealed && <SealReason adminOnly />}
                     {edits.err(r.id) && <p role="alert" className="text-[13px] text-warm whitespace-pre-line break-words">{edits.err(r.id)!.text}</p>}
                     <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(r.id)}>やめる</button></div>
                   </form>
