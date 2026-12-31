@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * どちらに入れても、お客様には同じように候補として出る。
  * 候補が1つだけで未選択なら「確定」とみなす（電話などで決めたあと、ベレネッツが面談に入れた場合）。
  */
-export async function loadKickoff(companyId: string): Promise<{ candidates: string[]; chosen: string | null; chosenAt?: string | null }> {
+export async function loadKickoff(companyId: string): Promise<{ candidates: string[]; chosen: string | null; chosenAt?: string | null; passed?: string | null }> {
   const admin = createAdminClient();
   const now = Date.now();
   const [{ data: d }, { data: ms }] = await Promise.all([
@@ -21,5 +21,8 @@ export async function loadKickoff(companyId: string): Promise<{ candidates: stri
   const all = [...new Set([...fromResults, ...fromMeetings].map((t) => t.toISOString()))].sort();
   // 結果ページに候補が無く、面談に未来のキックオフが1件だけ → 日程は決まっているとみなす
   if (fromResults.length === 0 && fromMeetings.length === 1) return { candidates: [], chosen: all[0] };
-  return { candidates: all.slice(0, 5), chosen: null };
+  // 面談に1件だけ入れて決めていた日（結果ページの候補は無いか、すべてその日より前）が過ぎた：確定とは返さず、過ぎた日だけを知らせる（ホームの案内用）
+  const only = ms?.length === 1 && all.length === 0 ? new Date(ms[0].scheduled_at as string) : null;
+  const passed = only && ((d?.candidate_dates ?? []) as string[]).every((x) => new Date(x) < only) ? only.toISOString() : null;
+  return { candidates: all.slice(0, 5), chosen: null, passed };
 }

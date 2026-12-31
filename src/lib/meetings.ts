@@ -44,3 +44,8 @@ export function safeMeetingUrl(u: string | null | undefined): string | null {
   const v = (u ?? "").trim();
   return /^https?:\/\//i.test(v) ? v : null;
 }
+
+/** キックオフ（3時間）の予定の終わりを過ぎたか */
+export function isKickoffPassed(iso: string): boolean {
+  return new Date(iso).getTime() + 3 * 3600_000 < new Date().getTime();
+}

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireCustomer, isMember } from "@/lib/session";
 import { STAGES, NOT_READY } from "@/lib/stages";
 import { ProgramStart } from "@/components/ProgramStart";
+import { isKickoffPassed } from "@/lib/meetings";
 import { loadKickoff } from "@/server/kickoff";
 import { isStep0Ready, loadNowStep, isMergeDone } from "@/server/gates";
 import { loadPendingCandidates, loadMeetingNote, loadMeetingAfter } from "@/server/meetingNext";
@@ -34,8 +35,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     ]);
     const paid = !!company.paid_at;
     const contracted = paid || !!company.contracted_at;
+    // キックオフ（3時間）の終わりの時刻を過ぎたか。実施済みの記録がまだでも「当日まで」と出し続けない
+    const kickoffAt = kickoff.chosen ?? kickoff.passed ?? null;
+    const kickoffPassed = !!kickoffAt && isKickoffPassed(kickoffAt);
     const kickoffDone = paid && !!heldKickoff?.held_at;
-    const now = kickoffDone ? "キックオフが終わりました。ベレネッツが STEP 1 を開くまで、少しお待ちください。" : !contracted ? "ベレネッツから申込書・契約書と請求書がメールで届きます（2営業日以内）。" : !paid ? "入金が確認されると、この画面でキックオフの日を選べるようになります。" : !kickoff.chosen ? (kickoff.candidates.length === 0 ? "キックオフの候補日が届くまで、少しお待ちください。" : isMember(profile) ? "キックオフの日は、主担当の方が選びます。" : "キックオフの日を選んでください。") : "キックオフの日が決まりました。当日まで、会社案内や資料を手元にそろえておいてください。";
+    const now = kickoffDone ? "キックオフが終わりました。ベレネッツが STEP 1 を開くまで、少しお待ちください。" : !contracted ? "ベレネッツから申込書・契約書と請求書がメールで届きます（2営業日以内）。" : !paid ? "入金が確認されると、この画面でキックオフの日を選べるようになります。" : !kickoffAt ? (kickoff.candidates.length === 0 ? "キックオフの候補日が届くまで、少しお待ちください。" : isMember(profile) ? "キックオフの日は、主担当の方が選びます。" : "キックオフの日を選んでください。") : kickoffPassed ? "キックオフの予定の日時を過ぎました。" : "キックオフの日が決まりました。当日まで、会社案内や資料を手元にそろえておいてください。";
     return (
       <div>
         <h1 className="serif text-[30px] leading-tight">{company.name}様、{greeting()}。</h1>
@@ -52,7 +56,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <p className="text-[13px] text-ink-3">いま</p>
           <h2 className="serif text-[22px] mt-1">{now}</h2>
         </section>
-        <ProgramStart company={company} chosenDate={kickoff.chosen} dates={kickoff.candidates} expiresAt={d?.expires_at ?? null} heading={false} actionFirst kickoffDone={kickoffDone} />
+        <ProgramStart company={company} chosenDate={kickoffAt} dates={kickoff.candidates} expiresAt={d?.expires_at ?? null} heading={false} actionFirst kickoffDone={kickoffDone} />
       </div>
     );
   }

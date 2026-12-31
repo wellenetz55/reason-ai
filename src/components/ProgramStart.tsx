@@ -1,4 +1,4 @@
-import { fmtMeeting } from "@/lib/meetings";
+import { fmtMeeting, isKickoffPassed } from "@/lib/meetings";
 import { chooseKickoff, applyProgram } from "@/app/(app)/diagnosis/actions";
 import { KickoffPicker } from "@/components/KickoffPicker";
 import { requestOtherDates } from "@/app/(app)/meetings/actions";
@@ -44,8 +44,10 @@ export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = 
             </p>
           ) : kickoffDone ? (
             <p className="text-sm">キックオフは終わりました。ベレネッツが次の段階を開くと、左メニューに STEP 0・STEP 1 が出ます。開いたら、まず STEP 0 で会社の説明を確かめるところから始まります。</p>
+          ) : chosenDate && isKickoffPassed(chosenDate) ? (
+            <p className="text-sm">キックオフの予定（<span className="num font-semibold">{fmtMeeting(chosenDate)}</span>）の日時を過ぎました。終わっている場合は、ベレネッツが次の段階を開くまでお待ちください。日程が変わった・まだ行っていない場合は「ベレネッツに質問を残す」からお知らせください。</p>
           ) : chosenDate ? (
-            <p className="text-sm">キックオフは <span className="num font-semibold">{fmtMeeting(chosenDate)}</span> で承りました。会議URLは決まりしだい、画面左の「次の面談」に表示します。</p>
+            <p className="text-sm">キックオフは <span className="num font-semibold">{fmtMeeting(chosenDate)}</span> で承りました。会議URLは、画面左（スマートフォンでは右上の「メニュー」の中）の「次の面談」に表示します。まだ出ていないときは、決まりしだい表示します。</p>
           ) : dates.length > 0 ? (
             <>
               <p className="text-sm">入金を確認しました。<span data-admin-only>キックオフ（3時間・オンライン）の日を選んでください。</span><span data-member-only>キックオフ（3時間・オンライン）の日は、主担当の方が選びます。</span></p>
