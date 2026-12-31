@@ -27,7 +27,7 @@ const atLeast = (status: string, s: string) => order.indexOf(status) >= order.in
  * 各ステップから次へ進める条件。
  * 自分で満たせる条件（行数など）と、ベレネッツとの面談で開く条件（status）を分けて文で返す。
  */
-export function stepGate(key: string, c: GateCtx): Gate {
+export function stepGate(key: string, c: GateCtx, /** STEP 2 の出口の面談（確認セッション①）の日程についての一文。渡さなければ「ベレネッツからご連絡します」 */ meetingNote = "日程はベレネッツからご連絡します。"): Gate {
   const i = STAGES.findIndex((s) => s.key === key);
   // 次は常に「順番どおりの次の段階」。画面が準備中でも飛ばさない（NextStepBar が「準備中」と出す）
   const n = STAGES[i + 1];
@@ -53,7 +53,7 @@ export function stepGate(key: string, c: GateCtx): Gate {
     case "merge":
       return atLeast(c.status, "week3_5")
         ? { next, ready: true, note: `絞った言葉をベレネッツが確認済みです。${next?.label ?? "次の段階"}に進めます。` }
-        : { next, ready: false, byOperator: true, note: "絞った言葉は、確認セッション①でベレネッツと一緒に確認します。日程はベレネッツからご連絡します。面談のあと、次のステップが開きます。" };
+        : { next, ready: false, byOperator: true, note: `絞った言葉は、確認セッション①でベレネッツと一緒に確認します。${meetingNote}面談のあと、次のステップが開きます。` };
     case "brakes":
       return c.brakeKinds >= 4
         ? { next, ready: true, note: "4種類のブレーキがそろいました。" }
