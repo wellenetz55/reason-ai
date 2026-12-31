@@ -72,7 +72,7 @@ ${itemList}
 ${corpus}
 
 JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"資料1 会社概要"}, ...]`;
-  const text = await complete({ promptKey: "step0_summary", user, maxTokens: 3000 });
+  const text = await complete({ promptKey: "step0_summary", user, maxTokens: 8000 }); // 14項目を4文ずつ書いても途中で切れない長さ（切れると1項目も使えず、押し直しても同じになる）
   const items = arrayOrThrow(parseJson<DraftItem[]>(text), "profile_draft").filter((x) => x && typeof x.key === "string" && PROFILE_ITEMS.some((i) => i.key === x.key && !i.fixed));
   return { items, skipped, errors, partial, docCount: docs.length, materialCount: all.length };
 }
