@@ -16,6 +16,7 @@ import { hasHole } from "@/lib/counter";
 import { requestCounterDrafts } from "./actions";
 import { lastAiError } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
+import { LoadFailed } from "@/components/LoadFailed";
 import { loadMeetingAfter } from "@/server/meetingNext";
 import { MeetingNextBlock } from "@/components/MeetingNext";
 
@@ -25,18 +26,17 @@ export default async function Page() {
   const { supabase, company } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "counter")!, company.status)) return <ClosedStage stageKey="counter" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="counter" />;
-  const [{ data: rows }, { data: brakes, error: bErr }, ctx, fixed, meeting] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: brakes, error: bErr }, ctx, fixed, meeting] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value, experience_value_v1").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("brakes").select("id, row_id, kind, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status)").eq("sheet_rows.company_id", company.id).eq("sheet_rows.status", "active").eq("status", "active").order("created_at"),
     loadGateCtx(supabase, company.id, company.status),
     loadFixedText("round2_counter_intro"),
     loadMeetingAfter(supabase, company.id, "counter"),
   ]);
+  // 読めないまま進むと、組や書いた内容が無いように見え、空の欄のまま保存すると前の内容を上書きする。DBのエラー文はお客様に見せない（サーバのログにだけ残す）
+  if (rowsErr || bErr) { console.error("sheet/counter load", rowsErr?.code, bErr?.code); return <LoadFailed stageKey="counter" what="組とブレーキ" />; }
   const gate = stepGate("counter", ctx);
   const aiErr = await lastAiError(supabase, company.id, "counter.draft");
-  // DBのエラー文はお客様に見せない（サーバのログにだけ残す）
-  if (bErr) console.error("sheet/counter load", bErr.code, bErr.message);
-  const loadErr = bErr ? "ブレーキを読み込めませんでした。時間をおいて読み込み直してください。続く場合は、左下の「エラーレポート」からお知らせください。" : null;
   const list = (rows ?? []).map((r) => ({ id: r.id, seq: r.seq, value_raw: r.value_raw, experience: r.experience_value ?? r.experience_value_v1 }));
   const seals = await loadSeals(supabase, company.id);
   const blist: CounterBrake[] = (brakes ?? []).map((b) => {
@@ -85,7 +85,7 @@ export default async function Page() {
           <p>数字・条件・固有名詞を入れると強くなります。分からないところは「<mark className="bg-warm-soft text-warm font-semibold px-0.5 rounded-sm">○</mark>店で<mark className="bg-warm-soft text-warm font-semibold px-0.5 rounded-sm">○</mark>台」のように穴のまま残し、確かめてから埋めてください。穴が残っている答えは完成扱いになりません。</p>
           <p><strong>⑥ なぜなら</strong>は、その答えが本当だと言える根拠です。<span className="text-fact">事実</span>（確認済み）／<span className="text-verify">要確認</span>（数字・条件を確かめたい）／<span className="text-hypo">仮説</span>（根拠なし）の印をつけます。組ごとに「事実 0件」が出ているところは、根拠が弱いサインです。</p>
         </div>
-        <AiNotice message={loadErr ?? aiErr} />
+        <AiNotice message={aiErr} />
         {empty > 0 && (
           <form action={requestCounterDrafts} className="mt-4" data-busy-timeout="300000">
             <button className="btn-primary" type="submit">{empty > 8 ? `答えが無い${empty}件のうち、まず8件にAIの下書きを付ける` : `答えが無い${empty}件に、AIの下書きを付ける`}</button>

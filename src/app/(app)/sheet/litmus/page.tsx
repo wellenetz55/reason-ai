@@ -14,6 +14,7 @@ import { MARKET_AXES, MARKS, nicheAnswered, marketScored } from "@/lib/litmus";
 import { requestLitmusDrafts } from "./actions";
 import { lastAiError } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
+import { LoadFailed } from "@/components/LoadFailed";
 import { loadMeetingAfter } from "@/server/meetingNext";
 import { MeetingNextBlock } from "@/components/MeetingNext";
 import { loadSeals } from "@/server/seals";
@@ -26,7 +27,7 @@ export default async function Page() {
   const stage = STAGES.find((x) => x.key === "litmus")!;
   if (!isStageOpen(stage, company.status)) return <ClosedStage stageKey="litmus" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="litmus" />;
-  const [{ data: rows }, { data: niche, error: nErr }, { data: market }, ctx, fixed, meeting] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: niche, error: nErr }, { data: market, error: mErr }, ctx, fixed, meeting] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value, experience_value_v1, because_phrase, created_at").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("litmus_niche").select("row_id, judged_by, q1_pain_urgency, q2_actively_seeking, ai_q1, ai_q2, ai_note, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     supabase.from("litmus_market").select("row_id, scored_by, common_sense, investment, strength_asset, feasibility, beat_competitor, internal_passion, brand_purpose_fit, magnitude_text, magnitude_score, zougenjofu, total, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
@@ -34,11 +35,10 @@ export default async function Page() {
     loadFixedText("round2_litmus_intro"),
     loadMeetingAfter(supabase, company.id, "litmus"),
   ]);
+  // 読めないまま進むと、組や書いた内容が無いように見え、空の欄のまま保存すると前の内容を上書きする。DBのエラー文はお客様に見せない（サーバのログにだけ残す）
+  if (rowsErr || nErr || mErr) { console.error("sheet/litmus load", rowsErr?.code, nErr?.code, mErr?.code); return <LoadFailed stageKey="litmus" what="組と判定" />; }
   const gate = stepGate("litmus", ctx);
   const aiErr = await lastAiError(supabase, company.id, "litmus.draft");
-  // DBのエラー文はお客様に見せない（サーバのログにだけ残す）
-  if (nErr) console.error("sheet/litmus load", nErr.code, nErr.message);
-  const loadErr = nErr ? "読み込めませんでした。時間をおいて読み込み直してください。続く場合は、左下の「エラーレポート」からお知らせください。" : null;
   const seals = await loadSeals(supabase, company.id);
   // 封（確認セッション②）：封の時点であった組の点数は、理由を書いたときだけ直せる
   const sealLabel = (column: string, at: string) => { const x = sealOn(seals, column, at); return x ? SEAL_LABEL[x.session] : null; };
@@ -78,7 +78,7 @@ export default async function Page() {
           <p><strong>2. 市場で通用するか</strong>：{MARKET_AXES.map((a) => a.label).join("・")}を、{MARKS.map((m) => m.label).join("")}の4段階で御社が自己評価します（7つとも選ぶと「見極めた」になります）。あわせて、この組で動く大きさ（金額か件数）と、手の入れ方のメモを残します。</p>
           <p>AIの仮判定は、まだ答えていない組の欄に下書きとして入ります。合っていればそのまま保存、違えば選び直して保存してください。決めるのは御社です。ベレネッツの評価は、確認セッション②で一緒に見ます。</p>
         </div>
-        <AiNotice message={loadErr ?? aiErr} />
+        <AiNotice message={aiErr} />
         {noAi === 0 && list.length > 0 && (
           <p className="mt-4 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] max-w-[44em]">
             <strong>全{list.length}組に、AIの仮判定が付いています。</strong>{list.length - doneRows > 0 ? `あとは下の組ごとに、AIの判定を見ながら選び直して保存してください（御社の判定が済んでいないのは${list.length - doneRows}組）。` : ""}

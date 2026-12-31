@@ -16,6 +16,7 @@ import { BECAUSE_TYPES } from "@/lib/because";
 import { requestBecauseDrafts } from "./actions";
 import { lastAiError } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
+import { LoadFailed } from "@/components/LoadFailed";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
@@ -23,11 +24,13 @@ export default async function Page() {
   const { supabase, company } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "trust")!, company.status)) return <ClosedStage stageKey="trust" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="trust" />;
-  const [{ data: rows }, ctx, fixed] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, ctx, fixed] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value_v1, experience_value, because_phrase, because_tag, because_only_us, because_by, trust_axis, created_at").eq("company_id", company.id).eq("status", "active").order("seq"),
     loadGateCtx(supabase, company.id, company.status),
     loadFixedText("round2_trust_intro"),
   ]);
+  // 読めないまま進むと、組が消えたように見える
+  if (rowsErr) { console.error("sheet/trust load", rowsErr.code); return <LoadFailed stageKey="trust" />; }
   const gate = stepGate("trust", ctx);
   const aiErr = await lastAiError(supabase, company.id, "because.draft");
   const seals = await loadSeals(supabase, company.id);

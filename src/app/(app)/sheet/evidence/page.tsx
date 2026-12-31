@@ -12,6 +12,7 @@ import { loadFixedText } from "@/server/ai/client";
 import { requestEvidenceCandidates } from "./actions";
 import { lastAiError, lastEvidenceNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
+import { LoadFailed } from "@/components/LoadFailed";
 import { EVIDENCE_KINDS, buildClaims, triedKey } from "@/lib/evidence";
 import { loadSeals } from "@/server/seals";
 import { sealOn } from "@/lib/seals";
@@ -24,7 +25,7 @@ export default async function Page() {
   const stage = STAGES.find((x) => x.key === "evidence")!;
   if (!isStageOpen(stage, company.status)) return <ClosedStage stageKey="evidence" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="evidence" />;
-  const [{ data: rows }, { data: brakes }, { data: evs, error: evErr }, ctx, fixed, { data: tried }] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: brakes, error: bErr }, { data: evs, error: evErr }, ctx, fixed, { data: tried }] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, rank, is_primary, value_raw, experience_value, experience_value_v1, because_phrase, because_tag").eq("company_id", company.id).eq("status", "active"),
     supabase.from("brakes").select("id, row_id, kind, customer_words, counter_message, because, because_tag, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id).eq("status", "active").order("created_at"),
     supabase.from("evidences").select("id, row_id, what, content, kind, source, strength, status, claim_ref, created_by, created_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id).order("created_at"),
@@ -32,13 +33,12 @@ export default async function Page() {
     loadFixedText("round3_evidence_intro"),
     supabase.from("activity_log").select("payload").eq("company_id", company.id).eq("event", "evidence.draft"),
   ]);
+  // 読めないまま進むと、組や証拠が無いように見える。DBのエラー文はお客様に見せない（サーバのログにだけ残す）
+  if (rowsErr || bErr || evErr) { console.error("sheet/evidence load", rowsErr?.code, bErr?.code, evErr?.code); return <LoadFailed stageKey="evidence" what="組と証拠" />; }
   const gate = stepGate("evidence", ctx);
   const aiErr = await lastAiError(supabase, company.id, "evidence.draft");
-  // DBのエラー文はお客様に見せない（サーバのログにだけ残す）
-  if (evErr) console.error("sheet/evidence load", evErr.code, evErr.message);
   // いま自分が頼んだ「AIに探してもらう」の結果（エラーが出ているときは出さない）
-  const evNotice = evErr || aiErr ? null : await lastEvidenceNotice(supabase, company.id, user.id);
-  const loadErr = evErr ? "証拠を読み込めませんでした。時間をおいて読み込み直してください。続く場合は、左下の「エラーレポート」からお知らせください。" : null;
+  const evNotice = aiErr ? null : await lastEvidenceNotice(supabase, company.id, user.id);
 
   // 並びは、確認セッション②で確定した順位の順。順位の無い組はそのあとに番号順
   const list: EvRow[] = (rows ?? []).filter((r) => r.value_raw)
@@ -82,7 +82,7 @@ export default async function Page() {
             <li key={k.key} className="rounded-[var(--radius)] border hairline px-3 py-2"><span className="num text-ink-3 mr-1.5">{i + 1}</span>{k.label}</li>
           ))}
         </ol>
-        <AiNotice message={loadErr ?? aiErr} />
+        <AiNotice message={aiErr} />
         {evNotice && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{evNotice}</p>}
         {searchable > 0 ? (
           <form action={requestEvidenceCandidates} className="mt-5" data-busy-timeout="300000">

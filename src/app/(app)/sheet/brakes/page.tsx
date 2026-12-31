@@ -16,6 +16,7 @@ import { BRAKE_KINDS } from "@/lib/brakes";
 import { requestBrakeDrafts } from "./actions";
 import { lastAiError } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
+import { LoadFailed } from "@/components/LoadFailed";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
@@ -23,17 +24,16 @@ export default async function Page() {
   const { supabase, company } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "brakes")!, company.status)) return <ClosedStage stageKey="brakes" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="brakes" />;
-  const [{ data: rows }, { data: brakes, error: bErr }, ctx, fixed] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: brakes, error: bErr }, ctx, fixed] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value, experience_value_v1").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("brakes").select("id, row_id, kind, customer_words, source_tag, evidence_tag, status, created_by, approved_at, created_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id).order("created_at"),
     loadGateCtx(supabase, company.id, company.status),
     loadFixedText("round2_brakes_intro"),
   ]);
+  // 読めないまま進むと、組や書いた内容が無いように見え、空の欄のまま保存すると前の内容を上書きする。DBのエラー文はお客様に見せない（サーバのログにだけ残す）
+  if (rowsErr || bErr) { console.error("sheet/brakes load", rowsErr?.code, bErr?.code); return <LoadFailed stageKey="brakes" what="組とブレーキ" />; }
   const gate = stepGate("brakes", ctx);
   const aiErr = await lastAiError(supabase, company.id, "brakes.draft");
-  // DBのエラー文はお客様に見せない（サーバのログにだけ残す）
-  if (bErr) console.error("sheet/brakes load", bErr.code, bErr.message);
-  const loadErr = bErr ? "ブレーキを読み込めませんでした。時間をおいて読み込み直してください。続く場合は、左下の「エラーレポート」からお知らせください。" : null;
   const list = (rows ?? []).map((r) => ({ id: r.id, seq: r.seq, value_raw: r.value_raw, experience: r.experience_value ?? r.experience_value_v1 }));
   const seals = await loadSeals(supabase, company.id);
   const blist: Brake[] = (brakes ?? []).map((b) => { const x = sealOn(seals, "brakes.customer_words", b.created_at); return { id: b.id, row_id: b.row_id, kind: b.kind, customer_words: b.customer_words, source_tag: b.source_tag, evidence_tag: b.evidence_tag, status: b.status, created_by: b.created_by, approved_at: b.approved_at, sealed: x ? SEAL_LABEL[x.session] : null }; });
@@ -80,7 +80,7 @@ export default async function Page() {
           根拠タグ：<span className="text-fact">事実</span>＝実際に言われた言葉がある／<span className="text-verify">要確認</span>＝ありそうだが確かめていない／<span className="text-hypo">仮説</span>＝推測。仮説は承認しても黄色のままです。お客様に実際に言われたと確かめられたら、「直す」で事実に変えてください。
         </p>
         {hasPublic && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] max-w-[44em]">出所が「公開の声（レビュー・コメント）」のブレーキがあります。原文はこのシートの中だけで使い、営業資料・Webなどの販促物に転載しないでください。</p>}
-        <AiNotice message={loadErr ?? aiErr} />
+        <AiNotice message={aiErr} />
         {missing > 0 && (
           <form action={requestBrakeDrafts} className="mt-4" data-busy-timeout="300000">
             <button className="btn-primary" type="submit">{missing > 6 ? `ブレーキが無い${missing}組のうち、まず6組にAIの下書きを付ける` : `ブレーキが無い${missing}組に、AIの下書きを付ける`}</button>
