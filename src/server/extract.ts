@@ -348,7 +348,9 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
 
 export async function extractCompanyDocs(companyId: string): Promise<{ docs: { title: string; kind: string; text: string; /** 1件の上限で切ったか */ cut: boolean }[]; skipped: string[]; errors: string[] }> {
   const admin = createAdminClient();
-  const { data } = await admin.from("company_documents").select("id, title, kind, storage_path, url, text_content, mime_type").eq("company_id", companyId).order("created_at");
+  const { data, error } = await admin.from("company_documents").select("id, title, kind, storage_path, url, text_content, mime_type").eq("company_id", companyId).order("created_at");
+  // 一覧を読めなかったときは「資料が無い」ことにせず、失敗にする（資料を使わない下書きができたり、「文字を読み取れなかった」と出たりするため）
+  if (error) throw new Error(`extract.docs: ${error.code}`);
   const out: { title: string; kind: string; text: string; cut: boolean }[] = [];
   const skipped: string[] = [];
   const errors: string[] = [];
