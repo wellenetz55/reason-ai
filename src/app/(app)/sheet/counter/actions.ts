@@ -143,14 +143,14 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "fix", before_text: b.counter_message, after_text: counter, reviewer_id: user.id });
   } else if (action === "approve") {
     // 画面で見ていた答えと、いまの答えが違う（別のタブでAIの別案などに変わった）ときは承認しない
-    if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message)) { revalidatePath("/sheet/counter"); return { ok: false }; }
+    if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message)) { revalidatePath("/sheet/counter"); return { ok: false, error: "この答えは、別の画面で先に変わっていたため、承認していません。いま出ている答えを確かめて、まだ承認していないときは、もう一度「このままでよい」を押してください。" }; }
     // 保存できなかったとき（失敗、または1行も変わらなかった）は、承認したことにしない。見直しの記録・操作の記録も残さない
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_approved_at: new Date().toISOString() }).eq("id", id).select("id");
     if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "approve", before_text: b.counter_message, after_text: b.counter_message, reviewer_id: user.id });
   } else if (action === "reopen") {
     // 封をした答えは「承認を外す」で封の外に出さない（外すと理由なしで書き換えられるようになるため）
-    if (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b))) { revalidatePath("/sheet/counter"); return { ok: false }; }
+    if (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b))) { revalidatePath("/sheet/counter"); return { ok: false, error: "確認セッションで封をした答えは、承認を外せません。" }; }
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_approved_at: null }).eq("id", id).select("id");
     if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
   } else return { ok: false };
@@ -167,10 +167,10 @@ export async function restoreCounter(formData: FormData): Promise<Result> {
   const entry = String(formData.get("entry") ?? "");
   const { data: b } = await supabase.from("brakes").select("id, row_id, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
   if (!b) { revalidatePath("/sheet/counter"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
-  if (b.counter_message && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return { ok: false }; } // 封をした答えは戻さない
+  if (b.counter_message && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return { ok: false, error: "確認セッションで封をした答えは、前の答えに戻せません。" }; } // 封をした答えは戻さない
   const hist = ((b.counter_history as string[] | null) ?? []).slice();
   const idx = hist.lastIndexOf(entry);
-  if (!entry || idx < 0) { revalidatePath("/sheet/counter"); return { ok: false }; }
+  if (!entry || idx < 0) { revalidatePath("/sheet/counter"); return { ok: false, error: "選んだ答えは、前に出た答えの一覧から無くなっていたため、戻していません。いま出ている答えを確かめてください。" }; }
   const picked = decodeCounter(hist[idx]);
   hist.splice(idx, 1);
   if (b.counter_message) hist.push(encodeCounter({ c: b.counter_message as string, b: (b.because as string | null) ?? null, t: (b.because_tag as string | null) ?? null, a: (b.counter_by as string | null) ?? null }));

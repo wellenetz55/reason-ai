@@ -63,7 +63,6 @@ type Result = { ok: boolean; error?: string };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 
 /** ブレーキ1枚を 直す／承認／保留（外す）／戻す。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
-export async function saveBrake(formData: FormData) { await doSaveBrake(formData); }
 export async function saveBrakeWithResult(formData: FormData): Promise<Result> { return doSaveBrake(formData); }
 
 async function doSaveBrake(formData: FormData): Promise<Result> {
@@ -117,7 +116,7 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
     patch.approved_at = null;
   } else if (action === "restore") {
     patch.status = "active";
-  } else { revalidatePath("/sheet/brakes"); return { ok: false }; }
+  } else { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }
   // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す。見直しの記録も残さない
   const { data: saved, error: saveErr } = await supabase.from("brakes").update(patch).eq("id", id).select("id");
   if (saveErr || !saved?.length) { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }

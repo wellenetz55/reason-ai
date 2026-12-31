@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
-import { saveTriple, saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
+import { saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
 import { callAction } from "@/lib/callAction";
+import { ResultForm } from "@/components/ResultForm";
 import { BECAUSE_TYPES } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
 
@@ -85,7 +86,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                     <div className="mt-2 flex flex-wrap gap-1">
                       <button type="button" data-edit className="btn-text" onClick={() => { setErr(null); setEditing(r.id); }}>直す</button>
                       {aiB && (
-                        <form action={saveTriple}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={r.because_phrase ?? ""} /><button className="btn-text text-navy" type="submit">承認</button></form>
+                        <ResultForm action={saveTripleWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={r.because_phrase ?? ""} /><button className="btn-text text-navy" type="submit">承認</button></ResultForm>
                       )}
                     </div>
                   </>

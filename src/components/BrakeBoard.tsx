@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import { SealReason, SealBadge } from "@/components/SealReason";
-import { saveBrake, saveBrakeWithResult, addBrake } from "@/app/(app)/sheet/brakes/actions";
+import { saveBrakeWithResult, addBrake } from "@/app/(app)/sheet/brakes/actions";
 import { callAction } from "@/lib/callAction";
+import { ResultForm } from "@/components/ResultForm";
 import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 
 export type BrakeRow = { id: string; seq: number; value_raw: string | null; experience: string | null };
@@ -86,8 +87,8 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                                 </p>
                                 <div className="flex flex-wrap gap-x-3 mt-1">
                                   <button type="button" data-edit className="btn-text text-xs" onClick={() => { setErr(null); setEditing(b.id); }}>直す</button>
-                                  {!ok && <form action={saveBrake}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><button className="btn-text text-xs" type="submit">承認</button></form>}
-                                  {!b.sealed && <form action={saveBrake}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs text-ink-3" type="submit">外す</button></form>}
+                                  {!ok && <ResultForm action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><button className="btn-text text-xs" type="submit">承認</button></ResultForm>}
+                                  {!b.sealed && <ResultForm action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs text-ink-3" type="submit">外す</button></ResultForm>}
                                 </div>
                               </>
                             )}
@@ -116,7 +117,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                   {dropped.map((b) => (
                     <li key={b.id} className="flex flex-wrap items-center gap-x-3">
                       <span className="line-through">{BRAKE_KINDS.find((k) => k.key === b.kind)?.label}：{b.customer_words}</span>
-                      {b.sealed ? <span className="text-[11px] text-navy">{b.sealed}の封の時点で外していたため、戻せません</span> : <form action={saveBrake}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="restore" /><button className="btn-text text-xs" type="submit">戻す</button></form>}
+                      {b.sealed ? <span className="text-[11px] text-navy">{b.sealed}の封の時点で外していたため、戻せません</span> : <ResultForm action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="restore" /><button className="btn-text text-xs" type="submit">戻す</button></ResultForm>}
                     </li>
                   ))}
                 </ul>

@@ -55,7 +55,6 @@ type Result = { ok: boolean; error?: string };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 
 /** 三連を直す／承認する。直す画面からは結果を受け取り、保存できなかったときは編集欄を閉じずに知らせる */
-export async function saveTriple(formData: FormData) { await doSaveTriple(formData); }
 export async function saveTripleWithResult(formData: FormData): Promise<Result> { return doSaveTriple(formData); }
 
 async function doSaveTriple(formData: FormData): Promise<Result> {
@@ -105,7 +104,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
     review = { action: "fix", after: because };
   } else {
     // 画面で見ていた「なぜなら」と、いまの文が違う（別の画面でメンバーが直した等）ときは承認しない
-    if (nl(String(formData.get("shown") ?? "")) !== nl(row.because_phrase)) { revalidatePath("/sheet/trust"); return { ok: false }; }
+    if (nl(String(formData.get("shown") ?? "")) !== nl(row.because_phrase)) { revalidatePath("/sheet/trust"); return { ok: false, error: "この「なぜなら」は、別の画面で先に直されていたため、承認していません。いま出ている文を確かめてから、もう一度「承認」を押してください。" }; }
     if (!row.experience_value) patch.experience_value = row.experience_value_v1;
     review = { action: "approve", after: row.because_phrase };
   }
