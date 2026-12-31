@@ -5,7 +5,7 @@ import { findVague, hasConcrete, findBlank } from "@/lib/vague";
 import { resolveDiagnosisWithResult, redraftDiagnosis, reopenDiagnosis, restoreDiagnosis } from "@/app/(app)/sheet/merge/actions";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
-import { ResultForm, LostText, showResultNotice } from "@/components/ResultForm";
+import { ResultForm, LostText, showResultNotice, showDoneNotice } from "@/components/ResultForm";
 import { MAX, cut, nl } from "@/lib/limits";
 import { Blanks } from "@/components/Blanks";
 import { callAction } from "@/lib/callAction";
@@ -29,6 +29,15 @@ function Mark({ text }: { text: string | null }) {
   const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
   return <>{text.split(re).map((p, i) => (words.includes(p) ? <mark key={i} className="bg-hypo/20 text-ink rounded-sm px-0.5">{p}</mark> : <span key={i}>{p}</span>))}</>;
 }
+
+/** 決めた・外したあとに画面の下へ出す文（組が一覧から消え、次の組が同じ場所に入るため、何が起きたか分かるように番号で言う） */
+const DONE = {
+  accept: (n: number) => `No.${n} を決めました。下の「決めた組」に移しました（そこから見直せます）。`,
+  keep: (n: number) => `No.${n} を、いまの文のまま決めました。下の「決めた組」に移しました（そこから見直せます）。`,
+  hold: (n: number) => `No.${n} を保留にしました。STEP 1 の一覧に「保留」として残っています。`,
+  drop: (n: number) => `No.${n} を却下しました。下の「却下した組」に移しました（そこから戻せます）。`,
+  reopen: (n: number) => `No.${n} を、まだ決めていない状態に戻しました。`,
+};
 
 type Now = { v: string; e: string };
 
@@ -108,7 +117,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
             <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
             <span className="text-[11px] text-ink-3 whitespace-nowrap">{decidedLabel(r, d!)}</span>
-            <ResultForm adminOnly action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">もう一度見直す</button></ResultForm>
+            <ResultForm adminOnly done={DONE.reopen(r.seq)} action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">もう一度見直す</button></ResultForm>
           </li>
         ))}
       </ul>
@@ -130,7 +139,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-ink-3">
             <span className="num text-xs w-6 pt-0.5">{r.seq}</span>
             <span className="flex-1 min-w-[240px] line-through"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-[13px]">だから、お客様は {r.experience_value_v1}</span>}</span>
-            <ResultForm adminOnly action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">戻す</button></ResultForm>
+            <ResultForm adminOnly done={DONE.reopen(r.seq)} action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">戻す</button></ResultForm>
           </li>
         ))}
       </ul>
@@ -156,8 +165,8 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
             <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
             <span className="flex gap-1">
-              <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className="btn-text text-xs" type="submit">このままでよい</button></ResultForm>
-              {!r.sealed && <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className="btn-text text-xs" type="submit">保留</button></ResultForm>}
+              <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className="btn-text text-xs" type="submit">このままでよい</button></ResultForm>
+              {!r.sealed && <ResultForm done={DONE.hold(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className="btn-text text-xs" type="submit">保留</button></ResultForm>}
             </span>
           </li>
         ))}
@@ -198,7 +207,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
               </p>
               {(!d || d.resolved == null) && (
                 edits.isOpen(r.id) ? (
-                  <form action={async (fd) => { const res = await callAction(() => resolveDiagnosisWithResult(fd)); if (res.ok) edits.close(r.id); else if ("moved" in res && res.moved) { edits.close(r.id); const e = String(fd.get("after_experience") ?? "").trim(); showResultNotice(`${res.error}\n書いた文（必要なら写しておいてください）：御社は ${String(fd.get("after") ?? "")}${e ? `　だから、お客様は ${e}` : ""}`); } else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
+                  <form action={async (fd) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => resolveDiagnosisWithResult(fd)); if (res.ok) { edits.close(r.id); if (window.location.pathname === from) showDoneNotice(DONE.accept(r.seq)); } else if ("moved" in res && res.moved) { edits.close(r.id); const e = String(fd.get("after_experience") ?? "").trim(); showResultNotice(`${res.error}\n書いた文（必要なら写しておいてください）：御社は ${String(fd.get("after") ?? "")}${e ? `　だから、お客様は ${e}` : ""}`); } else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><input type="hidden" name="editing" value="1" />
                     <label className="block text-[11px] text-navy">{d?.suggestion_value && !stale && !edited ? "AIの案を元に、御社の言葉で直す（加筆・修正してから決定）" : "御社の言葉で直す（数字・固有名詞・条件を足すと強くなります）"}</label>
                     <EditFields r={r} initial={stale || edited ? { v: r.value_raw ?? "", e: r.experience_value_v1 ?? "" } : { v: d?.suggestion_value ?? r.value_raw ?? "", e: d?.suggestion_experience ?? r.experience_value_v1 ?? "" }} rev={edits.err(r.id)?.n ?? 0} now={edits.err(r.id)?.now} />
@@ -238,12 +247,12 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                       </details>
                     )}
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {d?.suggestion_value && <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><Base r={r} /><input type="hidden" name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={d.suggestion_value} /><input type="hidden" name="after_experience" data-sealed data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={d.suggestion_experience ?? r.experience_value_v1 ?? ""} />{r.sealed && <SealReason />}<button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">この案で決定する</button></ResultForm>}
-                      <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink hover:bg-paper-2"} type="submit">{stale || edited ? "いまの文のままにする" : "初期案（自社入力）のままにする"}</button></ResultForm>
+                      {d?.suggestion_value && <ResultForm done={DONE.accept(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><Base r={r} /><input type="hidden" name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={d.suggestion_value} /><input type="hidden" name="after_experience" data-sealed data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={d.suggestion_experience ?? r.experience_value_v1 ?? ""} />{r.sealed && <SealReason />}<button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">この案で決定する</button></ResultForm>}
+                      <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink hover:bg-paper-2"} type="submit">{stale || edited ? "いまの文のままにする" : "初期案（自社入力）のままにする"}</button></ResultForm>
                       <form action={async (fd) => { setAsked(r.id); showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftDiagnosis(fd)); if (!res.ok && res.error && window.location.pathname === from) showResultNotice(res.error); }} data-busy-timeout="300000"><input type="hidden" name="row_id" value={r.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}</button></form>
                       <button type="button" data-admin-only data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => edits.open(r.id)}>一部自社で直す</button>
-                      {!r.sealed && <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">保留にする</button></ResultForm>}
-                      {!r.sealed && <ResultForm action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="drop" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-3 hover:bg-paper-2 hover:text-ink"} type="submit" title="インパクトに欠ける・使わない組を外します。シートには残り、あとで戻せます">却下する</button></ResultForm>}
+                      {!r.sealed && <ResultForm done={DONE.hold(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">保留にする</button></ResultForm>}
+                      {!r.sealed && <ResultForm done={DONE.drop(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="drop" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-3 hover:bg-paper-2 hover:text-ink"} type="submit" title="インパクトに欠ける・使わない組を外します。シートには残り、あとで戻せます">却下する</button></ResultForm>}
                     </div>
                     {edited && <p data-edit className="mt-3 text-[12px] text-ink-2 leading-relaxed">{score >= 1 ? `いまの文をAIに見てもらうには、上の「${d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}」を押してください。` : "いまの文をAIに見てもらうには、この一覧の上にある「AIにもう一度レビューしてもらう」を押してください。"}</p>}
                     {redraftError && asked === r.id && <p className="mt-3 text-[13px] leading-relaxed"><span className="font-semibold text-warm">AI：</span>{redraftError}</p>}
