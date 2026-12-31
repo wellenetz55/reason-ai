@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { addEvidence } from "@/app/(app)/sheet/evidence/actions";
 import { EVIDENCE_KINDS } from "@/lib/evidence";
+import { GrowText } from "@/components/GrowText";
 import { callAction } from "@/lib/callAction";
 import { showDoneNotice, showResultNotice } from "@/components/ResultForm";
 
@@ -39,7 +40,7 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
         </select>
       </label>
       <label className="block"><span className="text-[11px] text-ink-3">何を裏づけるか（一言）</span>
-        <input name="what" value={what} onChange={(e) => setWhat(e.target.value)} maxLength={100} className="w-full border-b hairline py-1 bg-transparent" placeholder="例：納期を守っていること" /></label>
+        <GrowText name="what" value={what} onChange={(e) => setWhat(e.target.value)} maxLength={100} className="block w-full border-b hairline py-1 bg-transparent" placeholder="例：納期を守っていること" /></label>
       <label className="block"><span className="text-[11px] text-ink-3">内容（お客様の言葉・数字・認定など。聞いたまま、書かれたままに）</span>
         {/* 空白・改行だけでは送らない（サーバは保存せず、押しても何も起きないように見えるため） */}
         <textarea name="content" value={content} onChange={(e) => setContent(e.target.value)} required rows={3} maxLength={2000} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "証拠の内容を入力してください（空白だけでは足せません）")} className="w-full border-b hairline py-1 bg-transparent" /></label>
@@ -49,7 +50,7 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
             {EVIDENCE_KINDS.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
           </select></label>
         <label className="flex-1 min-w-[200px]"><span className="text-[11px] text-ink-3 block">出所（誰が・どこで・いつ）</span>
-          <input name="source" value={source} onChange={(e) => setSource(e.target.value)} maxLength={300} className="w-full border-b hairline py-1 bg-transparent" placeholder="例：サンプル工業 購買部 2026年9月のアンケート" /></label>
+          <GrowText name="source" value={source} onChange={(e) => setSource(e.target.value)} maxLength={300} className="block w-full border-b hairline py-1 bg-transparent" placeholder="例：サンプル工業 購買部 2026年9月のアンケート" /></label>
       </div>
       {err && <p role="alert" className="text-[13px] text-warm">{err}</p>}
       <button className="btn-primary" type="submit">この証拠を足す</button>

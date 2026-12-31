@@ -46,12 +46,12 @@ export async function addEvidence(formData: FormData): Promise<Result> {
   const kind = String(formData.get("kind") ?? "");
   if (!content || !KIND_SET.has(kind)) { back(); return { ok: false, error: "証拠の内容を入力してください（空白だけでは足せません）。" }; }
   const ref = String(formData.get("claim_ref") ?? "");
-  const what = cut(String(formData.get("what") ?? "").trim(), 600);
+  const what = cut(String(formData.get("what") ?? "").trim().replace(/\s*[\r\n]+\s*/g, " "), 600);
   // どの主張かは、その組のいまの主張から決める（他の組のブレーキは選べない。主張の文の指紋もつける）
   const claim = CLAIM_RE.test(ref) ? (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref) : undefined;
   const { error } = await supabase.from("evidences").insert({
     row_id: rowId, content, kind, strength: STRENGTH_OF[kind], status: isMember(profile) ? "candidate" : "adopted", created_by: "customer", // メンバーが足した証拠は担当者の採用待ち
-    source: cut(String(formData.get("source") ?? "").trim(), 300) || null,
+    source: cut(String(formData.get("source") ?? "").trim().replace(/\s*[\r\n]+\s*/g, " "), 300) || null,
     claim_ref: claim ? claimKey(claim.ref, claim.text) : null, what: what || null,
   });
   // 保存できなかったときは、足したことにしない（記録も残さない）。DBのエラー文はお客様に見せず、サーバのログにだけ残す

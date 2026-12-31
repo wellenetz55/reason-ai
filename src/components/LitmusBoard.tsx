@@ -1,6 +1,7 @@
 import { answerNiche, saveMarket } from "@/app/(app)/sheet/litmus/actions";
 import { SealReason } from "@/components/SealReason";
 import { LitmusForm, MarkSelect, YesNoRadios } from "@/components/LitmusForm";
+import { GrowText } from "@/components/GrowText";
 import { RowDetails } from "@/components/RowDetails";
 import { MARK_LABEL, NICHE_QUESTIONS, MARKET_AXES, marketTotal, nicheAnswered, marketScored, type AxisKey } from "@/lib/litmus";
 
@@ -103,7 +104,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                     </tbody>
                   </table>
                   <label className="block text-[13px]"><span className="text-[11px] text-ink-3">大きさ（この組で動く金額か件数。例：年間○件・○万円）</span>
-                    <input name="magnitude_text" defaultValue={m?.magnitude_text ?? ""} maxLength={300} className="w-full border-b hairline py-1 bg-transparent" /></label>
+                    <GrowText name="magnitude_text" defaultValue={m?.magnitude_text ?? ""} maxLength={300} className="block w-full border-b hairline py-1 bg-transparent" /></label>
                   <label className="block text-[13px]"><span className="text-[11px] text-ink-3">手の入れ方のメモ（伸ばす・減らす・やめる・足す）</span>
                     <textarea name="adjust_note" defaultValue={m?.zougenjofu ?? ""} rows={2} maxLength={500} className="w-full border-b hairline py-1 bg-transparent" /></label>
                   {/* 7軸の途中まで付けた点数も封の対象（理由が無いと保存できない）なので、1軸でも付いていれば理由欄を出す */}
