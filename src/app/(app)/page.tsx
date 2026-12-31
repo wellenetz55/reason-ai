@@ -121,7 +121,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     }
   }
   const stage = STAGES.find((s) => s.key === step.key);
-  const closed = company.status === "locked" || company.status === "cancelled";
+  const closed = ["grace", "locked", "cancelled"].includes(company.status); // 編集できない会社（猶予期間も閲覧のみ）。答えられない宿題や、ステップの進め方は案内しない
   // このホームで面談の日を選んだ・別日を希望した直後のお知らせ。文はURLから受け取らず、記号と実際の予定・記録から作る
   const meetingNote = (sp?.meeting === "chosen" || sp?.meeting === "declined") && typeof sp?.kind === "string"
     ? await loadMeetingNote(supabase, company.id, sp.meeting, sp.kind, kickoffPick)
@@ -167,7 +167,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           </p>
         )}
         {company.status === "locked" && <a href="/api/export?step=deploy" className="btn-primary inline-block mt-6">提供価値シートをダウンロード</a>}
-        {!["locked", "cancelled"].includes(company.status) && <p className="text-[13px] text-ink-3 mt-6 max-w-[40em] leading-relaxed">
+        {!closed && <p className="text-[13px] text-ink-3 mt-6 max-w-[40em] leading-relaxed">
           ステップは STEP 0 から順に進みます。各画面のいちばん下に「次のステップ」があり、条件を満たすとボタンが押せます。画面が準備中の段階は、できあがりしだいご案内します。ベレネッツとの面談のあとに開くステップもあります。
         </p>}
       </section>

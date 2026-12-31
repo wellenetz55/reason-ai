@@ -117,7 +117,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <p className="text-[13px] text-ink mt-0.5">{company.status === "diagnosed" ? (kickoffDone ? "キックオフ終了（STEP 1 の準備中）" : company.paid_at ? "キックオフ前（日程調整）" : company.applied_at || company.contracted_at ? "お申し込み済み（契約手続き中）" : "適合診断の結果をご確認ください") : STATUS_LABEL[company.status] ?? company.status}</p>
         </div>
         {/* 宿題：フェーズのすぐ下。未回答があれば暖色で目立たせる（契約前は出さない） */}
-        {!["diagnosed", "locked", "cancelled"].includes(company.status) && (openHomework > 0 ? (
+        {!["diagnosed", "locked", "cancelled"].includes(company.status) && (company.status === "grace" ? (
+          // 猶予期間は回答できないので、「回答する」とは促さず、見るだけの入口にする
+          <Link href="/homework" className="mt-3 block rounded-[var(--radius)] border hairline px-3.5 py-2 text-[12px] text-ink-3 hover:text-ink">これまでの宿題を見る →</Link>
+        ) : openHomework > 0 ? (
           <Link href="/homework" className={`mt-3 block rounded-[var(--radius)] border-2 px-3.5 py-3 hover:brightness-[0.98] ${overdue > 0 ? "border-warm bg-warm text-on-accent" : "border-warm bg-warm-soft"}`}>
             <p className={`flex items-center gap-2 text-[12px] font-bold tracking-wide ${overdue > 0 ? "text-on-accent" : "text-warm"}`}>
               {overdue === 0 && <span className="now-dot" aria-hidden />}
