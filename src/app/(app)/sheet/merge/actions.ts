@@ -53,11 +53,18 @@ export async function runVagueCheck() {
   const { supabase, company, user } = await requireStage("merge");
   // レビューの時刻は、文を読んだ時刻で残す（AIの答えが返った時刻にすると、待つ間に直された文が「レビューのあとで直された」と見分けられず、古い文への指摘や案がいまの文へのものとして出るため）
   const readAt = new Date().toISOString();
-  const [summary, { data: rows }, { data: prevDiags }] = await Promise.all([
+  const [summary, { data: rows, error: rowsErr }, { data: prevDiags, error: prevErr }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("row_diagnoses").select("row_id, vague_score, suggestion_value, suggestion_experience, resolved, redraft_history, checked_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
   ]);
+  // いまの組か、これまでのレビュー・決定を読めなかったときは進めない（まだ一度もレビューしていないものとして扱い、「問題なし」の組まで送り直し、前の案の履歴も消してしまうため）
+  if (rowsErr || prevErr) {
+    console.error("vague_check.run read", rowsErr?.code, prevErr?.code);
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run.error", payload: { msg: "review_read" } });
+    revalidatePath("/sheet/merge");
+    return;
+  }
   // すでに決めた組（決定・初期案のまま・保留）と、AIが「このままで通用する」と判断済みの組はもう一度レビューしない。
   // まだ一度もレビューしていない組を先に回す（組が30を超えても、全組が必ず一度はレビューされる）
   const prevBy = new Map((prevDiags ?? []).map((d) => [d.row_id as string, d]));
@@ -133,8 +140,10 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // accept | keep | hold | drop
   const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
-  const { data: d0 } = await supabase.from("row_diagnoses").select("*").eq("row_id", rowId).maybeSingle();
+  const { data: d0, error: d0Err } = await supabase.from("row_diagnoses").select("*").eq("row_id", rowId).maybeSingle();
   if (!row) return fail(NOT_FOUND);
+  // レビューの記録を読めなかったときは進めない（記録が無い組として扱い、AIの案や、別の画面で先に決めた内容を上書きしてしまうため）
+  if (d0Err) { console.error("vague_check.resolve read", d0Err.code); return fail(NOT_SAVED); }
   // 別の画面で先に決めた・保留・却下した組を、古い画面のボタンで上書きしない（決め直すときは「もう一度見直す」「戻す」から）
   if (row.status !== "active" || (d0 as { resolved?: string | null } | null)?.resolved != null) return { ...fail("この組は、別の画面で先に決められていたため、保存していません。いま出ている内容を確かめてください。"), moved: true };
   // 「一部自社で直す」で提供価値の欄を空（空白だけ）にして送られたときは、何も変えない。
@@ -214,12 +223,14 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
   const { supabase, company, user } = await requireStage("merge");
   const rowId = String(formData.get("row_id"));
   const readAt = new Date().toISOString(); // 文を読んだ時刻（runVagueCheck と同じ理由で、レビューの時刻はこれで残す）
-  const [summary, { data: row }, { data: d }] = await Promise.all([
+  const [summary, { data: row }, { data: d, error: dErr }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("id", rowId).eq("company_id", company.id).maybeSingle(),
     supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history, checked_at, resolved, vague_score").eq("row_id", rowId).maybeSingle(),
   ]);
   if (!row?.value_raw) return failed(NOT_FOUND);
+  // レビューの記録を読めなかったときは、AIに頼まない（記録が無い組として扱い、決めた組を「未決」に戻し、前の案の履歴も消してしまうため）
+  if (dErr) { console.error("vague_check.redraft read", dErr.code); return failed("いまの内容を読み込めなかったため、AIに頼んでいません。少し待って、もう一度お試しください。"); }
   // 前のレビューのあとで文が直されていた組か（そのときの案は、直す前の文へのもの）
   const edited = d && Number(d.vague_score) >= 1 ? (await editedAfterReview(supabase, [row], [{ row_id: row.id, checked_at: d.checked_at as string, resolved: d.resolved as string | null }])).has(row.id) : false;
   const prev = histWithCurrent(d?.redraft_history, d?.suggestion_value as string | null, d?.suggestion_experience as string | null);

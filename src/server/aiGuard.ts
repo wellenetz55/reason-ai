@@ -47,6 +47,7 @@ export async function lastAiError(supabase: SupabaseClient, companyId: string, e
   if (msg === "credit" || /credit balance/i.test(msg)) return "AIの利用枠が不足しているため、下書きを作れませんでした。ベレネッツ側で補充します。お手数ですが「ベレネッツに質問を残す」からお知らせください。";
   if (msg === "rate_limited") return "短い時間にAIへの依頼が続いたため、いったん止めています。10分ほど置いてから、もう一度お試しください。";
   if (msg === "timeout" || /timeout|timed out/i.test(msg)) return "時間内に下書きを作れませんでした。資料を減らすか、しばらくしてからもう一度お試しください。";
+  if (msg === "review_read") return "御社の組を読み込めなかったため、AIのレビューを始めていません。少し待ってから、もう一度お試しください。";
   if (msg === "review_save") return "AIのレビューは終わりましたが、結果を保存できませんでした。お手数ですが、少し待ってから、もう一度お試しください。";
   // 0件だったお知らせは、30分たったら出さない（そのあと自分で書き足しても、次にAIへ頼むまで残り続けないように）
   if (msg === "empty_rows" || msg === "empty" || msg === "no_text" || msg === "empty_review") {
