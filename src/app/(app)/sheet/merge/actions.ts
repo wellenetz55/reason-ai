@@ -50,6 +50,8 @@ function histWithCurrent(raw: unknown, value: string | null | undefined, experie
 /** ふわっと診断を AI に頼む（active な行、最大30組） */
 export async function runVagueCheck() {
   const { supabase, company, user } = await requireStage("merge");
+  // レビューの時刻は、文を読んだ時刻で残す（AIの答えが返った時刻にすると、待つ間に直された文が「レビューのあとで直された」と見分けられず、古い文への指摘や案がいまの文へのものとして出るため）
+  const readAt = new Date().toISOString();
   const [summary, { data: rows }, { data: prevDiags }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("company_id", company.id).eq("status", "active").order("seq"),
@@ -90,7 +92,7 @@ export async function runVagueCheck() {
     const zero = d.vague_score === 0; // AIが0点とはっきり返したときだけ（点数が抜けていたときは、これまでどおり案を残す）
     return {
       row_id: d.id, vague_score: score, issues: (d.issues ?? []).slice(0, 3),
-      suggestion_value: zero ? null : d.suggestion_value || null, suggestion_experience: zero ? null : d.suggestion_experience || null, resolved: null, checked_at: new Date().toISOString(),
+      suggestion_value: zero ? null : d.suggestion_value || null, suggestion_experience: zero ? null : d.suggestion_experience || null, resolved: null, checked_at: readAt,
       redraft_history: targets.find((t) => t.id === d.id)?.hist ?? [],
     };
   });
@@ -191,6 +193,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
 export async function redraftDiagnosis(formData: FormData) {
   const { supabase, company, user } = await requireStage("merge");
   const rowId = String(formData.get("row_id"));
+  const readAt = new Date().toISOString(); // 文を読んだ時刻（runVagueCheck と同じ理由で、レビューの時刻はこれで残す）
   const [summary, { data: row }, { data: d }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("id", rowId).eq("company_id", company.id).maybeSingle(),
@@ -212,7 +215,7 @@ export async function redraftDiagnosis(formData: FormData) {
   const rec = {
     row_id: row.id, vague_score: Math.max(1, Math.min(3, Number(r.vague_score) || 1)), issues: (r.issues ?? []).slice(0, 3),
     suggestion_value: r.suggestion_value || (edited ? null : d?.suggestion_value) || null, suggestion_experience: r.suggestion_experience || (edited ? null : d?.suggestion_experience) || null,
-    resolved: null, checked_at: new Date().toISOString(), redraft_history: prev,
+    resolved: null, checked_at: readAt, redraft_history: prev,
   };
   // AIを待つ間に別の画面でこの組を決めていたら、決定を「未決」に戻さない
   if (d) await supabase.from("row_diagnoses").update(rec).eq("row_id", row.id).is("resolved", null);
