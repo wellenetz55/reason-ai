@@ -127,11 +127,13 @@ export async function setContractStep(formData: FormData) {
   const col = CONTRACT_COLS[step];
   if (!col) return;
   const clear = formData.get("clear") === "1";
+  const failed = () => redirect(`/admin/${id}?status_error=${encodeURIComponent("申込・契約・入金の記録を保存できませんでした。何も変わっていません（お客様へのメールも送っていません）。少し待って、もう一度お試しください")}`);
   const now = new Date().toISOString();
   const patch: Record<string, string | null> = { [col]: clear ? null : now };
   if (!clear) {
     // 後の段階を記録したら、空いている前の段階も同時に埋める（顧客画面の進み具合が矛盾しないように）
-    const { data: cur } = await supabase.from("companies").select("applied_at, contracted_at").eq("id", id).single();
+    const { data: cur, error: curErr } = await supabase.from("companies").select("applied_at, contracted_at").eq("id", id).single();
+    if (curErr) { console.error("setContractStep.read", curErr.message); failed(); } // 読めないまま進むと、前の段階の日時をいまの時刻で上書きしてしまう
     if ((step === "contracted" || step === "paid") && !cur?.applied_at) patch.applied_at = now;
     if (step === "paid" && !cur?.contracted_at) patch.contracted_at = now;
   }
@@ -140,7 +142,9 @@ export async function setContractStep(formData: FormData) {
     if (step === "applied") { patch.contracted_at = null; patch.paid_at = null; }
     if (step === "contracted") patch.paid_at = null;
   }
-  await supabase.from("companies").update(patch).eq("id", id);
+  const { error } = await supabase.from("companies").update(patch).eq("id", id);
+  // 記録できていないのに「ご入金を確認しました」のメールを送らない
+  if (error) { console.error("setContractStep", error.message); failed(); }
   // 申込以降のどの段階を記録しても、「申込がありました」は対応済み。契約以降なら「診断結果を開きました」も済み
   // 入金を確認したら、お客様にキックオフ日を選んでもらう案内を送る
   if (!clear && step === "paid") {
