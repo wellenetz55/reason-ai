@@ -167,6 +167,7 @@ export async function setContractStep(formData: FormData) {
   const { error } = await supabase.from("companies").update(patch).eq("id", id);
   // 記録できていないのに「ご入金を確認しました」のメールを送らない
   if (error) { console.error("setContractStep", error.message); failed(); }
+  let unsent = false; // お客様への案内メールを、1通でも送れなかった
   // 申込以降のどの段階を記録しても、「申込がありました」は対応済み。契約以降なら「診断結果を開きました」も済み
   // 入金を確認したら、お客様にキックオフ日を選んでもらう案内を送る
   if (!clear && step === "paid") {
@@ -180,8 +181,11 @@ export async function setContractStep(formData: FormData) {
         ? ["ご入金を確認しました。ありがとうございます。", `選ばれる理由AIにサインインし、ホーム画面で、キックオフ（3時間・オンライン）の日を候補の${k.candidates.length}つからお選びください。`]
         : ["ご入金を確認しました。ありがとうございます。", "キックオフ（3時間・オンライン）の候補日は、あらためてベレネッツからご連絡します。"];
       // 日程を選べるのは担当者だけなので、キックオフ日を選んでもらうメールは担当者にだけ送る
-      for (const to of await customerEmails(id, { onlyAdmin: k.candidates.length > 0 })) {
-        await notifyCustomer({ to, subject: k.candidates.length ? "ご入金を確認しました。キックオフ日をお選びください" : "ご入金を確認しました", lines: [co?.name ?? "", "ご担当者様", "", ...lines, "", "株式会社ベレネッツ"], path: "/" });
+      const { to: emails, failed: readFailed } = await customerEmails(id, { onlyAdmin: k.candidates.length > 0 });
+      unsent = readFailed || emails.length === 0;
+      for (const to of emails) {
+        const sent = await notifyCustomer({ to, subject: k.candidates.length ? "ご入金を確認しました。キックオフ日をお選びください" : "ご入金を確認しました", lines: [co?.name ?? "", "ご担当者様", "", ...lines, "", "株式会社ベレネッツ"], path: "/" });
+        if (!sent) unsent = true;
       }
     }
   }
@@ -191,6 +195,8 @@ export async function setContractStep(formData: FormData) {
   }
   revalidatePath(`/admin/${id}`);
   revalidatePath("/admin");
+  // 記録はできたが案内が届いていないと、お客様はキックオフ日を選ぶ番だと気づけない。黙って終わらせない
+  if (unsent) redirect(`/admin/${id}?status_error=${encodeURIComponent("入金を記録しました。ただし、お客様への「ご入金を確認しました」のメールを、一部またはすべての担当者に送れませんでした（担当者が登録されていない場合も含みます）。お客様に直接ご連絡ください")}`);
 }
 
 const MEETING_KINDS = ["kickoff", "session1", "midcheck", "session2", "session3", "advisor_monthly", "internal"] as const;
