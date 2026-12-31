@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { PROFILE_ITEMS, STATUS_LABEL_ITEM } from "@/lib/profileItems";
+import { callAction } from "@/lib/callAction";
 
 type Item = { key: string; draft: string | null; value: string | null; status: string; tag: string | null; source: string | null };
 const TAG: Record<string, string> = { fact: "事実", verify: "要確認", hypothesis: "仮説" };
@@ -27,7 +28,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
   const byKey = new Map(items.map((i) => [i.key, i]));
   // できなかったときだけ、その項目の下に知らせる。編集欄は、保存できたときだけ閉じる
   const act = (key: string, closes = false) => async (fd: FormData) => {
-    const res = await review(fd);
+    const res = await callAction(() => review(fd));
     setErr(res.ok ? null : { at: key, text: res.error ?? "保存できませんでした。" });
     if (res.ok && closes) setEditing(null);
   };

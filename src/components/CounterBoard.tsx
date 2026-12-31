@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
 import { showResultNotice } from "@/components/ResultForm";
+import { callAction } from "@/lib/callAction";
 import { decodeCounter } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { BRAKE_KINDS, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
@@ -71,11 +72,11 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
   const [editing, setEditing] = useState<string | null>(null);
   const [err, setErr] = useState<{ at: string; text: string; n: number } | null>(null); // 保存できなかった編集欄（at）と、そこに出す文
   // 「このままでよい」「承認を外す」：保存できなかったときだけ、その答えの下に知らせる
-  const quick = (id: string) => async (fd: FormData) => { const res = await saveCounterWithResult(fd); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
+  const quick = (id: string) => async (fd: FormData) => { const res = await callAction(() => saveCounterWithResult(fd)); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
   // 「この答えに戻す」も同じ（保存できなかったときだけ、その答えの下に知らせる）
-  const restore = (id: string) => async (fd: FormData) => { const res = await restoreCounter(fd); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
+  const restore = (id: string) => async (fd: FormData) => { const res = await callAction(() => restoreCounter(fd)); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
   // 「AIに別の答えを頼む」も同じ（答えが返らなかったときも、その答えの下に知らせる）
-  const redraft = (id: string) => async (fd: FormData) => { showResultNotice(null); const from = window.location.pathname; const res = await redraftCounter(fd); if (res.gone && res.error && window.location.pathname === from) showResultNotice(res.error); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
+  const redraft = (id: string) => async (fd: FormData) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftCounter(fd)); if ("gone" in res && res.gone && res.error && window.location.pathname === from) showResultNotice(res.error); setErr(res.ok || !res.error ? null : { at: id, text: res.error, n: Date.now() }); };
   const byRow = new Map<string, CounterBrake[]>();
   for (const b of brakes) { const l = byRow.get(b.row_id) ?? []; l.push(b); byRow.set(b.row_id, l); }
   const shown = rows.filter((r) => byRow.has(r.id));
@@ -112,7 +113,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                     </div>
                     <div className={`pl-3 tag-line ${b.counter_message ? tagCls[b.because_tag] ?? "tag-hypo" : "tag-none"}`}>
                       {open ? (
-                        <form action={async (fd) => { const res = await saveCounterWithResult(fd); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: b.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="space-y-2">
+                        <form action={async (fd) => { const res = await callAction(() => saveCounterWithResult(fd)); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: b.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="space-y-2">
                           <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
                           <EditFields b={b} rev={err?.at === b.id ? err.n : 0} />
                           <p className="text-[11px] text-ink-3">分からない数字・固有名詞は「○」のまま残してください。○ が残っている答えは、まだ完成扱いになりません。</p>

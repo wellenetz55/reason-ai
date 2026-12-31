@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { DwellField } from "@/components/DwellField";
 import clsx from "clsx";
 import { reviewRowWithResult } from "@/app/(app)/sheet/diverge/actions";
+import { callAction } from "@/lib/callAction";
 import { SealReason, SealBadge } from "@/components/SealReason";
 
 type Row = {
@@ -38,7 +39,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
     setEditing(true);
   };
   // 確定・承認・保留・戻す：できなかったときだけ、その組の下に知らせる
-  const quick = async (fd: FormData) => { const r = await reviewRowWithResult(fd); setErr(r.ok ? null : r.error ?? "保存できませんでした。"); };
+  const quick = async (fd: FormData) => { const r = await callAction(() => reviewRowWithResult(fd)); setErr(r.ok ? null : r.error ?? "保存できませんでした。"); };
   const shownAt = useRef<number>(Date.now());
   useEffect(() => { shownAt.current = Date.now(); }, [row.id]);
   const isDraft = row.created_by === "ai";
@@ -52,7 +53,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
         <span className="num text-xs text-ink-3 w-6 pt-1.5">{row.seq}</span>
         <div className="flex-1 min-w-0">
           {editing ? (
-            <form action={async (fd) => { const r = await reviewRowWithResult(fd); if (r.ok) { setErr(null); setEditing(false); } else setErr(r.error ?? "保存できませんでした。"); }}>
+            <form action={async (fd) => { const r = await callAction(() => reviewRowWithResult(fd)); if (r.ok) { setErr(null); setEditing(false); } else setErr(r.error ?? "保存できませんでした。"); }}>
               <input type="hidden" name="row_id" value={row.id} />
               <input type="hidden" name="action" value="fix" />
               <DwellField since={shownAt} />

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { callAction } from "@/lib/callAction";
 
 // いま知らせている文。押したボタンや組そのものは、画面の描き直しで一覧から消えることがあるので、フォームの外（画面の下）に出す
 let current: string | null = null;
@@ -22,7 +23,7 @@ export function ResultForm({ action, className, adminOnly = false, children }: {
     <form action={async (fd) => { 
       set(null);
       const from = window.location.pathname;
-      const res = await action(fd);
+      const res = await callAction(() => action(fd));
       // 待つ間に別の画面へ移っていたら、前の画面の知らせは出さない
       if (res && !res.ok && res.error && window.location.pathname === from) set(res.error);
     }} onReset={(e) => e.preventDefault()} className={className} {...(adminOnly ? { "data-admin-only": true } : {})}>

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { saveBrake, saveBrakeWithResult, addBrake } from "@/app/(app)/sheet/brakes/actions";
+import { callAction } from "@/lib/callAction";
 import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 
 export type BrakeRow = { id: string; seq: number; value_raw: string | null; experience: string | null };
@@ -69,7 +70,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                         return (
                           <div key={b.id} className={`pl-3 tag-line ${tagCls[b.evidence_tag] ?? "tag-hypo"}`}>
                             {open ? (
-                              <form action={async (fd) => { const r = await saveBrakeWithResult(fd); if (r.ok) { setErr(null); setEditing(null); } else setErr({ at: b.id, text: r.error ?? "保存できませんでした。", n: Date.now() }); }}>
+                              <form action={async (fd) => { const r = await callAction(() => saveBrakeWithResult(fd)); if (r.ok) { setErr(null); setEditing(null); } else setErr({ at: b.id, text: r.error ?? "保存できませんでした。", n: Date.now() }); }}>
                                 <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
                                 <Fields words={b.customer_words ?? ""} source={b.source_tag === "ai" ? "own" : b.source_tag ?? "own"} tag={b.evidence_tag} rev={err?.at === b.id ? err.n : 0} />
                                 {b.sealed && <SealReason />}{err?.at === b.id && <p role="alert" className="mt-2 text-[13px] text-warm">{err.text}</p>}<div className="flex gap-2 mt-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => { setErr(null); setEditing(null); }}>やめる</button></div>
@@ -94,7 +95,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                         );
                       })}
                       {adding === addKey ? (
-                        <form action={async (fd) => { const r = await addBrake(fd); if (r.ok) { setErr(null); setAdding(null); } else setErr({ at: addKey, text: r.error ?? "保存できませんでした。", n: Date.now() }); }} className="pl-3 border-l-2 border-dashed border-ink-3">
+                        <form action={async (fd) => { const r = await callAction(() => addBrake(fd)); if (r.ok) { setErr(null); setAdding(null); } else setErr({ at: addKey, text: r.error ?? "保存できませんでした。", n: Date.now() }); }} className="pl-3 border-l-2 border-dashed border-ink-3">
                           <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="kind" value={k.key} />
                           <Fields rev={err?.at === addKey ? err.n : 0} />
                           {err?.at === addKey && <p role="alert" className="mt-2 text-[13px] text-warm">{err.text}</p>}

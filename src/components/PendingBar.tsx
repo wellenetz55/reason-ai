@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { BUSY_END } from "@/lib/callAction";
 
 const WAIT = "少々お待ちください…";
 
@@ -67,8 +68,15 @@ export function PendingBar({ stamp }: { stamp: number }) {
         clearBusy();
       }, limit);
     };
+    // 画面の描き直しが来ないまま終わったとき（通信が切れたなど。callAction）は、ここで戻す。戻さないと1分のあいだ押し直せない
+    const onEnd = () => {
+      setPending(false);
+      clearBusy();
+      if (timer.current) clearTimeout(timer.current);
+    };
     document.addEventListener("submit", onSubmit, true);
-    return () => document.removeEventListener("submit", onSubmit, true);
+    document.addEventListener(BUSY_END, onEnd);
+    return () => { document.removeEventListener("submit", onSubmit, true); document.removeEventListener(BUSY_END, onEnd); };
   }, []);
   if (!pending) return null;
   return (

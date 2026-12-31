@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { saveTriple, saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
+import { callAction } from "@/lib/callAction";
 import { BECAUSE_TYPES } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
 
@@ -59,7 +60,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
               <div className="flex-1 min-w-0">
                 <p className="serif text-[17px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
                 {open ? (
-                  <form action={async (fd) => { const res = await saveTripleWithResult(fd); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: r.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="mt-3 space-y-3">
+                  <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) { setErr(null); setEditing(null); } else setErr({ at: r.id, text: res.error ?? "保存できませんでした。", n: Date.now() }); }} className="mt-3 space-y-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="fix" />
                     <EditFields r={r} rev={err?.at === r.id ? err.n : 0} />
                     {r.sealed && <SealReason />}

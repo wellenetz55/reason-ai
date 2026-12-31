@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { addEvidence } from "@/app/(app)/sheet/evidence/actions";
 import { EVIDENCE_KINDS } from "@/lib/evidence";
+import { callAction } from "@/lib/callAction";
 
 /** STEP 7：組ごとの「証拠を足す」フォーム */
 export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { ref: string; label: string; text: string }[] }) {
@@ -18,7 +19,7 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
   const claimValue = claim === "" || claims.some((c) => c.ref === claim) ? claim : claims[0]?.ref ?? "";
   return (
     <form action={async (fd) => {
-      const res = await addEvidence(fd);
+      const res = await callAction(() => addEvidence(fd));
       // 足せたら、これまでどおり欄を最初の状態に戻す
       if (res.ok) { setErr(null); setWhat(""); setContent(""); setSource(""); setClaim(claims[0]?.ref ?? ""); setKind("own_fact"); }
       else setErr(res.error ?? "保存できませんでした。少し待って、もう一度お試しください。");
