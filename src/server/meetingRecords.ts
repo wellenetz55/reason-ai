@@ -28,18 +28,20 @@ export async function loadMeetingRecord(meetingId: string, withTranscript = fals
 
 /**
  * AI下書きに渡す「面談の記録」。新しい面談から順に、要点・一言・書き起こし抜粋・メモファイルの文字を付ける。
- * 「ベレネッツの気づき」（memo）は渡さない。表が無い（SQL 0026 未実行）ときは空。
+ * 「ベレネッツの気づき」（memo）は渡さない。読めなかったときは、面談が無いことにせず失敗にする。
  */
 export async function loadMeetingContext(companyId: string, maxChars = 24_000): Promise<string> {
   const admin = createAdminClient();
   const { data: recs, error } = await admin.from("meeting_records").select("meeting_id, attendees, one_liner, notes, transcript, pairs_text").eq("company_id", companyId);
-  if (error || !recs?.length) return "";
+  if (error) { console.error("meeting.context", error.code); throw new Error("面談の記録を読み込めませんでした"); }
+  if (!recs?.length) return "";
   const ids = recs.map((r) => r.meeting_id as string);
-  const [{ data: ms }, { data: files }] = await Promise.all([
+  const [{ data: ms, error: msErr }, { data: files, error: filesErr }] = await Promise.all([
     admin.from("company_meetings").select("id, kind, scheduled_at, held_at").in("id", ids),
-    // 「お客様に見せてよい」にしたファイルだけ（SQL 0048 が未実行なら何も渡さない）
+    // 「お客様に見せてよい」にしたファイルだけ
     admin.from("meeting_files").select("meeting_id, name, text_content").in("meeting_id", ids).eq("shareable", true).not("text_content", "is", null),
   ]);
+  if (msErr || filesErr) { console.error("meeting.context", msErr?.code, filesErr?.code); throw new Error("面談の記録を読み込めませんでした"); }
   const meta = Object.fromEntries((ms ?? []).map((m) => [m.id, m]));
   const ordered = [...recs].sort((a, b) => {
     const ta = new Date((meta[a.meeting_id as string]?.held_at ?? meta[a.meeting_id as string]?.scheduled_at ?? 0) as string).getTime();

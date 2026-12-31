@@ -27,7 +27,7 @@ export async function loadBQuestions() {
 
 /** 資料から「御社の説明」の下書きを作る。partial：長さの上限のため、途中までしかAIに渡せなかった資料の名前 */
 export async function draftProfile(companyId: string, companyName: string): Promise<{ items: DraftItem[]; skipped: string[]; errors: string[]; partial: string[]; docCount: number; materialCount: number }> {
-  const [{ docs, skipped, errors }, intake, meetings] = await Promise.all([extractCompanyDocs(companyId), loadIntakeContext(companyId, companyName), loadMeetingContext(companyId).catch(() => "")]);
+  const [{ docs, skipped, errors }, intake, meetings] = await Promise.all([extractCompanyDocs(companyId), loadIntakeContext(companyId, companyName), loadMeetingContext(companyId)]);
   // 適合診断の聞き取りも資料の一つとして渡す。書き起こしの枠を先に取り、残りを会社資料で埋める（合計12万字）
   const head: { title: string; kind: string; text: string }[] = [];
   if (intake.notes) head.push({ title: "適合診断の面談記録（ベレネッツが聞き取った要点）", kind: "diagnosis_memo", text: intake.notes });
@@ -69,16 +69,23 @@ JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"資料1 �
 /**
  * AI下書き用の会社コンテキスト。
  * 「御社の説明」（承認・直した項目を優先、無ければAI下書き）＋ B の回答 ＋ 資料テキストの冒頭。
+ * どれか1つでも読めなかったときは null（材料が無いものとしてAIに頼むと、どの会社でも言える下書きや、対象外の事業の話が書かれるため）。
+ * 呼ぶ側は、AIに頼まずに知らせる（noteReadFailure）。
  */
-export async function loadProfileContext(supabase: { from: SupabaseClient["from"] }, companyId: string): Promise<Record<string, string>> {
-  const [{ data: items }, { data: docs }, { data: sum }] = await Promise.all([
+export async function loadProfileContext(supabase: { from: SupabaseClient["from"] }, companyId: string): Promise<Record<string, string> | null> {
+  const [{ data: items, error: itemsErr }, { data: docs, error: docsErr }, { data: sum, error: sumErr }, { data: cname, error: nameErr }, { data: comps, error: compsErr }] = await Promise.all([
     supabase.from("profile_items").select("key, draft, value, status, source").eq("company_id", companyId),
     supabase.from("company_documents").select("title, text_content").eq("company_id", companyId).not("text_content", "is", null).order("created_at").limit(5),
     supabase.from("company_profile_summary").select("q1_before").eq("company_id", companyId).maybeSingle(),
+    supabase.from("companies").select("name").eq("id", companyId).maybeSingle(),
+    supabase.from("competitors").select("name, product, website, is_reference").eq("company_id", companyId),
   ]);
+  const readErr = itemsErr ?? docsErr ?? sumErr ?? nameErr ?? compsErr;
+  if (readErr) { console.error("profile.context", readErr.code); return null; }
+  const loaded = await Promise.all([loadIntakeContext(companyId, cname?.name ?? "", 6000), loadMeetingContext(companyId, 8000)]).catch(() => null); // 理由は読んだ側でログに残している
+  if (!loaded) return null;
+  const [intake, meetings] = loaded;
   const ctx: Record<string, string> = {};
-  const { data: cname } = await supabase.from("companies").select("name").eq("id", companyId).maybeSingle();
-  const intake = await loadIntakeContext(companyId, cname?.name ?? "", 6000).catch(() => ({ target: "", notes: "", transcript: "", memos: "" }));
   if (intake.target) ctx["対象（これ以外の事業・親会社の話は含めない）"] = intake.target;
   if (sum?.q1_before) ctx["一言で言うと"] = sum.q1_before;
   for (const it of items ?? []) {
@@ -93,9 +100,7 @@ export async function loadProfileContext(supabase: { from: SupabaseClient["from"
   if (intake.notes) ctx["適合診断の面談記録（ベレネッツが聞き取った要点）"] = intake.notes.slice(0, 4000);
   if (intake.transcript) ctx["適合診断の書き起こし（抜粋。お客様の発言だけを材料にする）"] = intake.transcript;
   if (intake.memos) ctx["適合診断の面談メモ・資料（抜粋。お客様の発言・事実だけを材料にする）"] = intake.memos;
-  const { data: comps } = await supabase.from("competitors").select("name, product, website, is_reference").eq("company_id", companyId);
   if (comps?.length) ctx["競合（お客様が登録。比べられる相手。参考＝こうなりたい会社）"] = comps.map((c) => `${c.is_reference ? "参考：" : "競合："}${c.name}${c.product ? "／" + c.product : ""}${c.website ? "（" + c.website + "）" : ""}`).join("\n");
-  const meetings = await loadMeetingContext(companyId, 8000).catch(() => "");
   if (meetings) ctx["面談の記録（キックオフ・確認セッションなど。新しい順。適合診断より新しい情報として優先）"] = meetings;
   return ctx;
 }

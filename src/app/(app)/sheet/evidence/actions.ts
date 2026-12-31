@@ -3,7 +3,7 @@ import { isSealed, recordSealChange } from "@/server/seals";
 import { revalidatePath } from "next/cache";
 import { requireStage } from "@/server/stageGuard";
 import { isMember } from "@/lib/session";
-import { aiGuard } from "@/server/aiGuard";
+import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
 import { findEvidenceCandidates, type RowIn } from "@/server/evidence";
 import { CLAIM_RE, KIND_SET, STRENGTH_OF, buildClaims, triedKey, claimKey, claimRefOf } from "@/lib/evidence";
@@ -146,13 +146,19 @@ export async function markClaimFact(formData: FormData): Promise<Result> {
 /** AIに、資料・面談記録から証拠の候補を探してもらう（まだ証拠も候補も無い組から BATCH 組ずつ） */
 export async function requestEvidenceCandidates() {
   const { supabase, company, user } = await requireStage("evidence");
-  const [{ data: rows }, { data: brakes }, { data: evs }, ctx, { data: tried }] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: brakes, error: brErr }, { data: evs, error: evErr }, ctx, { data: tried, error: triedErr }] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, rank, value_raw, experience_value, experience_value_v1, because_phrase, because_tag").eq("company_id", company.id).eq("status", "active"),
     supabase.from("brakes").select("id, row_id, customer_words, counter_message, because, because_tag, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id).eq("status", "active"),
     supabase.from("evidences").select("row_id, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     loadProfileContext(supabase, company.id),
     supabase.from("activity_log").select("payload").eq("company_id", company.id).eq("event", "evidence.draft"),
   ]);
+  // 御社の内容（説明・資料・組・証拠）を読めなかったときは、AIに頼まずに知らせる（材料なしで「見つからなかった」とすると、その組は二度と探さなくなる）
+  if (!ctx || rowsErr || brErr || evErr || triedErr) {
+    console.error("evidence.draft read", rowsErr?.code, brErr?.code, evErr?.code, triedErr?.code);
+    await noteReadFailure(supabase, company.id, user.id, "evidence.draft");
+    back(); return;
+  }
   // 証拠・候補がある組と、AIが一度探して見つからなかった組は、もう一度は探さない（同じ材料なら結果は変わらないため）
   const has = new Set((evs ?? []).map((e) => e.row_id));
   const triedSet = new Set((tried ?? []).flatMap((t) => ((t.payload as { tried?: string[] } | null)?.tried ?? [])));

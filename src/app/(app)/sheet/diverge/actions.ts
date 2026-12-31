@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { requireStage } from "@/server/stageGuard";
 import { draftRows, draftExperiences, FACETS, type FacetKey } from "@/server/sheet";
-import { aiGuard } from "@/server/aiGuard";
+import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
 import type { KeepResult } from "@/components/KeepForm";
 import { movedUnder } from "@/lib/editBase";
@@ -158,11 +158,18 @@ export async function requestDraft(formData: FormData) {
   const facet = (FACETS.some((f) => f.key === facetIn) ? facetIn : "functional") as FacetKey;
   const r0 = Math.trunc(Number(formData.get("round"))); const round = r0 >= 1 && r0 <= 20 ? r0 : 1;
   if (!FACETS.some((f) => f.key === facet)) return;
-  const [summary, { data: rows }] = await Promise.all([
+  const [summary, { data: rows, error: rowsErr }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     // 却下した組もAIに伝える（伝えないと、いらないと決めた内容をAIがもう一度出しうる）。番号順に取り、渡す順を決めておく
     supabase.from("sheet_rows").select("value_raw, experience_value_v1, status").eq("company_id", company.id).order("seq"),
   ]);
+  // 御社の内容（説明・資料・組）を読めなかったときは、AIに頼まずに知らせる
+  if (!summary || rowsErr) {
+    console.error("row.draft read", rowsErr?.code);
+    await noteReadFailure(supabase, company.id, user.id, "row.draft");
+    revalidatePath("/sheet/diverge");
+    return;
+  }
   // AIへ渡るのは末尾の60件（draftRows）。使っている組・保留の組を後ろに置いて優先し、却下した組は新しいものから空きに入れる
   const known = [...(rows ?? []).filter((r) => r.status === "dropped").slice(-20), ...(rows ?? []).filter((r) => r.status !== "dropped")];
   const drafts = await aiGuard(supabase, company.id, user.id, "row.draft", () => draftRows({
@@ -192,10 +199,17 @@ export async function requestDraft(formData: FormData) {
 /** 体験価値が空の行に AI の下書きを付ける（顧客が直す／承認するまで「AIの下書き」表示） */
 export async function requestExperienceDrafts() {
   const { supabase, company, user } = await requireStage("diverge");
-  const [summary, { data: rows }] = await Promise.all([
+  const [summary, { data: rows, error: rowsErr }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, target").eq("company_id", company.id).eq("status", "active").or("experience_value_v1.is.null,experience_value_v1.eq.").limit(10),
   ]);
+  // 御社の内容（説明・資料・組）を読めなかったときは、AIに頼まずに知らせる
+  if (!summary || rowsErr) {
+    console.error("row.draft read", rowsErr?.code);
+    await noteReadFailure(supabase, company.id, user.id, "row.draft");
+    revalidatePath("/sheet/diverge");
+    return;
+  }
   const targets = (rows ?? []).filter((r) => r.value_raw).map((r) => ({ id: r.id, value: r.value_raw as string, target: r.target }));
   // 対象が無ければAIを呼ばない（呼び出し回数の上限を無駄に使わない）
   if (!targets.length) { revalidatePath("/sheet/diverge"); return; }

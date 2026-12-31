@@ -6,26 +6,29 @@ import { revalidatePath } from "next/cache";
 import { requireStage } from "@/server/stageGuard";
 import { draftCounters, type CounterIn } from "@/server/counter";
 import { loadProfileContext } from "@/server/profile";
-import { aiGuard, lastAiError } from "@/server/aiGuard";
+import { aiGuard, lastAiError, noteReadFailure } from "@/server/aiGuard";
 import { MAX, cut, nl } from "@/lib/limits";
 import { decodeCounter, encodeCounter } from "@/lib/history";
 
 type Result = { ok: boolean; error?: string; /** その答えが一覧から消えている（知らせは画面の下に出す） */ gone?: boolean };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
+const NOT_READ = "御社の内容を読み込めなかったため、AIに頼んでいません。いまの答えはそのままです。少し待って、もう一度お試しください。";
 const TAGS = ["fact", "verify", "hypothesis"];
 /** 封の判定に使う印：承認前のAIの答えは仮封（封の対象にしない） */
 const COUNTER_BATCH = 8; // 1回のAI呼び出しで扱うブレーキの枚数
 
 type BrakeRow = { id: string; row_id: string; kind: string; customer_words: string | null; counter_message: string | null; because?: string | null; because_tag?: string | null; counter_by?: string | null; counter_approved_at?: string | null; counter_history: string[] | null; sheet_rows: { value_raw: string | null; experience_value: string | null; experience_value_v1: string | null; status: string } };
 
+/** 読めなかったときは null（「対象のブレーキが無い」と取り違えない） */
 async function loadOpenBrakes(supabase: Awaited<ReturnType<typeof requireStage>>["supabase"], companyId: string) {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("brakes")
     .select("id, row_id, kind, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status, seq, value_raw, experience_value, experience_value_v1)")
     .eq("sheet_rows.company_id", companyId)
     .eq("sheet_rows.status", "active")
     .eq("status", "active")
     .order("created_at");
+  if (error) { console.error("counter.brakes read", error.code); return null; }
   return (data ?? []) as unknown as (BrakeRow & { created_at: string })[];
 }
 
@@ -42,6 +45,12 @@ export async function requestCounterDrafts() {
     loadProfileContext(supabase, company.id),
     supabase.from("activity_log").select("payload").eq("company_id", company.id).in("event", ["counter.draft", "counter.draft.error"]).order("created_at", { ascending: false }).limit(20),
   ]);
+  // 御社の内容（説明・資料・ブレーキ）を読めなかったときは、AIに頼まずに知らせる
+  if (!all || !profile) {
+    await noteReadFailure(supabase, company.id, user.id, "counter.draft");
+    revalidatePath("/sheet/counter");
+    return;
+  }
   // 前にAIへ頼んで返らなかったブレーキは後回し
   const skipped = new Set((past ?? []).flatMap((l) => ((l.payload as { skipped?: string[] } | null)?.skipped ?? [])));
   const pending = all.filter((b) => b.customer_words && !b.counter_message?.trim());
@@ -70,6 +79,7 @@ export async function redraftCounter(formData: FormData): Promise<Result> {
   const { supabase, company, user } = await requireStage("counter");
   const id = String(formData.get("id"));
   const all = await loadOpenBrakes(supabase, company.id);
+  if (!all) { revalidatePath("/sheet/counter"); return { ok: false, error: NOT_READ }; }
   const b = all.find((x) => x.id === id);
   if (!b || !b.customer_words) { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
   // 封をした答え（根拠が事実）は、AIの案で置き換えない（直すときは「直す」から理由を書く）
@@ -77,6 +87,7 @@ export async function redraftCounter(formData: FormData): Promise<Result> {
   // 前の答えは ⑥なぜなら・印ごと履歴に残す（あとで「この答えに戻す」で選び直せるように）
   const history = [...(b.counter_history ?? []), ...(b.counter_message ? [encodeCounter({ c: b.counter_message, b: b.because ?? null, t: b.because_tag ?? null, a: b.counter_by ?? null })] : [])].slice(-5);
   const profile = await loadProfileContext(supabase, company.id);
+  if (!profile) { revalidatePath("/sheet/counter"); return { ok: false, error: NOT_READ }; }
   const drafts = await aiGuard(supabase, company.id, user.id, "counter.draft", () => draftCounters({ companyName: company.name, profile, items: [{ ...toIn(b), avoid: history.map((h) => decodeCounter(h).c) }] }));
   const d = drafts?.find((x) => x.id === id);
   if (!d) {

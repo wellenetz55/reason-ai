@@ -58,8 +58,8 @@ export async function runVagueCheck() {
     supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("row_diagnoses").select("row_id, vague_score, suggestion_value, suggestion_experience, resolved, redraft_history, checked_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
   ]);
-  // いまの組か、これまでのレビュー・決定を読めなかったときは進めない（まだ一度もレビューしていないものとして扱い、「問題なし」の組まで送り直し、前の案の履歴も消してしまうため）
-  if (rowsErr || prevErr) {
+  // 御社の説明・いまの組か、これまでのレビュー・決定を読めなかったときは進めない（まだ一度もレビューしていないものとして扱い、「問題なし」の組まで送り直し、前の案の履歴も消してしまうため）
+  if (!summary || rowsErr || prevErr) {
     console.error("vague_check.run read", rowsErr?.code, prevErr?.code);
     await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run.error", payload: { msg: "review_read" } });
     revalidatePath("/sheet/merge");
@@ -229,8 +229,8 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
     supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history, checked_at, resolved, vague_score").eq("row_id", rowId).maybeSingle(),
   ]);
   if (!row?.value_raw) return failed(NOT_FOUND);
-  // レビューの記録を読めなかったときは、AIに頼まない（記録が無い組として扱い、決めた組を「未決」に戻し、前の案の履歴も消してしまうため）
-  if (dErr) { console.error("vague_check.redraft read", dErr.code); return failed("いまの内容を読み込めなかったため、AIに頼んでいません。少し待って、もう一度お試しください。"); }
+  // 御社の説明かレビューの記録を読めなかったときは、AIに頼まない（記録が無い組として扱い、決めた組を「未決」に戻し、前の案の履歴も消してしまうため）
+  if (dErr || !summary) { console.error("vague_check.redraft read", dErr?.code); return failed("いまの内容を読み込めなかったため、AIに頼んでいません。少し待って、もう一度お試しください。"); }
   // 前のレビューのあとで文が直されていた組か（そのときの案は、直す前の文へのもの）
   const edited = d && Number(d.vague_score) >= 1 ? (await editedAfterReview(supabase, [row], [{ row_id: row.id, checked_at: d.checked_at as string, resolved: d.resolved as string | null }])).has(row.id) : false;
   const prev = histWithCurrent(d?.redraft_history, d?.suggestion_value as string | null, d?.suggestion_experience as string | null);

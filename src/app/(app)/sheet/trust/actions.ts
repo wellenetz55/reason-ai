@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { requireStage } from "@/server/stageGuard";
 import { draftBecause } from "@/server/because";
 import { loadProfileContext } from "@/server/profile";
-import { aiGuard } from "@/server/aiGuard";
+import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { BECAUSE_TYPES } from "@/lib/because";
 import { markOf, movedUnder, unseen } from "@/lib/editBase";
 
@@ -17,10 +17,17 @@ const axisOf = (v: unknown): string | null => BECAUSE_TYPES.find((t) => t.key ==
 export async function requestBecauseDrafts() {
   const { supabase, company, user } = await requireStage("trust");
   // 材料は他のステップと同じ（御社の説明の下書き・資料・適合診断・面談記録も含む）。承認済みの項目だけだと、資料はあるのに根拠が拾えない
-  const [profile, { data: rows }] = await Promise.all([
+  const [profile, { data: rows, error: rowsErr }] = await Promise.all([
     loadProfileContext(supabase, company.id),
     supabase.from("sheet_rows").select("id, value_raw, experience_value, experience_value_v1").eq("company_id", company.id).eq("status", "active").or("because_phrase.is.null,because_phrase.eq.").order("seq").limit(10),
   ]);
+  // 御社の内容（説明・資料・組）を読めなかったときは、AIに頼まずに知らせる
+  if (!profile || rowsErr) {
+    console.error("because.draft read", rowsErr?.code);
+    await noteReadFailure(supabase, company.id, user.id, "because.draft");
+    revalidatePath("/sheet/trust");
+    return;
+  }
   const targets = (rows ?? []).filter((r) => r.value_raw).map((r) => ({ id: r.id, value: r.value_raw as string, experience: r.experience_value ?? r.experience_value_v1 }));
   // 「なぜなら」が空の組が無ければAIを呼ばない（呼び出し回数の上限を無駄に使わない）
   if (!targets.length) { revalidatePath("/sheet/trust"); return; }

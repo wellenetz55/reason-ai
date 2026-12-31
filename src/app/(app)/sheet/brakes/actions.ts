@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { requireStage } from "@/server/stageGuard";
 import { draftBrakes } from "@/server/brakes";
 import { loadProfileContext } from "@/server/profile";
-import { aiGuard } from "@/server/aiGuard";
+import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 import { brakeMark, movedUnder, unseen } from "@/lib/editBase";
 import { encodeCounter } from "@/lib/history";
@@ -20,12 +20,19 @@ const BRAKE_BATCH = 6; // 1回のAI呼び出しで扱う組数（6組×4種類�
 /** ブレーキがまだ無い組（BRAKE_BATCH 組ずつ）に、AIの下書きを付ける */
 export async function requestBrakeDrafts() {
   const { supabase, company, user } = await requireStage("brakes");
-  const [{ data: rows }, { data: existing }, profile, { data: past }] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: existing, error: hasErr }, profile, { data: past }] = await Promise.all([
     supabase.from("sheet_rows").select("id, value_raw, experience_value, experience_value_v1").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("brakes").select("row_id, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id).eq("status", "active"),
     loadProfileContext(supabase, company.id),
     supabase.from("activity_log").select("payload").eq("company_id", company.id).in("event", ["brakes.draft", "brakes.draft.error"]).order("created_at", { ascending: false }).limit(20),
   ]);
+  // 御社の内容（説明・資料・組）を読めなかったときは、AIに頼まずに知らせる（いまのブレーキを読めないまま頼むと、同じ組に下書きが重なって入る）
+  if (!profile || rowsErr || hasErr) {
+    console.error("brakes.draft read", rowsErr?.code, hasErr?.code);
+    await noteReadFailure(supabase, company.id, user.id, "brakes.draft");
+    revalidatePath("/sheet/brakes");
+    return;
+  }
   const has = new Set((existing ?? []).map((b) => b.row_id));
   // 前にAIへ頼んだが1枚も返らなかった組は後回しにする（毎回先頭に来て、後ろの組に進めなくなるのを防ぐ）
   const skipped = new Set((past ?? []).flatMap((l) => ((l.payload as { skipped?: string[] } | null)?.skipped ?? [])));

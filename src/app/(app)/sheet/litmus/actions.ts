@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireStage } from "@/server/stageGuard";
 import { draftLitmus } from "@/server/litmus";
 import { loadProfileContext } from "@/server/profile";
-import { aiGuard } from "@/server/aiGuard";
+import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MARKET_AXES, marketTotal, type AxisKey } from "@/lib/litmus";
 import { MAX, cut } from "@/lib/limits";
@@ -24,11 +24,18 @@ const BATCH = 8;
 /** まだAIの仮判定が無い組（BATCH 組ずつ）に、ニッチの2問と市場フィットの仮判定を付ける */
 export async function requestLitmusDrafts() {
   const { supabase, company, user } = await requireStage("litmus");
-  const [{ data: rows }, { data: niche }, profile] = await Promise.all([
+  const [{ data: rows, error: rowsErr }, { data: niche, error: nicheErr }, profile] = await Promise.all([
     supabase.from("sheet_rows").select("id, value_raw, experience_value, experience_value_v1, because_phrase").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("litmus_niche").select("row_id, ai_note, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     loadProfileContext(supabase, company.id),
   ]);
+  // 御社の内容（説明・資料・組）を読めなかったときは、AIに頼まずに知らせる
+  if (!profile || rowsErr || nicheErr) {
+    console.error("litmus.draft read", rowsErr?.code, nicheErr?.code);
+    await noteReadFailure(supabase, company.id, user.id, "litmus.draft");
+    revalidatePath("/sheet/litmus");
+    return;
+  }
   const done = new Set((niche ?? []).filter((n) => n.ai_note).map((n) => n.row_id));
   const targets = (rows ?? []).filter((r) => r.value_raw && !done.has(r.id)).slice(0, BATCH)
     .map((r) => ({ id: r.id, value: r.value_raw as string, experience: r.experience_value ?? r.experience_value_v1, because: r.because_phrase }));

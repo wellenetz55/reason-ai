@@ -20,10 +20,14 @@ export type Intake = {
   updated_at: string;
 };
 
-/** 適合診断の固定文（メソッド資産。DB の method_fixed_texts: diag_intro / diag_q1 … diag_q7 / diag_guide）を1回で読む */
-export async function loadDiagTexts(): Promise<Record<string, string>> {
+/** 記録を読めなかったとき（strict）。「記録が無い」と取り違えたまま、AIに下書きを書かせない */
+const READ_FAILED = "適合診断の記録を読み込めませんでした。少し待って、もう一度お試しください";
+
+/** 適合診断の固定文（メソッド資産。DB の method_fixed_texts: diag_intro / diag_q1 … diag_q7 / diag_guide）を1回で読む。strict：読めなかったら失敗にする */
+export async function loadDiagTexts(strict = false): Promise<Record<string, string>> {
   const keys = ["diag_intro", "diag_guide", ...Q_KEYS.map((k) => `diag_${k}`)];
-  const { data } = await createAdminClient().from("method_fixed_texts").select("key, body").in("key", keys);
+  const { data, error } = await createAdminClient().from("method_fixed_texts").select("key, body").in("key", keys);
+  if (error && strict) { console.error("intake.texts", error.code); throw new Error(READ_FAILED); }
   return Object.fromEntries((data ?? []).map((r) => [r.key, r.body ?? ""]));
 }
 /** 7問の文面（q1 … q7 のキーで） */
@@ -34,9 +38,10 @@ export async function loadDiagQuestions(): Promise<Record<string, string>> {
 
 const INTAKE_COLS = "company_id, target_kind, target_name, target_note, answers, transcript_name, verdict, verdict_note, held_on, updated_at";
 
-/** 記録を読む（書き起こし本文は withTranscript のときだけ）。表が無い（SQL未実行）ときは missing: true */
-export async function loadIntake(companyId: string, withTranscript = false): Promise<Intake | null> {
-  const { data } = await createAdminClient().from("diagnosis_intakes").select(withTranscript ? INTAKE_COLS + ", transcript" : INTAKE_COLS).eq("company_id", companyId).maybeSingle();
+/** 記録を読む（書き起こし本文は withTranscript のときだけ）。表が無い（SQL未実行）ときは missing: true。strict：読めなかったら失敗にする */
+export async function loadIntake(companyId: string, withTranscript = false, strict = false): Promise<Intake | null> {
+  const { data, error } = await createAdminClient().from("diagnosis_intakes").select(withTranscript ? INTAKE_COLS + ", transcript" : INTAKE_COLS).eq("company_id", companyId).maybeSingle();
+  if (error && strict) { console.error("intake.read", error.code); throw new Error(READ_FAILED); }
   if (!data) return null;
   const row = data as unknown as Partial<Intake>;
   return { ...row, transcript: row.transcript ?? null } as Intake;
@@ -65,15 +70,17 @@ function stripOperatorScript(transcript: string, texts: Record<string, string>):
 /**
  * AI下書きに渡す「適合診断の聞き取り」。
  * 対象の範囲を先に言い、面談の記録（7問の答え・追加で聞いたお客様の発言）と、書き起こしを付ける。
+ * 読めなかったときは失敗にする（「対象」を落とすと、対象外の事業や親会社の話まで御社のこととして書かれるため）。
  * 面談メモ・資料（複数ファイル）の文字も渡す。判定メモと「ベレネッツの気づき」は渡さない。書き起こしからはベレネッツが読み上げた固定文を除く。
  */
 export async function loadIntakeContext(companyId: string, companyName: string, maxTranscript = 40_000): Promise<{ target: string; notes: string; transcript: string; memos: string }> {
-  const [i, texts, { data: files }] = await Promise.all([
-    loadIntake(companyId, true),
-    loadDiagTexts(),
-    // 「お客様に見せてよい」にしたファイルだけ（社内だけのメモはAIに渡さない。SQL 0048 が未実行なら何も渡さない）
+  const [i, texts, { data: files, error: filesErr }] = await Promise.all([
+    loadIntake(companyId, true, true),
+    loadDiagTexts(true),
+    // 「お客様に見せてよい」にしたファイルだけ（社内だけのメモはAIに渡さない）
     createAdminClient().from("diagnosis_intake_files").select("name, text_content").eq("company_id", companyId).eq("shareable", true).not("text_content", "is", null).order("created_at"),
   ]);
+  if (filesErr) { console.error("intake.files", filesErr.code); throw new Error(READ_FAILED); }
   // 面談メモ・資料（複数ファイル）。書き起こしの半分までの分量で渡す
   const memos = (files ?? []).map((f) => `【${f.name}】\n${(f.text_content ?? "").trim()}`).join("\n\n").slice(0, Math.floor(maxTranscript / 2));
   if (!i) return { target: "", notes: "", transcript: "", memos };
