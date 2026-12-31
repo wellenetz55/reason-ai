@@ -5,6 +5,8 @@ import { callAction } from "@/lib/callAction";
 import { ResultForm } from "@/components/ResultForm";
 import { BECAUSE_TYPES } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
+import { Blanks } from "@/components/Blanks";
+import { findBlank } from "@/lib/vague";
 
 type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value: string | null;
@@ -21,6 +23,7 @@ function EditFields({ r, rev }: { r: Row; /** 保存に失敗するたびに変�
   const [type, setType] = useState(r.trust_axis ?? "");
   const [tag, setTag] = useState(r.because_tag ?? "hypothesis");
   const [only, setOnly] = useState(r.because_only_us);
+  const blank = findBlank(exp, bec);
   const sealedB = r.because_by !== "ai" && r.because_tag === "fact" ? "" : undefined;
   return (
     <>
@@ -29,6 +32,7 @@ function EditFields({ r, rev }: { r: Row; /** 保存に失敗するたびに変�
       <label className="block"><span className="text-[11px] text-ink-3">なぜなら</span>
         <textarea name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} maxLength={500} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
       <p className="text-[11px] text-ink-3">それぞれ500字まで</p>
+      {blank && <p className="text-[12px] text-warm leading-relaxed">「{blank}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
       <div className="flex flex-wrap gap-4 items-center text-[13px]">
         <select key={`y${rev}`} name="type" defaultValue={type} onChange={(e) => setType(e.target.value)} className="border-b hairline py-1">
           <option value="">根拠の種類</option>
@@ -55,6 +59,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
         const hasB = !!r.because_phrase;
         const aiB = hasB && r.because_by === "ai";
         const open = editing === r.id;
+        const blank = findBlank(exp, r.because_phrase); // AIが分からず空けた所（【要：実数】など）が残っているか
         return (
           <li key={r.id} className={`py-5 pl-4 tag-line ${hasB ? tagCls[r.because_tag ?? "hypothesis"] : "tag-none"}`}>
             <div className="flex items-start gap-4">
@@ -71,9 +76,9 @@ export function TripleList({ rows }: { rows: Row[] }) {
                   </form>
                 ) : (
                   <>
-                    <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp ?? <span className="text-warm">（体験価値が空です）</span>}</p>
+                    <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp != null ? <Blanks text={exp} /> : <span className="text-warm">（体験価値が空です）</span>}</p>
                     {hasB ? (
-                      <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span>{r.because_phrase}</p>
+                      <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span><Blanks text={r.because_phrase ?? ""} /></p>
                     ) : (
                       <button type="button" data-edit onClick={() => { setErr(null); setEditing(r.id); }} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">なぜなら…？　← 根拠を書くと三連になります</button>
                     )}
@@ -84,6 +89,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                       {r.sealed && <SealBadge label={r.sealed} />}
                       {r.because_only_us && <span className="text-navy font-medium">当社しかありません</span>}
                     </p>
+                    {blank && <p className="text-[12px] text-warm mt-1.5 leading-relaxed">「{blank}」の空欄が残っています。<span data-edit>「直す」を押して、御社の数字や言葉に書き換えてください。</span></p>}
                     <div className="mt-2 flex flex-wrap gap-1">
                       <button type="button" data-edit className="btn-text" onClick={() => { setErr(null); setEditing(r.id); }}>直す</button>
                       {aiB && (
