@@ -12,6 +12,7 @@ import { notifyOperators } from "@/server/notify";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { editedAfterReview } from "@/server/reviewedText";
+import { movedUnder, unseen } from "@/lib/editBase";
 
 /**
  * 「まとめて絞る」が一通り終わった（レビュー済みで未対応の組が0）なら、ベレネッツに
@@ -115,8 +116,8 @@ export async function runVagueCheck() {
   revalidatePath("/sheet/diverge");
 }
 
-/** moved：組が別の状態に変わり、押した場所（編集欄）が一覧から消えるとき */
-type Result = { ok: boolean; error?: string; moved?: boolean };
+/** moved：組が別の状態に変わり、押した場所（編集欄）が一覧から消えるとき。now：開いているあいだに文が変わっていて保存しなかったとき、いま保存されている文 */
+type Result = { ok: boolean; error?: string; moved?: boolean; now?: { v: string; e: string } };
 const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
 const NOT_FOUND = "この組が見つかりませんでした。画面を読み込み直してください。";
 /** できなかった操作の終わり方：画面を描き直し（送信中の表示を残さない）、理由を返す */
@@ -140,6 +141,16 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
   // AIの案に置き換えて決定にしない。下でレビュー行を作る前に止める（作ると「AIは問題なし」と同じ形の行が残るため）
   const fAfter = formData.get("after");
   if (action === "accept" && fAfter != null && !nl(String(fAfter)).trim()) return fail("「御社は」を空にはできません。");
+  // 画面で見ていた文が、別の画面（STEP 1 の「直す」など）で変わっていたら、見ていない文を上書きしない・決めない。封の理由を確かめる前に見る（sealRetry は画面を移すため、書いた文が消える）
+  const now = { v: row.value_raw ?? "", e: row.experience_value_v1 ?? "" };
+  if (formData.get("editing")) {
+    const e1 = nl(String(formData.get("after_experience") ?? "")).trim();
+    // 体験価値を空で送ると元の文のままになるので、空のときは「お客様は」の変化では止めない
+    if (movedUnder(formData.get("base_v"), now.v, cut(String(fAfter ?? "").trim(), MAX.value)) || (e1 && movedUnder(formData.get("base_e"), now.e, cut(e1, MAX.value))))
+      return { ...fail(`編集欄を開いているあいだに、この組の文が別の画面で変わっていたため、まだ保存していません。\nいま保存されている文：御社は「${now.v}」　だから、お客様は「${now.e || "（空）"}」\n上の欄の文はそのまま残しています（元の文のままだった欄だけ、いまの文に入れ替えました）。もう一度押すと、上の欄の内容で決定します。`), now };
+  } else if (unseen(formData.get("base_v"), now.v) || unseen(formData.get("base_e"), now.e)) {
+    return fail(`この組の文は、別の画面で先に変わっていたため、まだ何も変えていません。\nいまの文：御社は「${now.v}」　だから、お客様は「${now.e || "（空）"}」\nいまの文を確かめてから、もう一度お選びください。`);
+  }
   // 辞書の印だけでAIのレビュー行が無い組でも決められるよう、レビュー行が無ければ、決めるときに作る。
   // 行の保存が済んでから作る（先に作ると、保存に失敗したとき「AIは問題なし」と同じ形の行だけが残り、組が一覧から外れるため）
   const d = d0 as { suggestion_value?: string | null; suggestion_experience?: string | null } | null;
