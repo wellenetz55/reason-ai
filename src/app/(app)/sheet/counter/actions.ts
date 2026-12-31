@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealCheck, isSealed } from "@/server/seals";
+import { SEAL_NEEDS_REASON, SEAL_ADMIN_ONLY, sealCheck, isSealed } from "@/server/seals";
 import { sealTag } from "@/lib/seals";
 import { isMember } from "@/lib/session";
 import { revalidatePath } from "next/cache";
@@ -125,14 +125,14 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
     const textChanged = nl(counter) !== nl(b.counter_message) || nl(because) !== nl(b.because);
     const savedTag = isMember(profile) && tag === "fact" ? (sealTag(b) === "fact" && b.because_tag === "fact" && !textChanged ? "fact" : "verify") : TAGS.includes(tag) ? tag : "hypothesis";
     // メンバーの修正は担当者の承認待ちに戻るため、封をした答えをメンバーが変えると記録なしで封が外れる。封をした答えはメンバーには変えさせない
-    if (isMember(profile) && (textChanged || savedTag !== (b.because_tag ?? "hypothesis")) && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) sealRetry("/sheet/counter", "member");
+    if (isMember(profile) && (textChanged || savedTag !== (b.because_tag ?? "hypothesis")) && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return { ok: false, error: SEAL_ADMIN_ONLY }; }
     // 封（確認セッション②）：根拠が「事実」の答えは、変えるときに理由が要る（理由と変更前後を記録）
     const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [
       { column: "brakes.counter_message", rowId: b.row_id, createdAt: b.created_at, before: b.counter_message, after: counter, tag: sealTag(b) },
       { column: "brakes.because", rowId: b.row_id, createdAt: b.created_at, before: b.because, after: because, tag: sealTag(b) },
       { column: "brakes.because_tag", rowId: b.row_id, createdAt: b.created_at, before: b.because_tag, after: savedTag, tag: sealTag(b) },
     ] });
-    if (!seal.ok) sealRetry("/sheet/counter");
+    if (!seal.ok) { revalidatePath("/sheet/counter"); return { ok: false, error: SEAL_NEEDS_REASON }; }
     // 直す前の答えも履歴に残す（直したあとで、前の答えに戻したくなったとき用）
     const changed = !!b.counter_message && (nl(b.counter_message) !== counter || nl(b.because) !== because);
     const history = changed ? [...((b.counter_history as string[] | null) ?? []), encodeCounter({ c: b.counter_message as string, b: (b.because as string | null) ?? null, t: (b.because_tag as string | null) ?? null, a: (b.counter_by as string | null) ?? null })].slice(-5) : undefined;

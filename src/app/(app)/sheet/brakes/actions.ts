@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealCheck, isSealed } from "@/server/seals";
+import { SEAL_NEEDS_REASON, sealCheck, isSealed } from "@/server/seals";
 import { sealTag } from "@/lib/seals";
 import { isMember } from "@/lib/session";
 import { revalidatePath } from "next/cache";
@@ -106,7 +106,7 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
         { column: "brakes.because", rowId: b.row_id, createdAt: b.created_at, before: b.because as string | null, after: "", tag: t },
       ] : []),
     ] });
-    if (!seal.ok) sealRetry("/sheet/brakes");
+    if (!seal.ok) { revalidatePath("/sheet/brakes"); return { ok: false, error: SEAL_NEEDS_REASON }; }
     recordSeal = seal.record;
     const source = String(formData.get("source") || "own");
     const tag = String(formData.get("tag") || "hypothesis");

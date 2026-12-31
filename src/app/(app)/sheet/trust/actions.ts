@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealCheck, isSealed } from "@/server/seals";
+import { SEAL_NEEDS_REASON, SEAL_ADMIN_ONLY, sealCheck, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
 import { MAX, cut, nl } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
@@ -95,7 +95,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
       // 体験価値（STEP 5）がまだ空なら、STEP 1 の文を下地に出しているだけなので「変えた」とは見ない（封の確認と同じ）
       const expChanged = nl(row.experience_value).trim() !== "" && nl(exp) !== nl(row.experience_value);
       const becChanged = nl(because) !== nl(row.because_phrase) || (tagAfter !== (row.because_tag ?? "hypothesis") && tag !== (row.because_tag ?? "hypothesis"));
-      if ((expChanged && (await isSealed(supabase, company.id, "sheet_rows.experience_value", row.created_at))) || (becChanged && (await isSealed(supabase, company.id, "sheet_rows.because_phrase", row.created_at, sealTagNow)))) sealRetry("/sheet/trust", "member");
+      if ((expChanged && (await isSealed(supabase, company.id, "sheet_rows.experience_value", row.created_at))) || (becChanged && (await isSealed(supabase, company.id, "sheet_rows.because_phrase", row.created_at, sealTagNow)))) { revalidatePath("/sheet/trust"); return { ok: false, error: SEAL_ADMIN_ONLY }; }
     }
     // 封（確認セッション②）：磨いた体験価値と、根拠が「事実」のなぜなら は、変えるときに理由が要る
     const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [
@@ -103,7 +103,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
       { column: "sheet_rows.because_phrase", rowId, createdAt: row.created_at, before: row.because_phrase, after: because, tag: row.because_by === "ai" ? "hypothesis" : row.because_tag ?? "hypothesis" } /* 承認前のAIの下書きは仮封 */,
       { column: "sheet_rows.because_tag", rowId, createdAt: row.created_at, before: row.because_tag, after: ["fact", "verify", "hypothesis"].includes(tag) ? tag : "hypothesis", tag: row.because_by === "ai" ? "hypothesis" : row.because_tag ?? "hypothesis" } /* 承認前のAIの下書きは仮封 */,
     ] });
-    if (!seal.ok) sealRetry("/sheet/trust");
+    if (!seal.ok) { revalidatePath("/sheet/trust"); return { ok: false, error: SEAL_NEEDS_REASON }; }
     recordSeal = seal.record;
     patch.experience_value = exp || null;
     patch.because_phrase = because || null;

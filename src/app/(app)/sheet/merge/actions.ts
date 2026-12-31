@@ -1,5 +1,5 @@
 "use server";
-import { sealRetry, sealCheck, isSealed } from "@/server/seals";
+import { SEAL_NEEDS_REASON, sealCheck, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
 import { MAX, cut, nl } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
@@ -141,7 +141,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
   // AIの案に置き換えて決定にしない。下でレビュー行を作る前に止める（作ると「AIは問題なし」と同じ形の行が残るため）
   const fAfter = formData.get("after");
   if (action === "accept" && fAfter != null && !nl(String(fAfter)).trim()) return fail("「御社は」を空にはできません。");
-  // 画面で見ていた文が、別の画面（STEP 1 の「直す」など）で変わっていたら、見ていない文を上書きしない・決めない。封の理由を確かめる前に見る（sealRetry は画面を移すため、書いた文が消える）
+  // 画面で見ていた文が、別の画面（STEP 1 の「直す」など）で変わっていたら、見ていない文を上書きしない・決めない。封の理由を確かめる前に見る
   const now = { v: row.value_raw ?? "", e: row.experience_value_v1 ?? "" };
   if (formData.get("editing")) {
     const e1 = nl(String(formData.get("after_experience") ?? "")).trim();
@@ -176,7 +176,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
       { column: "sheet_rows.experience_value_v1", rowId, createdAt: row.created_at, before: row.experience_value_v1, after: afterExp },
       ...(afterExp !== cut(nl(row.experience_value_v1).trim(), MAX.value) ? [{ column: "sheet_rows.experience_value", rowId, createdAt: row.created_at, before: row.experience_value, after: afterExp }] : []),
     ] });
-    if (!ok) sealRetry("/sheet/merge");
+    if (!ok) return fail(SEAL_NEEDS_REASON);
     const expChanged = afterExp !== cut(nl(row.experience_value_v1).trim(), MAX.value); // 保存済みの側も、入力と同じ形（前後の空白なし・上限の長さ）にそろえて比べる
     // 文を保存できなかったとき（失敗、または1行も変わらなかった）は、決定にしない（元の文のまま「決めた組」へ移り、書いた文が消えるため）
     const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ value_raw: after, experience_value_v1: afterExp || null, ...(expChanged ? { experience_value: afterExp || null } : {}), created_by: "customer" }).eq("id", rowId).select("id");

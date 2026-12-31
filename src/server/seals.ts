@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sealOn, type Seal } from "@/lib/seals";
 import { cut, nl } from "@/lib/limits";
-import { redirect } from "next/navigation";
 
 /** その会社の封（新しい順） */
 export async function loadSeals(supabase: SupabaseClient, companyId: string): Promise<Seal[]> {
@@ -57,10 +56,12 @@ export async function isSealed(supabase: SupabaseClient, companyId: string, colu
   return !!sealOn(await loadSeals(supabase, companyId), column, createdAt, tag);
 }
 
-/** 封をした言葉に理由が無く保存しなかったとき、その画面に戻して合図を出す（黙って何も起きないように） */
-export function sealRetry(path: string, kind: "reason" | "member" | "save" = "reason"): never {
-  redirect(`${path}?seal_retry=${kind === "reason" ? "1" : kind}`);
-}
+/**
+ * 封をした言葉を保存しなかったときに返す理由。別の画面へ送る（redirect）と、同じ画面でも作り直され、開いている編集欄の書いた文がすべて消えるので、
+ * 呼び出し側は画面を描き直して（revalidatePath）この文を返し、編集欄を残す（描き直しで、理由の欄も出る）
+ */
+export const SEAL_NEEDS_REASON = "まだ保存していません。確認セッションで封をした言葉なので、文を変えるときは「変更の理由」が必要です。理由を書いてから、もう一度押してください。";
+export const SEAL_ADMIN_ONLY = "まだ保存していません。確認セッションで封をした言葉は、担当者（主担当）の方だけが変えられます。変えたいときは、書いた文を写して、担当者の方にお伝えください。";
 
 /**
  * 理由の入力なしに、決まった理由で封の変更を記録する（証拠がそろって「事実」に変えたときなど）。
