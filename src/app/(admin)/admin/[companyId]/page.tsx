@@ -80,6 +80,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
   return (
     <div>
       <ClearQuery keys={["member_ok", "member_error", "link_error", "hw_ok", "hw_error", "status_error", "status_ok"]} />
+      {statusError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{statusError}</p>}
       {statusOk && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{statusOk}</p>}
       {Object.entries(ADVANCE_AFTER_MEETING).map(([kind, rule]) => rule.from.includes(c.status) && (meetings ?? []).some((m) => m.kind === kind && m.held_at) ? (
         <form key={kind} action={setStatus} className="mt-4 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-5 py-4 max-w-[44em] flex flex-wrap items-center gap-3">
@@ -282,7 +283,6 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
             )}
           </div>
         )}
-        {statusError && <p className="text-xs text-warm mt-2">{statusError}</p>}
       </section>
 
 

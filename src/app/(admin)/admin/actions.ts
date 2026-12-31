@@ -178,13 +178,15 @@ export async function createMeeting(formData: FormData) {
   const url = safeMeetingUrl(String(formData.get("meeting_url") || "")) ?? "";
   if (!companyId || !local || !(MEETING_KINDS as readonly string[]).includes(kind)) return;
   const scheduledAt = new Date(`${local}:00+09:00`).toISOString();
-  await supabase.from("company_meetings").insert({
+  const { error } = await supabase.from("company_meetings").insert({
     company_id: companyId,
     kind,
     scheduled_at: scheduledAt,
     meeting_url: url || null,
     created_by: user.id,
   });
+  // 登録できていないのに要対応を済みにすると、日程を決める番だと気づけなくなる
+  if (error) { console.error("createMeeting", error.message); redirect(`/admin/${companyId}?status_error=${encodeURIComponent("面談を登録できませんでした。少し待って、もう一度「面談を追加」を押してください")}`); }
   // 確認セッション①を登録したら「日程を決める番」のアラートは済み
   if (kind === "session1") await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "step2_done" });
   // 同じ種類の「別日を希望」は、新しい候補を登録した時点で済み
@@ -206,7 +208,9 @@ export async function updateMeeting(formData: FormData) {
   if (local) patch.scheduled_at = new Date(`${local}:00+09:00`).toISOString();
   if (formData.get("held") === "1") patch.held_at = new Date().toISOString();
   if (formData.get("unheld") === "1") patch.held_at = null; // 押し間違いを戻す（記録はそのまま残る）
-  await supabase.from("company_meetings").update(patch).eq("id", id);
+  const { error } = await supabase.from("company_meetings").update(patch).eq("id", id);
+  // 保存できていないのに、要対応を済みにしたり会社の状態を進めたりしない
+  if (error) { console.error("updateMeeting", error.message); redirect(`/admin/${companyId}?status_error=${encodeURIComponent("面談を保存できませんでした。何も変わっていません。少し待って、もう一度お試しください")}`); }
   // キックオフの日時を動かしたら、お客様が選んだ日（診断結果の chosen_date）も新しい日時にそろえる（ホームと次の面談の表示が食い違わないように）
   if (own.kind === "kickoff" && patch.scheduled_at && new Date(patch.scheduled_at as string).getTime() !== new Date(own.scheduled_at as string).getTime()) {
     await supabase.from("diagnosis_results").update({ chosen_date: patch.scheduled_at }).eq("company_id", companyId).eq("chosen_date", own.scheduled_at as string); // 選んだ日がこの面談の日だったときだけ
