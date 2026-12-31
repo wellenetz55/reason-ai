@@ -65,8 +65,13 @@ export async function saveDiagnosis(formData: FormData) {
   if (!se && dates.length) await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "dates_declined", kind: "kickoff" });
   if (se) redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent("保存できませんでした" + (/summary/.test(se.message) ? "（SQL 0025 が未実行の可能性があります）" : "") + "：" + se.message)}`);
   // 面談で聞いた「一言」は Q1 before としても固定（空にしたら消す）
-  await supabase.from("company_profile_summary").upsert({ company_id: companyId, q1_before: strip(s(formData, "one_liner_before"), []) || null, updated_at: new Date().toISOString() });
+  const { error: qe } = await supabase.from("company_profile_summary").upsert({ company_id: companyId, q1_before: strip(s(formData, "one_liner_before"), []) || null, updated_at: new Date().toISOString() });
   revalidatePath(`/admin/${companyId}/diagnosis`);
+  // 写せないと、お客様の STEP 0 とAIの下書きの材料に、前の「一言」（または空）が残る
+  if (qe) {
+    console.error("saveDiagnosis.q1_before", qe.code);
+    redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent(`診断結果は保存しましたが、「一言」を、お客様の STEP 0 の説明に反映できませんでした。少し待って、もう一度保存してください${dropped.length ? `。また、次の入力は使われていません：${dropped.join("／")}` : ""}`)}`);
+  }
   if (dropped.length) redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent(`保存しましたが、次の入力は使われていません：${dropped.join("／")}`)}`);
   redirect(`/admin/${companyId}/diagnosis?notice=${encodeURIComponent("保存しました")}`);
 }
