@@ -143,7 +143,10 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "fix", before_text: b.counter_message, after_text: counter, reviewer_id: user.id });
   } else if (action === "approve") {
     // 画面で見ていた答えと、いまの答えが違う（別のタブでAIの別案などに変わった）ときは承認しない
-    if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message)) { revalidatePath("/sheet/counter"); return { ok: false, error: "この答えは、別の画面で先に変わっていたため、承認していません。いま出ている答えを確かめて、まだ承認していないときは、もう一度「このままでよい」を押してください。" }; }
+    // 「なぜなら」とその印も同じ（更新前の画面から届いたときは、欄が無いので確かめない）
+    const becMoved = formData.has("shown_because") && nl(String(formData.get("shown_because"))) !== nl(b.because);
+    const tagMoved = formData.has("shown_tag") && String(formData.get("shown_tag")) !== (b.because_tag ?? "hypothesis");
+    if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message) || becMoved || tagMoved) { revalidatePath("/sheet/counter"); return { ok: false, error: "この答え（「なぜなら」と根拠の印を含みます）は、別の画面で先に変わっていたため、承認していません。いま出ている答えを確かめて、まだ承認していないときは、もう一度「このままでよい」を押してください。" }; }
     // 保存できなかったとき（失敗、または1行も変わらなかった）は、承認したことにしない。見直しの記録・操作の記録も残さない
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_approved_at: new Date().toISOString() }).eq("id", id).select("id");
     if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
