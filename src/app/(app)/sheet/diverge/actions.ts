@@ -8,6 +8,7 @@ import { requireStage } from "@/server/stageGuard";
 import { draftRows, draftExperiences, FACETS, type FacetKey } from "@/server/sheet";
 import { aiGuard } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
+import type { KeepResult } from "@/components/KeepForm";
 
 type Sb = Awaited<ReturnType<typeof requireStage>>["supabase"];
 async function nextSeq(supabase: Sb, companyId: string) {
@@ -38,7 +39,8 @@ function stayOnFacet(formData: FormData, facet: FacetKey): void {
   if (!formData.get("pinned")) redirect(`/sheet/diverge?facet=${facet}`, RedirectType.replace);
 }
 
-export async function addRow(formData: FormData) {
+/** 1組足す。足せなかったときは理由を返し、書いた文は欄に残す（KeepForm）。足せたことは画面のお知らせ（lastRowNotice）が出す */
+export async function addRow(formData: FormData): Promise<KeepResult> {
   const { supabase, company, user } = await requireStage("diverge");
   const value = cut(String(formData.get("value") || "").trim(), MAX.value);
   const facetIn = String(formData.get("facet") || "functional");
@@ -47,11 +49,14 @@ export async function addRow(formData: FormData) {
   const target = cut(String(formData.get("target") || "").trim(), MAX.target) || null;
   const experience = cut(String(formData.get("experience") || "").trim(), MAX.value) || null;
   // 空白だけのときは足さない（画面側の入力チェックで先に止まる）。早く戻るときも画面を描き直す（送信中の表示が残らないように）
-  if (!value) { revalidatePath("/sheet/diverge"); return; }
+  if (!value) { revalidatePath("/sheet/diverge"); return { ok: false, error: "「御社は、」の欄を入力してください（空白だけでは足せません）。" }; }
   const seq = await insertRow(supabase, company.id, { value_raw: value, experience_value_v1: experience, facet, round, target, created_by: "customer" });
+  // 足せなかったことも記録する（少し前に足した行の「足しました」のお知らせを、続けて出さないため）
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.add", payload: { seq, facet } });
   revalidatePath("/sheet/diverge");
+  if (seq === null) return { ok: false, error: "足せませんでした。書いた文は欄に残しています。少し待って、もう一度「1組足す」を押してください。続くときは「エラーレポート」からお知らせください。" };
   stayOnFacet(formData, facet);
+  return { ok: true };
 }
 
 /** 行の承認・直す・保留・確定。結果を画面に返し、できなかったときはその組の下に理由を出す（「直す」では編集欄を閉じない） */

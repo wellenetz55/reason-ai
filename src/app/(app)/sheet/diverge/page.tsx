@@ -10,6 +10,7 @@ import { requireCustomer } from "@/lib/session";
 import { FACETS, facetForToday, loadFacetPrompt } from "@/server/sheet";
 import { loadFixedText } from "@/server/ai/client";
 import { addRow, requestDraft, requestExperienceDrafts } from "./actions";
+import { KeepForm } from "@/components/KeepForm";
 import { RowList } from "@/components/RowList";
 import { FacetBars } from "@/components/FacetBars";
 import { StepGuide } from "@/components/StepGuide";
@@ -91,7 +92,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
 
         {fixed && <p className="mt-6 text-sm text-ink-2 leading-relaxed border-l-2 hairline pl-4 max-w-[40em] whitespace-pre-line">{fixed}</p>}
 
-        <form action={addRow} className="mt-6 max-w-[880px]">
+        <KeepForm action={addRow} className="mt-6 max-w-[880px]" noticeClassName="mt-3 max-w-[40em]">
           <input type="hidden" name="facet" value={facet.key} />
           <input type="hidden" name="round" value={round} />
           <input type="hidden" name="pinned" value={chosen ? "1" : ""} />
@@ -117,11 +118,11 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
           {!tpl?.helper_examples?.trim() && (
             <p className="mt-3 text-[12px] text-ink-3 leading-relaxed max-w-[44em]">書き方の例：御社は「見積もりを、ご依頼の当日に出すことができる」。だから、お客様は「社内の検討を止めずに進められると感じることができる」。　小さなこと・当たり前に思えることで構いません。</p>
           )}
-        </form>
+        </KeepForm>
 
         <AiNotice message={aiErr} />
         {done && (
-          <p role="status" className={`mt-3 rounded-[var(--radius)] px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em] ${done.failed ? "bg-warm-soft" : "bg-navy-soft"}`}>
+          <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">
             {done.text}{done.seq ? <a href={`#row-${done.seq}`} className="ml-2 underline underline-offset-4 whitespace-nowrap">その行を見る</a> : null}
           </p>
         )}
