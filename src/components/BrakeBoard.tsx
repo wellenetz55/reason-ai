@@ -113,7 +113,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                                 <div className="flex flex-wrap gap-x-3 mt-1">
                                   <button type="button" data-edit className="btn-text text-xs" onClick={() => edits.open(b.id)}>直す</button>
                                   {!ok && <ResultForm action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={b.customer_words ?? ""} /><input type="hidden" name="shown_mark" value={brakeMark(b.source_tag, b.evidence_tag)} /><button className="btn-text text-xs" type="submit">承認</button></ResultForm>}
-                                  {!b.sealed && <ResultForm action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs text-ink-3" type="submit">外す</button></ResultForm>}
+                                  {!b.sealed && <ResultForm done="ブレーキを外しました。この組の下の「外したブレーキ」から戻せます。" action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs text-ink-3" type="submit">外す</button></ResultForm>}
                                 </div>
                               </>
                             )}
@@ -142,7 +142,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                   {dropped.map((b) => (
                     <li key={b.id} className="flex flex-wrap items-center gap-x-3">
                       <span className="line-through">{BRAKE_KINDS.find((k) => k.key === b.kind)?.label}：{b.customer_words}</span>
-                      {b.sealed ? <span className="text-[11px] text-navy">{b.sealed}の封の時点で外していたため、戻せません</span> : <ResultForm action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="restore" /><button className="btn-text text-xs" type="submit">戻す</button></ResultForm>}
+                      {b.sealed ? <span className="text-[11px] text-navy">{b.sealed}の封の時点で外していたため、戻せません</span> : <ResultForm done={`ブレーキを「${BRAKE_KINDS.find((k) => k.key === b.kind)?.label ?? ""}」の欄に戻しました。`} action={saveBrakeWithResult}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="restore" /><button className="btn-text text-xs" type="submit">戻す</button></ResultForm>}
                     </li>
                   ))}
                 </ul>
