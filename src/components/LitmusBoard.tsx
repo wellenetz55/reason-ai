@@ -89,7 +89,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                         const opv = num(o?.[ax.key]);
                         return (
                           <tr key={ax.key}>
-                            <td className="py-1.5 pr-2"><span title={ax.hint}>{ax.label}</span></td>
+                            <td className="py-1.5 pr-2">{ax.label}<span className="block text-[11px] text-ink-3 leading-snug">{ax.hint}</span></td>
                             <td className="py-1.5 whitespace-nowrap">
                               <MarkSelect name={ax.key} saved={cur === null ? "" : String(cur)} label={ax.label} />
                             </td>
