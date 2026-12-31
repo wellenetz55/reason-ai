@@ -9,6 +9,7 @@ import { isStep0Ready, loadNowStep } from "@/server/gates";
 import { ReasonLogo, OperatedBy } from "@/components/Brand";
 import { APP_VERSION } from "@/lib/version";
 import { PendingBar } from "@/components/PendingBar";
+import { ResultNotice } from "@/components/ResultForm";
 import { SealRetryNotice } from "@/components/SealRetryNotice";
 import { Bug } from "lucide-react";
 import { Suspense } from "react";
@@ -85,6 +86,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex-1 flex flex-col md:flex-row min-h-screen">
       <PendingBar stamp={Date.now()} />
+      <ResultNotice />
       <Suspense fallback={null}><SealRetryNotice /></Suspense>
       <RouteTracker />
       <SideNav brand={<Link href="/" className="block"><ReasonLogo width={180} /></Link>}>
