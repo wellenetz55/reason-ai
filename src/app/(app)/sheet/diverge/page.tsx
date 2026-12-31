@@ -13,6 +13,8 @@ import { addRow, requestDraft, requestExperienceDrafts } from "./actions";
 import { KeepForm } from "@/components/KeepForm";
 import { RowList } from "@/components/RowList";
 import { FacetBars } from "@/components/FacetBars";
+import { FacetLink } from "@/components/FacetLink";
+import { PinFacet } from "@/components/PinFacet";
 import { StepGuide } from "@/components/StepGuide";
 import { loadSeals } from "@/server/seals";
 import { sealOn, SEAL_LABEL } from "@/lib/seals";
@@ -55,6 +57,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
 
   return (
     <div>
+      {!chosen && <PinFacet facet={facet.key} />}
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-8">
         <div>
           <h1 className="serif text-[28px] leading-tight">提供価値・体験価値を出す</h1>
@@ -81,9 +84,9 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
         <p className="text-xs text-ink-3">面（問いの角度）を選ぶ · {round}周目{facet.key === rec.facet.key ? "（まだ組が少ない面をおすすめしています）" : "（● は、まだ組が少ないおすすめの面です）"}</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {FACETS.map((f) => (
-            <a key={f.key} href={`/sheet/diverge?facet=${f.key}`} className={`rounded-full border px-3 py-1 text-[13px] ${f.key === facet.key ? "bg-navy border-navy text-on-accent" : "border-hair text-ink-2 hover:text-ink"}`}>
+            <FacetLink key={f.key} href={`/sheet/diverge?facet=${f.key}`} current={f.key === facet.key} className={`rounded-full border px-3 py-1 text-[13px] ${f.key === facet.key ? "bg-navy border-navy text-on-accent" : "border-hair text-ink-2 hover:text-ink"}`}>
               {f.label} <span className="num opacity-70">{byFacet[f.key] ?? 0}</span>{f.key === rec.facet.key && f.key !== facet.key ? <span className="ml-1 text-warm">●</span> : null}
-            </a>
+            </FacetLink>
           ))}
         </div>
         <h2 className="serif text-[22px] mt-4">{facet.label}</h2>
