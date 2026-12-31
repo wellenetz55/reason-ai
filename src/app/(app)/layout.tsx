@@ -25,7 +25,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // 契約前（適合診断済み）はキックオフ以外の面談を見せない。枠は残して「——」
   let meetingQ = supabase.from("company_meetings").select("kind, scheduled_at, meeting_url").eq("company_id", company.id).is("held_at", null).gte("scheduled_at", new Date(Date.now() - 3 * 3600_000).toISOString());
   if (company.status === "diagnosed") meetingQ = meetingQ.eq("kind", "kickoff");
-  const [{ data: openHw, error: openHwErr }, { data: upcomingMeetings }, { data: progress, error: progressErr }, { data: diag }, { count: hwTotal }, { data: heldKickoff }, { data: allMeetings }] = await Promise.all([
+  const [{ data: openHw, error: openHwErr }, { data: upcomingMeetings, error: upcomingErr }, { data: progress, error: progressErr }, { data: diag }, { count: hwTotal }, { data: heldKickoff }, { data: allMeetings, error: allMeetingsErr }] = await Promise.all([
     supabase.from("homeworks").select("id, title, due_at").eq("company_id", company.id).eq("status", "open").order("due_at"),
     meetingQ.order("scheduled_at").limit(8),
     supabase.from("v_divergence_progress").select("pair_count").eq("company_id", company.id).maybeSingle(),
@@ -34,6 +34,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     supabase.from("company_meetings").select("id").eq("company_id", company.id).eq("kind", "kickoff").not("held_at", "is", null).limit(1).maybeSingle(),
     supabase.from("company_meetings").select("kind, scheduled_at, held_at").eq("company_id", company.id).neq("kind", "internal").order("scheduled_at"),
   ]);
+  if (upcomingErr || allMeetingsErr) console.error("layout meetings", upcomingErr?.code, allMeetingsErr?.code);
   // 左メニューの面談の印：種類ごとに「済」があれば済、無ければ一番近い予定
   const meetingMarks: Record<string, { at: string | null; held: boolean; candidates?: number }> = {};
   const recentCut = Date.now() - 3 * 3600_000;
@@ -143,7 +144,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           </nav>
         ) : (
           <>
-            {!["locked", "cancelled"].includes(company.status) && <NavRail stages={stages} meetings={meetingMarks} />}
+            {!["locked", "cancelled"].includes(company.status) && <NavRail stages={stages} meetings={meetingMarks} meetingsFailed={!!allMeetingsErr} />}
             {diag && (
               <Link href="/diagnosis" className="mt-4 block text-[12px] text-ink-2 hover:text-ink border-t hairline pt-3">
                 適合診断の結果<span className="text-ink-3">（初回ヒアリング）</span> →
@@ -175,7 +176,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           ) : (
             <div className="rounded-[var(--radius)] bg-warm-soft px-4 py-3 -mx-1">
               <p className="text-[11px] font-semibold tracking-wide text-warm">次の面談</p>
-              <p className="num text-[17px] font-semibold text-ink-3 mt-1 leading-tight">——</p>
+              {upcomingErr ? <p className="text-[12px] text-ink-2 mt-1 leading-relaxed">日程を読み込めませんでした。少し待って、画面を読み込み直してください。</p> : <p className="num text-[17px] font-semibold text-ink-3 mt-1 leading-tight">——</p>}
             </div>
           )}
           <div className="pt-2"><SignOutButton /></div>

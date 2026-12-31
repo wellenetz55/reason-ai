@@ -9,6 +9,8 @@ import { chooseMeeting, requestOtherDates } from "@/app/(app)/meetings/actions";
  */
 export function MeetingNextBlock({ m, done, before, about = "絞った言葉を、ベレネッツと画面を見ながら一緒に確認します。この面談のあと、ベレネッツが次のステップを開きます。" }: { m: M; done: boolean; before: string; about?: string }) {
   if (m.held) return null;
+  // 予定を読めなかったときは、「まだ日程が無い」「次は面談」と言い切らない（実施済みのこともあるため）
+  if (m.failed) return <p role="alert" className="mt-14 rounded-md border border-warm bg-warm-soft px-4 py-3 text-[13px] leading-relaxed max-w-[44em]">{m.label}の予定を読み込めませんでした。少し待って、画面を読み込み直してください。続くときは「エラーレポート」からお知らせください。</p>;
   return (
     <section className={`mt-14 rounded-md border px-6 py-6 ${done ? "border-warm bg-warm-soft" : "hairline bg-paper-2"}`}>
       <p className="text-[11px] tracking-[0.12em] font-semibold text-warm">次は、ベレネッツとの面談</p>
