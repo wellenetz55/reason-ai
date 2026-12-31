@@ -84,12 +84,12 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
       {statusError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{statusError}</p>}
       {statusOk && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{statusOk}</p>}
       {Object.entries(ADVANCE_AFTER_MEETING).map(([kind, rule]) => rule.from.includes(c.status) && (meetings ?? []).some((m) => m.kind === kind && m.held_at) ? (
-        <form key={kind} action={setStatus} className="mt-4 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-5 py-4 max-w-[44em] flex flex-wrap items-center gap-3">
+        <ResultForm key={kind} action={setStatus} className="mt-4 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-5 py-4 max-w-[44em] flex flex-wrap items-center gap-3">
           <input type="hidden" name="company_id" value={c.id} />
           <input type="hidden" name="status" value={rule.to} />
           <p className="text-sm flex-1 min-w-[260px]"><span className="font-semibold text-warm">{MEETING_LABEL[kind]}は実施済ですが、状態が「{STATUS_LABEL[c.status]}」のままです。</span>お客様側では次のステップがまだ開いていません。</p>
           <button className="btn-primary" type="submit">「{STATUS_LABEL[rule.to]}」に進める</button>
-        </form>
+        </ResultForm>
       ) : null)}
       <h1 className="serif text-[28px] leading-tight">{c.name}</h1>
       <p className="text-sm text-ink-2 mt-1">{STATUS_LABEL[c.status]} · <Link href={`/admin/${c.id}/intake`} className="underline underline-offset-4 hover:text-ink">適合診断の記録</Link> · <Link href={`/admin/${c.id}/diagnosis`} className="underline underline-offset-4 hover:text-ink">適合診断の結果を書く</Link> · <Link href={`/admin/${c.id}/litmus`} className="underline underline-offset-4 hover:text-ink">選ばれる理由を見極める（採点・順位）</Link> · <Link href={`/admin/${c.id}/seals`} className="underline underline-offset-4 hover:text-ink">封</Link></p>
@@ -117,7 +117,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
               <li key={a.id} className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>{alertText(a)}</span>
                 <span className="num text-xs text-ink-3">{fmtMeeting(a.created_at)}</span>
-                <form action={resolveAlert} className="ml-auto"><input type="hidden" name="id" value={a.id} /><input type="hidden" name="company_id" value={c.id} /><button className="btn-text text-xs" type="submit">済みにする</button></form>
+                <ResultForm action={resolveAlert} className="ml-auto"><input type="hidden" name="id" value={a.id} /><input type="hidden" name="company_id" value={c.id} /><button className="btn-text text-xs" type="submit">済みにする</button></ResultForm>
               </li>
             ))}
           </ul>
@@ -241,13 +241,13 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
 
       <section className="mt-10">
         <h2 className="text-sm text-ink-2">状態を変える</h2>
-        <form action={setStatus} className="mt-2 flex gap-3 items-center" data-confirm="会社の状態を変えます。お客様の画面で開くステップや、書き込みの可否が変わります。よろしいですか？">
+        <ResultForm action={setStatus} className="mt-2 flex gap-3 items-center">
           <input type="hidden" name="company_id" value={c.id} />
           <select key={c.status} name="status" defaultValue={c.status} className="border-b hairline py-1 text-sm">{/* key：変更後に新しい状態で選び直す（フォーム送信後のリセットで古い値に戻って見えないように） */}
             {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <button className="btn-text" type="submit">変更</button>
-        </form>
+          <button className="btn-text" type="submit" data-confirm="会社の状態を変えます。お客様の画面で開くステップや、書き込みの可否が変わります。よろしいですか？">変更</button>
+        </ResultForm>
         {(c.status === "grace" || c.status === "extended") && (() => {
           const col = c.status === "grace" ? "grace_until" : "extension_until";
           const until = c.status === "grace" ? c.grace_until : c.extension_until;

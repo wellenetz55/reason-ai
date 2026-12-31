@@ -3,6 +3,7 @@ import { requireOperator } from "@/lib/session";
 import { STATUS_LABEL } from "@/lib/stages";
 import { MEETING_LABEL } from "@/lib/meetings";
 import { createCompany } from "./actions";
+import { KeepForm } from "@/components/KeepForm";
 
 export default async function AdminHome() {
   const { supabase } = await requireOperator();
@@ -160,13 +161,13 @@ export default async function AdminHome() {
       </table>
       </div>
       )}
-      <form action={createCompany} className="mt-12 flex gap-3 items-end max-w-md">
+      <KeepForm action={createCompany} className="mt-12 flex flex-wrap gap-3 items-end max-w-md" noticeClassName="basis-full">
         <label className="flex-1">
           <span className="text-xs text-ink-2">新しい会社</span>
           <input name="name" required className="block w-full border-b hairline py-2" />
         </label>
         <button className="btn-primary" type="submit">追加</button>
-      </form>
+      </KeepForm>
     </div>
   );
 }

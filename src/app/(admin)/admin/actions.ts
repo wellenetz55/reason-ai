@@ -6,23 +6,31 @@ import { STATUS_LABEL } from "@/lib/stages";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
+import type { KeepResult } from "@/components/KeepForm";
 import { applyStatus, advanceAfterMeeting } from "@/server/statusAdvance";
 
-export async function createCompany(formData: FormData) {
+export async function createCompany(formData: FormData): Promise<KeepResult> {
   const { supabase } = await requireOperator();
   const name = String(formData.get("name") || "").trim();
-  if (!name) return;
-  await supabase.from("companies").insert({ name, status: "diagnosed" });
   revalidatePath("/admin");
+  if (!name) return { ok: false, error: "会社名を入力してください（空白だけでは追加できません）。" };
+  const { error } = await supabase.from("companies").insert({ name, status: "diagnosed" });
+  if (error) { console.error("createCompany", error.message); return { ok: false, error: "会社を追加できませんでした。会社名は欄に残しています。少し待って、もう一度「追加」を押してください。" }; }
+  return { ok: true, notice: `「${name}」を追加しました。上の一覧の「契約前（適合診断）」にあります。` };
 }
 
-export async function setStatus(formData: FormData) {
+export async function setStatus(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("company_id"));
   const status = String(formData.get("status"));
-  await applyStatus(supabase, id, status);
+  const ok = await applyStatus(supabase, id, status);
   revalidatePath(`/admin/${id}`);
   revalidatePath("/admin");
+  if (ok) return { ok: true };
+  // 変わらなかった理由を分けて伝える（すでにその状態だった／保存できなかった）
+  const { data: cur } = await supabase.from("companies").select("status").eq("id", id).maybeSingle();
+  if (cur?.status === status) return { ok: false, error: `会社の状態は、すでに「${STATUS_LABEL[status]}」です。` };
+  return { ok: false, error: "会社の状態を変えられませんでした。お客様の画面も変わっていません。少し待って、もう一度お試しください。" };
 }
 
 const NOT_SAVED = "担当者として登録できませんでした。招待メールは送っていません。少し待って、もう一度メールアドレスを入れて「追加して招待する」を押してください";
@@ -349,13 +357,15 @@ export async function setPhaseEnd(formData: FormData): Promise<Result> {
 }
 
 /** アラートを手で「済み」にする */
-export async function resolveAlert(formData: FormData) {
+export async function resolveAlert(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("id"));
   const companyId = String(formData.get("company_id") || "");
-  await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("id", id).is("resolved_at", null);
+  const { error } = await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("id", id).is("resolved_at", null);
   revalidatePath("/admin");
   if (companyId) revalidatePath(`/admin/${companyId}`);
+  if (error) { console.error("resolveAlert", error.message); return { ok: false, error: "「済みにする」を保存できませんでした。少し待って、もう一度押してください。" }; }
+  return { ok: true };
 }
 
 /** 発行したサインインリンクを表示し終えたら、クッキーを消す（再読み込み・戻るで再表示させない） */
