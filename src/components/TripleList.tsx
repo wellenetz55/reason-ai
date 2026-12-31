@@ -25,9 +25,10 @@ function EditFields({ r, rev }: { r: Row; /** 保存に失敗するたびに変�
   return (
     <>
       <label className="block"><span className="text-[11px] text-ink-3">だから、お客様は</span>
-        <textarea name="experience" data-sealed data-seal-base={r.experience_value ?? ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
+        <textarea name="experience" data-sealed data-seal-base={r.experience_value ?? ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
       <label className="block"><span className="text-[11px] text-ink-3">なぜなら</span>
-        <textarea name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
+        <textarea name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} maxLength={500} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
+      <p className="text-[11px] text-ink-3">それぞれ500字まで</p>
       <div className="flex flex-wrap gap-4 items-center text-[13px]">
         <select key={`y${rev}`} name="type" defaultValue={type} onChange={(e) => setType(e.target.value)} className="border-b hairline py-1">
           <option value="">根拠の種類</option>

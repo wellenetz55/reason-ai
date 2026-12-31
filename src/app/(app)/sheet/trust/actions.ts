@@ -32,9 +32,9 @@ export async function requestBecauseDrafts() {
     const t = targets.find((x) => x.id === d.id);
     if (!t || typeof d.because !== "string" || !d.because.trim()) continue;
     tried++;
-    const patch: Record<string, unknown> = { because_phrase: d.because, because_tag: TAGS.includes(String(d.tag)) ? d.tag : "hypothesis", because_only_us: !!d.only_us, because_by: "ai", trust_axis: axisOf(d.type) };
+    const patch: Record<string, unknown> = { because_phrase: cut(d.because.trim(), MAX.value), because_tag: TAGS.includes(String(d.tag)) ? d.tag : "hypothesis", because_only_us: !!d.only_us, because_by: "ai", trust_axis: axisOf(d.type) };
     // お客様の体験価値は上書きしない（空のときだけAIの下書きを入れる）
-    if (d.experience && !t.experience) patch.experience_value = d.experience;
+    if (typeof d.experience === "string" && d.experience.trim() && !t.experience) patch.experience_value = cut(d.experience.trim(), MAX.value);
     // AIを待つ間にお客様が「なぜなら」を書いていたら上書きしない（空のままの行だけに入れる）
     const { data: upd, error: updErr } = await supabase.from("sheet_rows").update(patch).eq("id", d.id).eq("company_id", company.id).or("because_phrase.is.null,because_phrase.eq.").select("id");
     if (updErr) failed++;
