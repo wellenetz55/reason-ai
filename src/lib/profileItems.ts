@@ -24,3 +24,16 @@ export const PROFILE_ITEMS: ProfileItemDef[] = [
 ];
 
 export const STATUS_LABEL_ITEM: Record<string, string> = { empty: "未記入", draft: "AIの下書き", approved: "承認済み", fixed: "直して確定", held: "保留" };
+
+/** STEP 0 の印：御社（メンバーを含む）が書いた文。AIの作り直しの対象にしない */
+export const OWN_SOURCE = "御社が書いた文";
+
+/**
+ * 1つの項目の「いま画面に出ている文」（text）と「担当者の承認を待つメンバーの修正案」（pending）。
+ * 「直す」を開いたときといまを、画面とサーバで同じ見方で比べるため。御社に聞く問い（B）のAIの仮説は、参考として出しているだけなので数えない
+ */
+export function itemNow(def: ProfileItemDef, it: { draft: string | null; value: string | null; source: string | null } | null | undefined): { text: string; pending: string } {
+  const draft = it?.draft ?? "", value = it?.value ?? "";
+  if (value) return { text: value, pending: draft !== value ? draft : "" };
+  return { text: def.group === "B" && it?.source !== OWN_SOURCE ? "" : draft, pending: "" };
+}

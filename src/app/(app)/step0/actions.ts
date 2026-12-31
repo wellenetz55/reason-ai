@@ -11,7 +11,8 @@ import { requireCustomer, isMember } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { LIMITS, MAX, cut, nl, isOwnDocPath } from "@/lib/limits";
 import { normalizeWebUrl } from "@/lib/url";
-import { PROFILE_ITEMS } from "@/lib/profileItems";
+import { PROFILE_ITEMS, OWN_SOURCE, itemNow } from "@/lib/profileItems";
+import { unseen } from "@/lib/editBase";
 import { draftProfile } from "@/server/profile";
 import { aiGuard } from "@/server/aiGuard";
 
@@ -203,8 +204,6 @@ export async function removeDocument(formData: FormData): Promise<{ ok: boolean;
 
 // ---------- 御社の説明（profile_items） ----------
 
-/** 「戻す」で下書きに戻した、御社が書いた（承認した）文の印。AIの作り直しの対象にしない */
-const OWN_SOURCE = "御社が書いた文";
 /** 承認したAIの文を「戻す」で下書きに戻したときの印（元の出所はこのあとに続ける） */
 const APPROVED_MARK = "承認した文";
 const isKept = (src: string | null | undefined) => src === OWN_SOURCE || String(src ?? "").startsWith(APPROVED_MARK);
@@ -243,11 +242,14 @@ export async function requestProfileDraft() {
   revalidatePath("/step0");
 }
 
+/** now：編集欄を開いているあいだに内容が変わっていて保存しなかったとき、いま保存されている内容 */
+type ItemResult = { ok: boolean; error?: string; now?: { text: string; pending: string } };
+
 /**
  * 項目ごとの 直す／承認／保留、B の回答。
  * できなかったときは理由を返し、押した項目のすぐ下に出す（別の画面へ飛ばすと、書いた文が消えるため）。どの枝でも画面は描き直す
  */
-export async function reviewProfileItem(formData: FormData): Promise<{ ok: boolean; error?: string }> {
+export async function reviewProfileItem(formData: FormData): Promise<ItemResult> {
   const res = await doReviewProfileItem(formData);
   revalidatePath("/step0");
   return res;
@@ -256,7 +258,7 @@ export async function reviewProfileItem(formData: FormData): Promise<{ ok: boole
 const NOT_SAVED = { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" };
 const EMPTY_TEXT = { ok: false, error: "文が空です。文を入れてから、もう一度押してください。" };
 
-async function doReviewProfileItem(formData: FormData): Promise<{ ok: boolean; error?: string }> {
+async function doReviewProfileItem(formData: FormData): Promise<ItemResult> {
   const { supabase, company, user, profile } = await requireStage("step0");
   const key = String(formData.get("key"));
   const action = String(formData.get("action")); // approve | fix | hold | answer | reopen
@@ -267,6 +269,19 @@ async function doReviewProfileItem(formData: FormData): Promise<{ ok: boolean; e
   const { data: cur, error: curErr } = await supabase.from("profile_items").select("*").eq("company_id", company.id).eq("key", key).maybeSingle();
   // いまの内容が読めなかったときは進めない（確定した文が無いものとして扱い、消してしまうため）
   if (curErr) { console.error("[step0.reviewProfileItem.read]", curErr.message); return NOT_SAVED; }
+  // 編集欄を開いているあいだ（または画面を開いたあと）に、別の人が直した・AIの下書きが付いた・メンバーの修正案が届いたときは、
+  // 知らせなしに上書きしない・消さない。送られた文がいまの文と同じなら止めない
+  if (["fix", "answer", "dismiss"].includes(action) && (after || action === "dismiss")) {
+    const now = itemNow(def, cur);
+    const same = (s: string) => cut(nl(s).trim(), MAX.profile) === after;
+    const textMoved = action !== "dismiss" && unseen(formData.get("base_text"), now.text) && !same(now.text);
+    const pendingMoved = !!now.pending && unseen(formData.get("base_pending"), now.pending) && !same(now.pending);
+    if (textMoved || pendingMoved) {
+      const what = `${textMoved ? `いま保存されている文：「${now.text || "（空）"}」\n` : ""}${pendingMoved ? `メンバーの修正案（承認待ち）：「${now.pending}」\n` : ""}`;
+      if (!formData.get("editing")) return { ok: false, error: `この項目は、別の画面で先に変わっていたため、まだ何も変えていません。\n${what}いま出ている内容を確かめてから、もう一度お選びください。` };
+      return { ok: false, now, error: `編集欄を開いているあいだに、この項目の内容が変わっていたため（AIの下書きが付いた、または別の画面で直された）、まだ保存していません。\n${what}御社が書き換えた文はそのまま残しています（書き換えていなかったときは、いまの文に入れ替えました）。もう一度押すと、上の欄の内容で保存します${now.pending ? "（メンバーの修正案は、この内容に置き換わります）" : ""}。` };
+    }
+  }
   const patch: Record<string, unknown> = { company_id: company.id, key, updated_at: new Date().toISOString() };
   // メンバーは承認・保留・戻すができない。直した文・答えは担当者の承認待ちとして残す。
   // 承認・修正済みの項目なら、確定した文（value）と状態はそのままにして、修正案を draft に置く（STEP 0 が空になって先が閉じることも、確定した文が消えることもない）
