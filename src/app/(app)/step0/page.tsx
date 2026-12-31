@@ -16,6 +16,7 @@ import { ProfileItems } from "@/components/ProfileItems";
 import { loadBQuestions } from "@/server/profile";
 import { lastAiError, lastProfileNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
+import { LoadFailedNote } from "@/components/LoadFailed";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
@@ -32,7 +33,7 @@ const DOCS_LINK = { href: "#docs", label: "登録した資料を見る" };
 export default async function Page() {
   const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "step0")!, company.status)) return <ClosedStage stageKey="step0" status={company.status} />;
-  const [{ data: docs }, ctx, { data: items }, { data: summary }, bq, compRes] = await Promise.all([
+  const [{ data: docs, error: docsErr }, ctx, { data: items, error: itemsErr }, { data: summary }, bq, compRes] = await Promise.all([
     supabase.from("company_documents").select("id, kind, title, storage_path, url, text_content, mime_type, size_bytes, created_at").eq("company_id", company.id).order("created_at", { ascending: false }),
     loadGateCtx(supabase, company.id, company.status),
     supabase.from("profile_items").select("key, draft, value, status, tag, source").eq("company_id", company.id),
@@ -41,6 +42,8 @@ export default async function Page() {
     supabase.from("competitors").select("id, name, product, website, is_reference, created_at").eq("company_id", company.id).order("is_reference").order("created_at"),
   ]);
   const competitors = compRes.data ?? [];
+  // 読めなかっただけのときに「まだ資料がありません」「未回答」と出さない（入れたものが消えたように見えるため）
+  if (docsErr || itemsErr) console.error("step0 load", docsErr?.code, itemsErr?.code);
   // AIが一度でも下書きを作ったか。御社が書いただけの項目（直す・問いへの回答）は数えない（AIが資料を読んでいないのに「資料に見つかりませんでした」「作り直す」と出さないため）。
   // AIの下書き作りは、見つからなかった項目も「空」の行として残すので、空の行があればAIが作ったあとと分かる
   const drafted = (items ?? []).some((i) => i.status === "empty" || i.source !== "御社が書いた文");
@@ -114,9 +117,9 @@ export default async function Page() {
       </p>
 
       <section id="docs" className="mt-12 scroll-mt-6">
-        <h2 className="serif text-[18px]">登録した資料 <span className="num text-ink-3 text-[14px]">{docs?.length ?? 0}</span></h2>
+        <h2 className="serif text-[18px]">登録した資料 <span className="num text-ink-3 text-[14px]">{docsErr ? "—" : docs?.length ?? 0}</span></h2>
         <p className="text-[12px] text-ink-3 mt-1 num">ファイル {u.files}/{LIMITS.files}（{(u.bytes / MB).toFixed(0)}/{Math.round(LIMITS.totalBytes / MB)} MB）・URL {u.urls}/{LIMITS.urls}・テキスト {u.texts}/{LIMITS.texts}</p>
-        {!docs?.length ? (
+        {docsErr ? <LoadFailedNote className="mt-3" what="資料" /> : !docs?.length ? (
           <p className="text-sm text-ink-2 mt-3">まだ資料がありません。まず会社案内かWebサイトを1つ上げると、AIが御社の説明の下書きを作れます。</p>
         ) : (
           <ul className="mt-3 divide-y divide-hair">
@@ -174,15 +177,15 @@ export default async function Page() {
             <p className="text-sm text-ink-2 mt-1 max-w-[40em]">上の資料をAIが読んで下書きします。項目ごとに「直す／承認／保留」してください。一括承認はありません。</p>
           </div>
           <form action={requestProfileDraft} data-busy-timeout="300000" data-busy-label="AIが資料を読んで下書きを作っています。数分かかることがあります。このままお待ちください…">
-            <button className="btn-primary" type="submit" disabled={!docs?.length && !hasIntake}>{drafted ? "資料から下書きを作り直す" : "資料から下書きを作る"}</button>
+            <button className="btn-primary" type="submit" disabled={!docsErr && !docs?.length && !hasIntake}>{drafted ? "資料から下書きを作り直す" : "資料から下書きを作る"}</button>
           </form>
         </div>
-        {!docs?.length && !hasIntake && <p className="text-[12px] text-warm mt-2">まず資料を1つ以上登録してください。</p>}
+        {!docsErr && !docs?.length && !hasIntake && <p className="text-[12px] text-warm mt-2">まず資料を1つ以上登録してください。</p>}
         <AiNotice message={aiErr} />
         {draftDone && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em] whitespace-pre-line break-words">{draftDone}</p>}
         {drafted && <p className="text-[12px] text-ink-3 mt-2">作り直しても、承認済み・直した・保留の項目と、「戻す」で直し中の御社の文は変わりません。画像の資料は読めないので、文字はテキストで貼ってください。</p>}
         <div className="mt-6 max-w-[880px]">
-          <ProfileItems items={items ?? []} bq={bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} />
+          {itemsErr ? <LoadFailedNote what="説明" /> : <ProfileItems items={items ?? []} bq={bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} />}
         </div>
       </section>
 
