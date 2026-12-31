@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { complete, parseJson } from "@/server/ai/client";
+import { forWhom } from "@/lib/forWhom";
 
 export { FACETS, type FacetKey } from "@/lib/facets";
 import { FACETS, type FacetKey } from "@/lib/facets";
@@ -80,7 +81,7 @@ export async function draftExperiences(opts: { companyName: string; summary: unk
 体験価値: 主語はお客様、「〜と感じることができる」で終える。「御社は〔提供価値〕。だから、お客様は〔体験価値〕」と読んで自然であること。
 機能の言い換えではなく、お客様の気持ち・状態の変化を書く。
 
-${opts.rows.map((r) => `- id:${r.id} / ${r.value}${r.target ? "（" + r.target + "向け）" : ""}`).join("\n")}
+${opts.rows.map((r) => `- id:${r.id} / ${r.value}${r.target ? "（" + forWhom(r.target) + "）" : ""}`).join("\n")}
 
 JSONのみで返す: [{"id":"...","experience":"..."}]`;
   const text = await complete({ promptKey: "diverge", user, maxTokens: 1500 });
