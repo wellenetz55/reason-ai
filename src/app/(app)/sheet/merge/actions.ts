@@ -96,7 +96,16 @@ export async function runVagueCheck() {
       redraft_history: targets.find((t) => t.id === d.id)?.hist ?? [],
     };
   });
-  if (upserts.length) await supabase.from("row_diagnoses").upsert(upserts, { onConflict: "row_id" });
+  if (upserts.length) {
+    const { error: saveErr } = await supabase.from("row_diagnoses").upsert(upserts, { onConflict: "row_id" });
+    // 結果を保存できなかったときは、レビューできたことにしない（長く待ったあと、何も変わらず理由も出ない、を避ける）
+    if (saveErr) {
+      console.error("vague_check.run save", saveErr.code, saveErr.message);
+      await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run.error", payload: { msg: "review_save" } });
+      revalidatePath("/sheet/merge");
+      return;
+    }
+  }
   // AIが1組も返さなかった（空の配列・別のidだけ）ときは、成功にせず知らせる（押したのに何も起きない、を避ける）
   // AIは返したが、待つ間にすべて決められていた・直されていたときも、失敗とは出さない
   if (upserts.length || returned) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run", payload: { n: upserts.length } });
