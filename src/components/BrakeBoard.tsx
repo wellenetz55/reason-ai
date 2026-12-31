@@ -82,7 +82,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
               </div>
               <span className="text-[11px] text-ink-3 whitespace-nowrap pt-1">{active.length === 0 ? "ブレーキなし" : `${new Set(active.map((b) => b.kind)).size}/4 種類`}</span>
             </div>
-            <div className="grid gap-px bg-hair md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-px bg-hair md:grid-cols-2 xl:grid-cols-4">
               {BRAKE_KINDS.map((k) => {
                 const items = active.filter((b) => b.kind === k.key);
                 const addKey = `${r.id}:${k.key}`;

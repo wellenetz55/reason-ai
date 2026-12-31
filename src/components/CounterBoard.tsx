@@ -109,7 +109,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                 const hole = hasHole(b.counter_message) || hasHole(b.because);
                 const done = !!b.counter_message?.trim() && !hole;
                 return (
-                  <li key={b.id} className="px-5 py-4 grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                  <li key={b.id} className="px-5 py-4 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
                     <div>
                       <p className="text-[11px] font-semibold tracking-[0.08em] text-ink-3">{k?.label ?? b.kind}<span className="font-normal ml-1.5">{k?.one}</span></p>
                       <p className="text-[14px] leading-snug mt-1">「{b.customer_words}」</p>

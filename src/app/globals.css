@@ -90,6 +90,7 @@ body {
   font-family: var(--font-sans);
   font-feature-settings: "palt";
   -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word; /* 長いURLや英数字を書いた組で、スマホの画面全体が横にはみ出さないように */
 }
 
 .serif { font-family: var(--font-serif); font-weight: 700; letter-spacing: -0.01em; }

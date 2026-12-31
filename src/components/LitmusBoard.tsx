@@ -50,7 +50,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                   <p className="text-[12px] text-ink-2 mt-1">合っていればそのまま、違うところは選び直して、それぞれ「保存」を押してください。保存するまでは御社の判定になりません。</p>
                 </div>
               )}
-              <div className="px-5 py-4 grid gap-6 lg:grid-cols-2">
+              <div className="px-5 py-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
                 {/* ニッチの2問 */}
                 <LitmusForm action={answerNiche} className="space-y-3">
                   <input type="hidden" name="row_id" value={r.id} />
