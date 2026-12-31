@@ -2,6 +2,7 @@ import Link from "next/link";
 import { APP_VERSION } from "@/lib/version";
 export const instant = false;
 import { sendMagicLink } from "./actions";
+import { createClient } from "@/lib/supabase/server";
 import { LOGIN_ERRORS, type LoginErrorCode } from "@/lib/loginErrors";
 import { ReasonLogo, OperatedBy } from "@/components/Brand";
 
@@ -18,6 +19,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   // 文はURLから受け取らず、決まった記号から引く（偽の案内を出させないため）
   const code = typeof sp?.e === "string" ? sp.e : null;
   const error = code && Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code as LoginErrorCode] : null;
+  // この端末でもうサインインしている人（使ったあとのリンクや /login のブックマークを開いた人）には、画面の開き方を知らせる。
+  // 自動では送らない（アカウントの設定が無い・使えない人が、ホームとこの画面を行き来し続けないように）
+  const usable = !sent && (code === null || code === "expired");
+  const { data: { user } } = usable ? await (await createClient()).auth.getUser() : { data: { user: null } };
   const t = typeof sp?.t === "string" ? Number(sp.t) : NaN;
   const sentAt = Number.isFinite(t) ? t : null;
   const signIn = sent ? (
@@ -34,6 +39,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     </div>
   ) : (
     <form action={sendMagicLink} className="space-y-5">
+      {user && (
+        <div role="status" className="rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed">
+          <p className="break-words">{code === "expired" ? "開いたリンクは使えませんでした。" : ""}このブラウザでは、すでに{user.email ? <strong>{user.email}</strong> : "サインイン"}{user.email ? " でサインインしています" : "しています"}。メールのリンクを使わなくても、下から開けます。</p>
+          <Link href="/" className="inline-block mt-2 font-semibold text-navy underline underline-offset-4">選ばれる理由AI を開く →</Link>
+        </div>
+      )}
       <label className="block">
         <span className="text-xs text-ink-2">メールアドレス</span>
         <input
@@ -44,7 +55,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           className="mt-1 w-full border-b hairline py-2 text-base bg-transparent"
         />
       </label>
-      {error && <p className="text-sm text-hypo">{error}</p>}
+      {error && !user && <p className="text-sm text-hypo">{error}</p>}
       <button className="btn-primary w-full" type="submit">サインイン用のリンクを送る</button>
       <p className="text-[12px] text-ink-3 leading-relaxed">登録したメールアドレスにリンクを送ります（有効期限5分）。ベレネッツから招待を受けた方のみサインインできます。</p>
     </form>
