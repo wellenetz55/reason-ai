@@ -6,6 +6,12 @@ type Item = { key: string; draft: string | null; value: string | null; status: s
 const TAG: Record<string, string> = { fact: "事実", verify: "要確認", hypothesis: "仮説" };
 const tagCls: Record<string, string> = { fact: "tag-fact", verify: "tag-verify", hypothesis: "tag-hypo" };
 
+/** 「直す」「答える」の文の欄。中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文が消えないように） */
+function AfterField({ initial, placeholder }: { initial: string; placeholder?: string }) {
+  const [text, setText] = useState(initial);
+  return <textarea name="after" value={text} onChange={(e) => setText(e.target.value)} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder={placeholder} />;
+}
+
 /**
  * 「御社の説明」の項目一覧。A は AI 下書き → 直す／承認／保留。B は問いに御社が答える（AI の仮説は薄く）。
  * 一括承認は置かない（設計方針）。
@@ -14,10 +20,19 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
   items: Item[];
   bq: Record<string, string>;
   oneLiner: string | null;
-  review: (fd: FormData) => Promise<void>; drafted?: boolean;
+  review: (fd: FormData) => Promise<{ ok: boolean; error?: string }>; drafted?: boolean;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [err, setErr] = useState<{ at: string; text: string } | null>(null); // できなかった項目（at）と、そこに出す文
   const byKey = new Map(items.map((i) => [i.key, i]));
+  // できなかったときだけ、その項目の下に知らせる。編集欄は、保存できたときだけ閉じる
+  const act = (key: string, closes = false) => async (fd: FormData) => {
+    const res = await review(fd);
+    setErr(res.ok ? null : { at: key, text: res.error ?? "保存できませんでした。" });
+    if (res.ok && closes) setEditing(null);
+  };
+  const edit = (key: string | null) => { setErr(null); setEditing(key); };
+  const errLine = (key: string) => err?.at === key && <p role="alert" className="mt-2 text-[13px] text-warm">{err.text}</p>;
 
   const renderA = (def: (typeof PROFILE_ITEMS)[number]) => {
     const it = byKey.get(def.key);
@@ -35,11 +50,12 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
         </div>
         {def.hint && <p className="text-[12px] text-ink-3 mt-0.5">{def.hint}</p>}
         {open ? (
-          <form action={async (fd) => { await review(fd); setEditing(null); }} className="mt-2">
+          <form action={act(def.key, true)} className="mt-2">
             <input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="fix" />
-            <textarea name="after" defaultValue={shown ?? ""} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus />
+            <AfterField initial={shown ?? ""} />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
-            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
+            {errLine(def.key)}
+            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => edit(null)}>やめる</button></div>
           </form>
         ) : (
           <>
@@ -48,8 +64,8 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
                 <p className="text-[11px] font-semibold text-navy">メンバーの修正案（担当者の承認待ち）</p>
                 <p className="mt-1 whitespace-pre-line leading-relaxed">{it.draft}</p>
                 <div className="mt-2 flex gap-2" data-admin-only>
-                  <form action={review}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="fix" /><input type="hidden" name="after" value={it.draft} /><button className="btn-text text-navy" type="submit">この案に直す</button></form>
-                  <form action={review}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="dismiss" /><button className="btn-text" type="submit">見送る</button></form>
+                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="fix" /><input type="hidden" name="after" value={it.draft} /><button className="btn-text text-navy" type="submit">この案に直す</button></form>
+                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="dismiss" /><button className="btn-text" type="submit">見送る</button></form>
                 </div>
               </div>
             )}
@@ -58,18 +74,19 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
             </p>
             {!def.fixed && (
               <div className="mt-2 flex gap-1">
-                <button type="button" data-edit className="btn-text" onClick={() => setEditing(def.key)}>直す</button>
+                <button type="button" data-edit className="btn-text" onClick={() => edit(def.key)}>直す</button>
                 {status === "draft" && (
-                  <form action={review}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={it?.draft ?? ""} /><button className="btn-text text-navy" type="submit">承認</button></form>
+                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={it?.draft ?? ""} /><button className="btn-text text-navy" type="submit">承認</button></form>
                 )}
                 {status !== "held" && status !== "empty" && (
-                  <form action={review}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="hold" /><button className="btn-text" type="submit">保留</button></form>
+                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="hold" /><button className="btn-text" type="submit">保留</button></form>
                 )}
                 {(status === "approved" || status === "fixed" || status === "held") && (
-                  <form action={review}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="reopen" /><button className="btn-text" type="submit">戻す</button></form>
+                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="reopen" /><button className="btn-text" type="submit">戻す</button></form>
                 )}
               </div>
             )}
+            {errLine(def.key)}
           </>
         )}
       </li>
@@ -93,8 +110,8 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
             <p className="text-[11px] font-semibold text-navy">メンバーの回答（担当者の承認待ち）</p>
             <p className="mt-1 whitespace-pre-line leading-relaxed">{it.draft}</p>
             <div className="mt-2 flex gap-2" data-admin-only>
-              <form action={review}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="answer" /><input type="hidden" name="after" value={it.draft} /><button className="btn-text text-navy" type="submit">この回答にする</button></form>
-              {answered && <form action={review}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="dismiss" /><button className="btn-text" type="submit">見送る</button></form>}
+              <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="answer" /><input type="hidden" name="after" value={it.draft} /><button className="btn-text text-navy" type="submit">この回答にする</button></form>
+              {answered && <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="dismiss" /><button className="btn-text" type="submit">見送る</button></form>}
             </div>
           </div>
         )}
@@ -102,16 +119,18 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
           <p className="tag-line tag-hypo pl-4 mt-2 text-[13px] text-ink-3 leading-relaxed whitespace-pre-line">AIの仮説：{it.draft}</p>
         )}
         {open ? (
-          <form action={async (fd) => { await review(fd); setEditing(null); }} className="mt-2">
+          <form action={act(def.key, true)} className="mt-2">
             <input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="answer" />
-            <textarea name="after" defaultValue={it?.value ?? (it?.source === "御社が書いた文" ? it?.draft ?? "" : "")} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder="御社の言葉で" />
+            <AfterField initial={it?.value ?? (it?.source === "御社が書いた文" ? it?.draft ?? "" : "")} placeholder="御社の言葉で" />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
-            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">保存</button><button type="button" className="btn-text" onClick={() => setEditing(null)}>やめる</button></div>
+            {errLine(def.key)}
+            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">保存</button><button type="button" className="btn-text" onClick={() => edit(null)}>やめる</button></div>
           </form>
         ) : (
           <>
             {answered && <p className="tag-line tag-fact pl-4 mt-2 text-sm leading-relaxed whitespace-pre-line">{it!.value}</p>}
-            <div className="mt-2"><button type="button" data-edit className="btn-text" onClick={() => setEditing(def.key)}>{answered ? "書き直す" : "答える"}</button></div>
+            <div className="mt-2"><button type="button" data-edit className="btn-text" onClick={() => edit(def.key)}>{answered ? "書き直す" : "答える"}</button></div>
+            {errLine(def.key)}
           </>
         )}
       </li>

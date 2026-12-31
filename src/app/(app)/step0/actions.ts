@@ -238,29 +238,43 @@ export async function requestProfileDraft() {
   revalidatePath("/step0");
 }
 
-/** 項目ごとの 直す／承認／保留、B の回答 */
-export async function reviewProfileItem(formData: FormData) {
+/**
+ * 項目ごとの 直す／承認／保留、B の回答。
+ * できなかったときは理由を返し、押した項目のすぐ下に出す（別の画面へ飛ばすと、書いた文が消えるため）。どの枝でも画面は描き直す
+ */
+export async function reviewProfileItem(formData: FormData): Promise<{ ok: boolean; error?: string }> {
+  const res = await doReviewProfileItem(formData);
+  revalidatePath("/step0");
+  return res;
+}
+
+const NOT_SAVED = { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" };
+const EMPTY_TEXT = { ok: false, error: "文が空です。文を入れてから、もう一度押してください。" };
+
+async function doReviewProfileItem(formData: FormData): Promise<{ ok: boolean; error?: string }> {
   const { supabase, company, user, profile } = await requireStage("step0");
   const key = String(formData.get("key"));
   const action = String(formData.get("action")); // approve | fix | hold | answer | reopen
   const after = cut(String(formData.get("after") || "").trim(), MAX.profile);
   // 決まった項目だけ受け付ける。「一言で言うと」など固定の項目はここでは変えない
   const def = PROFILE_ITEMS.find((d) => d.key === key);
-  if (!def || def.fixed) { revalidatePath("/step0"); return; }
-  const { data: cur } = await supabase.from("profile_items").select("*").eq("company_id", company.id).eq("key", key).maybeSingle();
+  if (!def || def.fixed) return { ok: true };
+  const { data: cur, error: curErr } = await supabase.from("profile_items").select("*").eq("company_id", company.id).eq("key", key).maybeSingle();
+  // いまの内容が読めなかったときは進めない（確定した文が無いものとして扱い、消してしまうため）
+  if (curErr) { console.error("[step0.reviewProfileItem.read]", curErr.message); return NOT_SAVED; }
   const patch: Record<string, unknown> = { company_id: company.id, key, updated_at: new Date().toISOString() };
   // メンバーは承認・保留・戻すができない。直した文・答えは担当者の承認待ちとして残す。
   // 承認・修正済みの項目なら、確定した文（value）と状態はそのままにして、修正案を draft に置く（STEP 0 が空になって先が閉じることも、確定した文が消えることもない）
   if (isMember(profile)) {
-    if (action !== "fix" && action !== "answer") { revalidatePath("/step0"); return; }
-    if (!after) await fail("文が空です。文を入れてから、もう一度押してください。");
+    if (action !== "fix" && action !== "answer") return { ok: true };
+    if (!after) return EMPTY_TEXT;
     const settled = ["approved", "fixed"].includes(cur?.status ?? "") || !!cur?.value; // 保留中でも確定した文があれば消さない
-    await supabase.from("profile_items").upsert(settled
+    const { error } = await supabase.from("profile_items").upsert(settled
       ? { ...(cur ?? {}), ...patch, draft: after }
       : { ...(cur ?? {}), ...patch, draft: after, value: null, status: "draft", source: OWN_SOURCE, ...(action === "answer" ? { tag: "fact" } : {}) }, { onConflict: "company_id,key" });
+    if (error) { console.error("[step0.reviewProfileItem]", error.message); return NOT_SAVED; }
     await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.review" });
-    revalidatePath("/step0");
-    return;
+    return { ok: true };
   }
   // 保留・戻すで、承認・修正済みの最後の1項目を外すと STEP 0 が空になり、プログラムの途中で STEP 1 以降が開けなくなる。資料も無ければ止める
   if ((action === "hold" || action === "reopen") && company.status !== "onboarding" && ["approved", "fixed"].includes(cur?.status ?? "")) {
@@ -268,17 +282,17 @@ export async function reviewProfileItem(formData: FormData) {
       supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id),
       supabase.from("profile_items").select("key", { count: "exact", head: true }).eq("company_id", company.id).in("status", ["approved", "fixed"]),
     ]);
-    if ((docs ?? 0) === 0 && (items ?? 0) <= 1) await fail("これが承認・修正済みの最後の項目です。外すと STEP 1 以降が開けなくなるので、先に資料を登録するか、別の項目を承認してから操作してください。");
+    if ((docs ?? 0) === 0 && (items ?? 0) <= 1) return { ok: false, error: "これが承認・修正済みの最後の項目です。外すと STEP 1 以降が開けなくなるので、先に資料を登録するか、別の項目を承認してから操作してください。" };
   }
   if (action === "approve") {
     // 画面で見ていた下書きと、いまの下書きが違う（別のタブで作り直された）ときは承認しない
-    if (nl(String(formData.get("shown") ?? "")) !== nl(cur?.draft)) { revalidatePath("/step0"); return; }
+    if (nl(String(formData.get("shown") ?? "")) !== nl(cur?.draft)) return { ok: false, error: "この項目は、別の画面で先に変わっていました。いま出ている文を確かめてから、もう一度お選びください。" };
     patch.value = cur?.draft ?? null; patch.status = "approved";
   }
   // 直す・答える（メンバーの修正案を採用するときも、この文で直す）。下書きは空にする（承認・修正済みの項目に残った下書き＝メンバーの修正案、と見分けるため）
-  else if (action === "fix" || action === "answer") { if (!after) await fail("文が空です。文を入れてから、もう一度押してください。"); patch.value = after; patch.draft = null; patch.status = "fixed"; patch.source = OWN_SOURCE; if (action === "answer") patch.tag = "fact"; }
+  else if (action === "fix" || action === "answer") { if (!after) return EMPTY_TEXT; patch.value = after; patch.draft = null; patch.status = "fixed"; patch.source = OWN_SOURCE; if (action === "answer") patch.tag = "fact"; }
   // メンバーの修正案を見送る（確定した文はそのまま）
-  else if (action === "dismiss") { if (!["approved", "fixed"].includes(cur?.status ?? "") && !cur?.value) { revalidatePath("/step0"); return; } patch.draft = null; }
+  else if (action === "dismiss") { if (!["approved", "fixed"].includes(cur?.status ?? "") && !cur?.value) return { ok: true }; patch.draft = null; }
   else if (action === "hold") { patch.status = "held"; }
   // 戻す：自分で書いた（または承認した）文は残す
   // 戻す：確定・承認した文は消さずに下書きへ戻す（状態は「下書き」。もう一度承認・修正できる）
@@ -287,9 +301,10 @@ export async function reviewProfileItem(formData: FormData) {
     // 御社が直した文を戻したときは「御社が書いた文」、承認したAIの文なら元の出所を残したまま印をつけ、AIの作り直しで上書きされないようにする
     if (cur?.value) patch.source = cur.status === "fixed" || cur.source === OWN_SOURCE ? OWN_SOURCE : (String(cur.source ?? "").startsWith(APPROVED_MARK) ? cur.source : `${APPROVED_MARK}${cur.source ? `・${cur.source}` : ""}`);
   }
-  await supabase.from("profile_items").upsert({ ...(cur ?? {}), ...patch }, { onConflict: "company_id,key" });
+  const { error } = await supabase.from("profile_items").upsert({ ...(cur ?? {}), ...patch }, { onConflict: "company_id,key" });
+  if (error) { console.error("[step0.reviewProfileItem]", error.message); return NOT_SAVED; }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.review" });
-  revalidatePath("/step0");
+  return { ok: true };
 }
 
 /** 競合他社を登録（最大3社＋参考1社）。会社名は必須、商品・サービス名とURLは任意 */
