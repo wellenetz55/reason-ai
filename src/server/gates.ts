@@ -29,11 +29,14 @@ export async function loadGateCtx(supabase: SupabaseClient, companyId: string, s
 
 /** STEP 0 に何か入っているか：資料・URLが1つ以上、または会社の説明（承認・修正済み）が1項目以上 */
 export async function isStep0Ready(supabase: SupabaseClient, companyId: string): Promise<boolean> {
-  const [{ count: docs }, { count: items }] = await Promise.all([
+  const [{ count: docs, error: docsErr }, { count: items, error: itemsErr }] = await Promise.all([
     supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", companyId),
     supabase.from("profile_items").select("key", { count: "exact", head: true }).eq("company_id", companyId).in("status", ["approved", "fixed"]),
   ]);
-  return (docs ?? 0) > 0 || (items ?? 0) > 0;
+  if ((docs ?? 0) > 0 || (items ?? 0) > 0) return true;
+  // 読めなかっただけのときは「空」と言い切らない（資料を入れ終えた会社の画面が「先に STEP 0 で…まだ何も入っていない」に変わり、押した操作も止まるため）
+  if (docsErr || itemsErr) { console.error("isStep0Ready", docsErr?.code, itemsErr?.code); return true; }
+  return false;
 }
 
 /**
