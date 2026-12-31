@@ -25,6 +25,9 @@ export async function setStatus(formData: FormData) {
   revalidatePath("/admin");
 }
 
+const NOT_SAVED = "担当者として登録できませんでした。招待メールは送っていません。少し待って、もう一度メールアドレスを入れて「追加して招待する」を押してください";
+const NOT_UNBANNED = "担当者として登録しましたが、サインインできる状態にできませんでした。招待メールは送っていません。少し待って、同じメールアドレスをもう一度入れて「追加して招待する」を押してください";
+
 /** 会社の担当者を登録して招待メールを送る（既存アカウントならマジックリンク） */
 export async function inviteCustomer(formData: FormData) {
   const { supabase } = await requireOperator();
@@ -38,18 +41,26 @@ export async function inviteCustomer(formData: FormData) {
   if (!gate.ok) redirect(`/admin/${companyId}?member_error=${encodeURIComponent(gate.reason)}`);
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
-  const { data: list } = await listAllUsers(admin);
+  const { data: list, failed } = await listAllUsers(admin);
+  // 一覧を読み切れないまま進むと、登録済みの人（別の会社の人を含む）を「新しい人」として登録し直してしまう
+  if (failed) redirect(`/admin/${companyId}?member_error=${encodeURIComponent(NOT_SAVED)}`);
   const existing = list?.users.find((u) => u.email?.toLowerCase() === email);
   // その会社の最初の1人は担当者（承認・決定ができる人）にする。既にいる人を数えるときは、本人は除く
-  const { count: others } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("company_id", companyId).neq("id", existing?.id ?? "00000000-0000-0000-0000-000000000000");
+  const { count: others, error: ce } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("company_id", companyId).neq("id", existing?.id ?? "00000000-0000-0000-0000-000000000000");
+  // 人数を読めないまま進むと、2人目以降を主担当にしてしまう
+  if (ce) redirect(`/admin/${companyId}?member_error=${encodeURIComponent("いまの担当者を読み込めませんでした。招待メールは送っていません。少し待って、もう一度「追加して招待する」を押してください")}`);
   const firstRole = (others ?? 0) === 0 ? "customer_admin" : "customer_member";
   if (existing) {
-    const { data: prof } = await admin.from("profiles").select("role, company_id, display_name").eq("id", existing.id).maybeSingle();
+    const { data: prof, error: pe } = await admin.from("profiles").select("role, company_id, display_name").eq("id", existing.id).maybeSingle();
+    // 読めないまま進むと、運営者・別の会社の人かどうかを確かめずに登録してしまう
+    if (pe) redirect(`/admin/${companyId}?member_error=${encodeURIComponent(NOT_SAVED)}`);
     if (prof?.role === "operator") redirect(`/admin/${companyId}?member_error=${encodeURIComponent("そのメールアドレスは運営者です。顧客の担当者には登録できません")}`);
     if (prof?.company_id && prof.company_id !== companyId) redirect(`/admin/${companyId}?member_error=${encodeURIComponent("そのメールアドレスは別の会社の担当者として登録済みです")}`);
-    await admin.from("profiles").upsert({ id: existing.id, company_id: companyId, role: prof?.role ?? firstRole, display_name: name || prof?.display_name || existing.email, disabled_at: null });
+    const { error: ue } = await admin.from("profiles").upsert({ id: existing.id, company_id: companyId, role: prof?.role ?? firstRole, display_name: name || prof?.display_name || existing.email, disabled_at: null });
+    if (ue) { console.error("inviteCustomer.profile", ue.code); redirect(`/admin/${companyId}?member_error=${encodeURIComponent(NOT_SAVED)}`); }
     // 外していた人を追加し直したときは、サインインの停止も解く
-    await admin.auth.admin.updateUserById(existing.id, { ban_duration: "none" });
+    const { error: be } = await admin.auth.admin.updateUserById(existing.id, { ban_duration: "none" });
+    if (be) { console.error("inviteCustomer.unban", be.status); revalidatePath(`/admin/${companyId}`); redirect(`/admin/${companyId}?member_error=${encodeURIComponent(NOT_UNBANNED)}`); }
     const { error: oe } = await admin.auth.signInWithOtp({ email, options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`, shouldCreateUser: false } });
     // 登録は済んでいるが、メールだけ送れなかったとき（続けて送ると、次に送れるまで待ち時間がある）。「送りました」と出さない
     if (oe) {
@@ -60,7 +71,12 @@ export async function inviteCustomer(formData: FormData) {
   } else {
     const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback` });
     if (error || !invited?.user) redirect(`/admin/${companyId}?member_error=${encodeURIComponent(error?.message ?? "招待できませんでした")}`);
-    await admin.from("profiles").upsert({ id: invited!.user!.id, company_id: companyId, role: firstRole, display_name: name || email });
+    const { error: ue } = await admin.from("profiles").upsert({ id: invited!.user!.id, company_id: companyId, role: firstRole, display_name: name || email });
+    // 招待メールは出たが登録が無いと、本人はリンクを押してもサインインできない。「送りました」とだけ出さない
+    if (ue) {
+      console.error("inviteCustomer.profile", ue.code);
+      redirect(`/admin/${companyId}?member_error=${encodeURIComponent("招待メールは送りましたが、担当者として登録できませんでした（このままでは、本人がリンクを押しても入れません）。1〜2分おいて、同じメールアドレスでもう一度「追加して招待する」を押してください")}`);
+    }
   }
   revalidatePath(`/admin/${companyId}`);
   redirect(`/admin/${companyId}?member_ok=1`);

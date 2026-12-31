@@ -16,10 +16,14 @@ export async function inviteOperator(formData: FormData) {
   const isSuper = formData.get("role") === "super";
   if (!email || !name) back(`error=${encodeURIComponent("お名前とメールアドレスを入れてください")}`);
   const admin = createAdminClient();
-  const { data: list0 } = await listAllUsers(admin);
+  const { data: list0, failed } = await listAllUsers(admin);
+  // 読み切れないまま進むと、お客様の担当者かどうかを確かめずに運営者にしてしまう
+  const notChecked = `error=${encodeURIComponent("登録済みの方かどうかを確かめられませんでした。追加も招待もしていません。少し待って、もう一度入れて追加してください")}`;
+  if (failed) back(notChecked);
   const ex = list0?.users.find((u) => u.email?.toLowerCase() === email);
   if (ex) {
-    const { data: p } = await admin.from("profiles").select("*").eq("id", ex.id).maybeSingle();
+    const { data: p, error: re } = await admin.from("profiles").select("*").eq("id", ex.id).maybeSingle();
+    if (re) back(notChecked);
     // 既に顧客の担当者として登録されている人は、運営者にしない
     if (p && p.role !== "operator") back(`error=${encodeURIComponent("そのメールアドレスは顧客の担当者として登録済みです。ベレネッツのメンバーには追加できません")}`);
     // 有効なメンバーをもう一度「追加」しても権限は変えない（スーパー管理者が0人になるのを防ぐ）。権限は一覧の「〜にする」で変える
