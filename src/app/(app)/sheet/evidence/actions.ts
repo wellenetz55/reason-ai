@@ -12,6 +12,11 @@ import { cut } from "@/lib/limits";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BATCH = 6;
 const back = () => revalidatePath("/sheet/evidence");
+type Result = { ok: boolean; error?: string };
+/** できなかった操作の終わり方：画面を描き直し（送信中の表示を残さない）、理由を返す */
+const failed = (error: string): Result => { back(); return { ok: false, error }; };
+const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
+const CHANGED = "この証拠は、別の画面で先に変わっていました。いま出ている内容を確かめてから、もう一度お選びください。";
 
 type Sb = Awaited<ReturnType<typeof requireStage>>["supabase"];
 
@@ -60,28 +65,30 @@ export async function addEvidence(formData: FormData): Promise<{ ok: boolean; er
   return { ok: true };
 }
 
-/** AIの候補を採用する／見送る、採用した証拠を取り下げる（担当者だけ） */
-export async function decideEvidence(formData: FormData) {
+/** AIの候補を採用する／見送る、採用した証拠を取り下げる（担当者だけ）。できなかったときは理由を返す */
+export async function decideEvidence(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("evidence");
-  if (isMember(profile)) { back(); return; }
+  if (isMember(profile)) return failed("採用・見送り・取り下げは担当者が行います。");
   const id = String(formData.get("id") ?? "");
   const action = String(formData.get("action") ?? ""); // accept | drop
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残り、別のタブで先に見送った候補も消えない）
-  if (!UUID.test(id)) { back(); return; }
+  if (!UUID.test(id)) return failed(CHANGED);
   const { data: ev } = await supabase.from("evidences").select("id, row_id, status, claim_ref, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
-  if (!ev) { back(); return; }
+  if (!ev) return failed(CHANGED);
+  // 画面で見ていた状態と違う（候補を別の画面で先に採用した）ときは、古い画面の「見送る」で採用済みの証拠を消さない
+  if (String(formData.get("seen") ?? "") !== ev.status) return failed(CHANGED);
   if (action === "accept" && ev.status === "candidate") {
     const kind = String(formData.get("kind") ?? "");
     // 保存できなかったとき（失敗、または1行も変わらなかった）は、採用したことにしない（操作の記録も残さない）
     const { data: saved, error: saveErr } = await supabase.from("evidences").update({ status: "adopted", ...(KIND_SET.has(kind) ? { kind, strength: STRENGTH_OF[kind] } : {}) }).eq("id", id).select("id");
-    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.accept save", saveErr.code, saveErr.message); back(); return; }
+    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.accept save", saveErr.code, saveErr.message); return failed(NOT_SAVED); }
   } else if (action === "drop") {
     // 確認セッション③で封をした証拠（封の時点で採用済み）は取り下げない
-    if (ev.status === "adopted" && (await isSealed(supabase, company.id, "evidences.status", ev.created_at))) { back(); return; }
+    if (ev.status === "adopted" && (await isSealed(supabase, company.id, "evidences.status", ev.created_at))) return failed("確認セッション③で封をした証拠は、取り下げられません。");
     // 証拠は組（sheet_rows）ではないので、見送り・取り下げは消してよい
     // 消せなかったとき（失敗、または1行も消えなかった）は、見送り・取り下げをしたことにしない（操作の記録を残さない）。
     // 下の印の見直しは、いまの証拠を数え直すだけなので、そのまま行う（消せていなければ印は下がらない）
-    const { data: gone, error: delErr } = await supabase.from("evidences").delete().eq("id", id).select("id");
+    const { data: gone, error: delErr } = await supabase.from("evidences").delete().eq("id", id).eq("status", ev.status).select("id");
     const dropped = !delErr && !!gone?.length;
     if (delErr) console.error("evidence.drop save", delErr.code, delErr.message);
     // 採用済みの証拠を取り下げて、その主張の証拠が無くなったら、「事実」の印を「要確認」に戻す
@@ -97,39 +104,43 @@ export async function decideEvidence(formData: FormData) {
         else await supabase.from("brakes").update({ because_tag: "verify" }).eq("id", ref.slice(6)).eq("row_id", ev.row_id).eq("because_tag", "fact");
       }
     }
-    if (!dropped) { back(); return; }
-  } else { back(); return; }
+    if (!dropped) return failed(NOT_SAVED);
+  } else return failed(CHANGED);
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: `evidence.${action}` });
   back();
+  return { ok: true };
 }
 
-/** 証拠がついた「なぜなら」の印を事実に変える（担当者だけ。証拠が1件以上ついているときだけ） */
-export async function markClaimFact(formData: FormData) {
+const CLAIM_CHANGED = "この「なぜなら」か、ついている証拠が、別の画面で先に変わっていました。いま出ている内容を確かめてから、もう一度お選びください。";
+
+/** 証拠がついた「なぜなら」の印を事実に変える（担当者だけ。証拠が1件以上ついているときだけ）。できなかったときは理由を返す */
+export async function markClaimFact(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("evidence");
-  if (isMember(profile)) { back(); return; }
+  if (isMember(profile)) return failed("「事実」に変えるのは担当者が行います。");
   const rowId = String(formData.get("row_id") ?? "");
   const ref = String(formData.get("claim_ref") ?? "");
-  if (!CLAIM_RE.test(ref) || !(await ownRow(supabase, company.id, rowId))) { back(); return; }
+  if (!CLAIM_RE.test(ref) || !(await ownRow(supabase, company.id, rowId))) return failed(CLAIM_CHANGED);
   // いまの主張の文につけた証拠だけを数える（書き直す前の文につけた証拠では「事実」にしない）
   const claim = (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref);
-  if (!claim) { back(); return; }
+  if (!claim) return failed(CLAIM_CHANGED);
   const { count } = await supabase.from("evidences").select("id", { count: "exact", head: true }).eq("row_id", rowId).eq("claim_ref", claimKey(claim.ref, claim.text)).eq("status", "adopted");
-  if (!count) { back(); return; }
+  if (!count) return failed(CLAIM_CHANGED);
   if (ref === "row") {
     const { data: r } = await supabase.from("sheet_rows").select("because_tag, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
     // 印を変えられなかったとき（失敗、または1行も変わらなかった）は、封の記録にも操作の記録にも「事実に変更」と残さない
     const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ because_tag: "fact" }).eq("id", rowId).eq("company_id", company.id).select("id");
-    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.fact save", saveErr.code, saveErr.message); back(); return; }
+    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.fact save", saveErr.code, saveErr.message); return failed(NOT_SAVED); }
     // 「事実」になると封の対象に入る。いつ・なぜ封の中に入ったかを、封の記録に残す
     if (r && r.because_tag !== "fact") await recordSealChange(supabase, company.id, user.id, { column: "sheet_rows.because_tag", rowId, createdAt: r.created_at, before: r.because_tag, after: "fact", tag: "fact" }, "証拠がそろったため「事実」に変更");
   } else {
     const { data: br } = await supabase.from("brakes").select("because_tag, created_at").eq("id", ref.slice(6)).eq("row_id", rowId).maybeSingle();
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ because_tag: "fact" }).eq("id", ref.slice(6)).eq("row_id", rowId).select("id");
-    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.fact save", saveErr.code, saveErr.message); back(); return; }
+    if (saveErr || !saved?.length) { if (saveErr) console.error("evidence.fact save", saveErr.code, saveErr.message); return failed(NOT_SAVED); }
     if (br && br.because_tag !== "fact") await recordSealChange(supabase, company.id, user.id, { column: "brakes.because_tag", rowId, createdAt: br.created_at, before: br.because_tag, after: "fact", tag: "fact" }, "証拠がそろったため「事実」に変更");
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.fact", payload: { ref } });
   back();
+  return { ok: true };
 }
 
 /** AIに、資料・面談記録から証拠の候補を探してもらう（まだ証拠も候補も無い組から BATCH 組ずつ） */

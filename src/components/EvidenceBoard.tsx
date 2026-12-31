@@ -1,5 +1,6 @@
 import { decideEvidence, markClaimFact } from "@/app/(app)/sheet/evidence/actions";
 import { EvidenceAddForm } from "@/components/EvidenceAddForm";
+import { ResultForm } from "@/components/ResultForm";
 import { EVIDENCE_KINDS, KIND_SHORT, STRENGTH_LABEL, claimKey, claimRefOf } from "@/lib/evidence";
 import { EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 
@@ -26,18 +27,18 @@ function EvItem({ e, claimLabel }: { e: Ev; claimLabel: string | null }) {
       {e.source && <p className="text-[11px] text-ink-3 mt-1">出所：{e.source}</p>}
       {cand ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <form action={decideEvidence} className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="id" value={e.id} /><input type="hidden" name="action" value="accept" />
+          <ResultForm action={decideEvidence} className="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="accept" />
             <select name="kind" defaultValue={e.kind === "named_voice" ? "public_voice" : e.kind} className="border-b hairline py-1 text-[13px] bg-transparent" aria-label="証拠の種類">
               {EVIDENCE_KINDS.map((k) => <option key={k.key} value={k.key}>{k.short}</option>)}
             </select>
             <button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">採用する</button>
-          </form>
-          <form action={decideEvidence}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="action" value="drop" /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">見送る</button></form>
+          </ResultForm>
+          <ResultForm action={decideEvidence}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="drop" /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">見送る</button></ResultForm>
           <span className="text-[11px] text-ink-3">「実名の声」は、本人の許諾を確認してから選んでください。</span>
         </div>
       ) : (
-        e.sealed ? <p className="mt-1.5 text-[11px] text-navy">確認セッション③で封をした証拠です</p> : <form action={decideEvidence} className="mt-1.5"><input type="hidden" name="id" value={e.id} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs" type="submit">取り下げる</button></form>
+        e.sealed ? <p className="mt-1.5 text-[11px] text-navy">確認セッション③で封をした証拠です</p> : <ResultForm action={decideEvidence} className="mt-1.5"><input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs" type="submit">取り下げる</button></ResultForm>
       )}
     </li>
   );
@@ -92,10 +93,10 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
                               <span className={tagText[c.tag] ?? "text-hypo"}>{EVIDENCE_TAG_LABEL[c.tag] ?? c.tag}</span>
                               <span className="text-ink-3">証拠 {n}件</span>
                               {n > 0 && c.tag !== "fact" && (
-                                <form action={markClaimFact} data-admin-only className="inline">
+                                <ResultForm adminOnly action={markClaimFact} className="inline">
                                   <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="claim_ref" value={c.ref} />
                                   <button className={OPT + " border-fact text-fact bg-paper hover:bg-paper-2 py-0.5"} type="submit">証拠がついたので「事実」に変える</button>
-                                </form>
+                                </ResultForm>
                               )}
                             </span>
                           </li>
