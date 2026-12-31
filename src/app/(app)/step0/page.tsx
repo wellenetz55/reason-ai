@@ -64,9 +64,10 @@ export default async function Page() {
   const anyUnread = (docs ?? []).some(unread);
   const gate = stepGate("step0", ctx);
   const u = await getUsage();
-  const left = { files: LIMITS.files - u.files, urls: LIMITS.urls - u.urls, texts: LIMITS.texts - u.texts };
+  // 数を読めなかったときは、件数の案内を出さない（「あと20件」と違う数を出さないため）。上限は、登録するときにサーバでもう一度確かめる
+  const left = u ? { files: LIMITS.files - u.files, urls: LIMITS.urls - u.urls, texts: LIMITS.texts - u.texts } : { files: 1, urls: 1, texts: 1 };
   const MB = 1024 * 1024;
-  const mbLeft = Math.max(0, (LIMITS.totalBytes - u.bytes) / MB);
+  const mbLeft = Math.max(0, (LIMITS.totalBytes - (u?.bytes ?? 0)) / MB);
   const full = (n: number) => n <= 0;
   const kindSelect = (
     <select name="kind" className="border-b hairline py-2 text-sm" defaultValue="brochure">
@@ -83,14 +84,14 @@ export default async function Page() {
       <section className="mt-10 grid gap-10 md:grid-cols-3">
         <div className="space-y-3">
           <p className="serif text-[16px]">ファイルを上げる</p>
-          <p className={`text-[12px] num ${full(left.files) || mbLeft < 1 ? "text-warm" : "text-ink-3"}`}>{full(left.files) ? "上限の20件に達しています。取り下げてから上げてください。" : `あと ${left.files} 件・${mbLeft.toFixed(0)} MB 上げられます`}</p>
+          {u && <p className={`text-[12px] num ${full(left.files) || mbLeft < 1 ? "text-warm" : "text-ink-3"}`}>{full(left.files) ? "上限の20件に達しています。取り下げてから上げてください。" : `あと ${left.files} 件・${mbLeft.toFixed(0)} MB 上げられます`}</p>}
           <DirectUploadForm disabled={full(left.files) || mbLeft < 0.01} kindSelect={kindSelect} accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,application/pdf,image/png,image/jpeg,image/webp,text/plain" />
         </div>
 
         <KeepForm noticeLink={DOCS_LINK} action={addUrl} className="space-y-3">
           <p className="serif text-[16px]">URLを登録する</p>
           <p className="text-[12px] text-ink-3">Webサイト・採用ページ・レビューページなど。</p>
-          <p className={`text-[12px] num ${full(left.urls) ? "text-warm" : "text-ink-3"}`}>{full(left.urls) ? "上限の20件に達しています。" : `あと ${left.urls} 件`}</p>
+          {u && <p className={`text-[12px] num ${full(left.urls) ? "text-warm" : "text-ink-3"}`}>{full(left.urls) ? "上限の20件に達しています。" : `あと ${left.urls} 件`}</p>}
           <input type="text" inputMode="url" autoCapitalize="none" spellCheck={false} name="url" required placeholder="https://" className="block w-full border-b hairline py-2 text-sm num" />
           <input name="title" placeholder="名前（空ならURL）" className="block w-full border-b hairline py-2 text-sm" />
           <select name="kind" className="border-b hairline py-2 text-sm" defaultValue="website">
@@ -102,7 +103,7 @@ export default async function Page() {
         <KeepForm noticeLink={DOCS_LINK} action={addText} className="space-y-3">
           <p className="serif text-[16px]">テキストを貼る</p>
           <p className="text-[12px] text-ink-3">議事録・営業トーク・社内メモなど、そのまま貼り付け。1件5万字まで（長いものは分けて貼ってください）。</p>
-          <p className={`text-[12px] num ${full(left.texts) ? "text-warm" : "text-ink-3"}`}>{full(left.texts) ? "上限の20件に達しています。" : `あと ${left.texts} 件`}</p>
+          {u && <p className={`text-[12px] num ${full(left.texts) ? "text-warm" : "text-ink-3"}`}>{full(left.texts) ? "上限の20件に達しています。" : `あと ${left.texts} 件`}</p>}
           <input name="title" placeholder="名前（空なら冒頭30字）" className="block w-full border-b hairline py-2 text-sm" />
           <textarea name="text" required rows={5} placeholder="ここに貼り付け" className="block w-full border-b hairline py-2 text-sm" />
           <select name="kind" className="border-b hairline py-2 text-sm" defaultValue="other">
@@ -118,7 +119,7 @@ export default async function Page() {
 
       <section id="docs" className="mt-12 scroll-mt-6">
         <h2 className="serif text-[18px]">登録した資料 <span className="num text-ink-3 text-[14px]">{docsErr ? "—" : docs?.length ?? 0}</span></h2>
-        <p className="text-[12px] text-ink-3 mt-1 num">ファイル {u.files}/{LIMITS.files}（{(u.bytes / MB).toFixed(0)}/{Math.round(LIMITS.totalBytes / MB)} MB）・URL {u.urls}/{LIMITS.urls}・テキスト {u.texts}/{LIMITS.texts}</p>
+        {u && <p className="text-[12px] text-ink-3 mt-1 num">ファイル {u.files}/{LIMITS.files}（{(u.bytes / MB).toFixed(0)}/{Math.round(LIMITS.totalBytes / MB)} MB）・URL {u.urls}/{LIMITS.urls}・テキスト {u.texts}/{LIMITS.texts}</p>}
         {docsErr ? <LoadFailedNote className="mt-3" what="資料" /> : !docs?.length ? (
           <p className="text-sm text-ink-2 mt-3">まだ資料がありません。まず会社案内かWebサイトを1つ上げると、AIが御社の説明の下書きを作れます。</p>
         ) : (
@@ -143,7 +144,7 @@ export default async function Page() {
       </section>
 
       <section className="mt-14">
-        <h2 className="serif text-[18px]">競合他社 <span className="num text-ink-3 text-[14px]">{competitors.filter((c) => !c.is_reference).length}/3</span></h2>
+        <h2 className="serif text-[18px]">競合他社 <span className="num text-ink-3 text-[14px]">{compRes.error ? "—" : competitors.filter((c) => !c.is_reference).length}/3</span></h2>
         <p className="text-sm text-ink-2 mt-1 max-w-[40em]">お客様が御社と比べる相手を、最大3社。加えて「こうなりたい」参考の会社を1社入れられます。AIが「競合の弱みの裏返し」や競合比較の材料に使います。会社名だけでも構いません。</p>
         {compRes.error && <p className="text-[12px] text-warm mt-2">競合の一覧を読み込めませんでした。時間をおいて開き直してください。</p>}
         {competitors.length > 0 && (

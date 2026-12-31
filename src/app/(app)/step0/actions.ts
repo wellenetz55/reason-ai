@@ -20,7 +20,8 @@ const KINDS = ["brochure", "sales_deck", "website", "recruit", "exhibition", "te
 const MAX_BYTES = 25 * 1024 * 1024;
 
 async function usage(supabase: Awaited<ReturnType<typeof requireCustomer>>["supabase"], companyId: string) {
-  const { data } = await supabase.from("company_documents").select("storage_path, url, text_content, size_bytes").eq("company_id", companyId);
+  const { data, error } = await supabase.from("company_documents").select("storage_path, url, size_bytes").eq("company_id", companyId);
+  if (error) { console.error("[step0.usage]", error.code); return null; } // 読めなかった（「0件」とは分ける）
   const docs = data ?? [];
   return {
     files: docs.filter((d) => d.storage_path).length,
@@ -29,7 +30,8 @@ async function usage(supabase: Awaited<ReturnType<typeof requireCustomer>>["supa
     texts: docs.filter((d) => !d.storage_path && !d.url).length,
   };
 }
-export type Usage = Awaited<ReturnType<typeof usage>>;
+/** 上限を確かめられなかったとき（0件とみなして通すと、上限を超えて登録できてしまう） */
+const NO_COUNT = "いま登録されている数を確かめられなかったため、まだ登録していません。少し待って、もう一度お試しください。";
 export async function getUsage() {
   const { supabase, company } = await requireCustomer();
   return usage(supabase, company.id);
@@ -51,6 +53,7 @@ export async function prepareUpload(meta: { name: string; size: number; type: st
   if (meta.size > MAX_BYTES) return { ok: false, error: "ファイルが大きすぎます（25MBまで）。" };
   if (!ALLOWED.includes(meta.type)) return { ok: false, error: "このファイルの形式は登録できません（PDF・画像・テキスト）。" };
   const u = await usage(supabase, company.id);
+  if (!u) return { ok: false, error: NO_COUNT };
   // 送り先だけ発行して登録まで済まなかったファイルも保管場所には残るので、実際に置かれているファイルの数・容量でも上限を確かめる
   const store = createAdminClient().storage.from("company-docs");
   const { data: stored } = await store.list(company.id, { limit: 1000 });
@@ -102,6 +105,7 @@ export async function finishUpload(formData: FormData): Promise<{ ok: boolean; e
   const meta = (obj.metadata ?? {}) as { size?: number; mimetype?: string };
   // 上限を、実際に届いた大きさでもう一度確かめる（超えていたら届いたファイルを消す）
   const u = await usage(supabase, company.id);
+  if (!u) { await createAdminClient().storage.from("company-docs").remove([path]); return { ok: false, error: NO_COUNT }; }
   if (u.files >= LIMITS.files || u.bytes + (meta.size ?? 0) > LIMITS.totalBytes) {
     await createAdminClient().storage.from("company-docs").remove([path]);
     return { ok: false, error: "登録できるファイルの数か容量の上限に達しています。不要な資料を取り下げてください。" };
@@ -132,7 +136,9 @@ export async function addUrl(formData: FormData): Promise<KeepResult> {
   if (!raw) return fail("URLが空です。URLを入れてから「登録する」を押してください。");
   const url = normalizeWebUrl(raw);
   if (!url) return fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
-  if ((await usage(supabase, company.id)).urls >= LIMITS.urls) return fail("登録できるURLの数の上限に達しています。");
+  const u = await usage(supabase, company.id);
+  if (!u) return fail(NO_COUNT);
+  if (u.urls >= LIMITS.urls) return fail("登録できるURLの数の上限に達しています。");
   const title = cut(String(formData.get("title") || url).trim() || url, MAX.title);
   const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
@@ -155,7 +161,9 @@ export async function addText(formData: FormData): Promise<KeepResult> {
   const whole = nl(String(formData.get("text") || "").trim());
   const text = cut(whole, MAX.pasted);
   if (!text) return fail("貼り付けるテキストが空です。文章を入れてから「登録する」を押してください。");
-  if ((await usage(supabase, company.id)).texts >= LIMITS.texts) return fail("登録できるテキストの数の上限に達しています。");
+  const u = await usage(supabase, company.id);
+  if (!u) return fail(NO_COUNT);
+  if (u.texts >= LIMITS.texts) return fail("登録できるテキストの数の上限に達しています。");
   const title = cut(String(formData.get("title") || text.slice(0, 30)).trim() || "テキスト", MAX.title);
   const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
@@ -179,20 +187,24 @@ export async function removeDocument(formData: FormData): Promise<{ ok: boolean;
   const { company, supabase, profile } = await requireStage("step0");
   if (isMember(profile)) { revalidatePath("/step0"); return { ok: false, error: "資料の取り下げは担当者が行います。" }; } // 資料の取り下げ（ファイルも消える）は担当者だけ
   const id = String(formData.get("id"));
-  const { data: doc } = await supabase.from("company_documents").select("id, storage_path").eq("id", id).eq("company_id", company.id).maybeSingle();
+  const NOT_REMOVED = "取り下げられませんでした。少し待って、もう一度お試しください。";
+  const { data: doc, error: docErr } = await supabase.from("company_documents").select("id, storage_path").eq("id", id).eq("company_id", company.id).maybeSingle();
+  // 読めなかっただけのときは、取り下げ済みとみなさない（一覧に残ったまま、何も起きなかったように見えるため）
+  if (docErr) { console.error("[step0.removeDocument.read]", docErr.code); return fail(NOT_REMOVED); }
   if (!doc) { revalidatePath("/step0"); return { ok: true }; } // 別のタブで先に取り下げた資料。画面を描き直して、一覧から消す（送信中の表示が残らないように）
   // 最後の1件を取り下げると STEP 0 が空になり、STEP 1 以降が開けなくなる。御社の説明を1項目も承認していなければ止める
-  const [{ count: docs }, { count: items }] = await Promise.all([
+  const [{ count: docs, error: docsErr }, { count: items, error: itemsErr }] = await Promise.all([
     supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id),
     supabase.from("profile_items").select("key", { count: "exact", head: true }).eq("company_id", company.id).in("status", ["approved", "fixed"]),
   ]);
+  if (docsErr || itemsErr) return fail(NOT_REMOVED); // 数を読めないと、ほかに資料があっても「これが最後の資料です」と出るため
   if (company.status !== "onboarding" && (docs ?? 0) <= 1 && (items ?? 0) === 0) return fail("これが最後の資料です。取り下げると STEP 1 以降が開けなくなるので、先に差し替える資料を登録するか、御社の説明を1項目以上承認してから取り下げてください。");
   // 記録を先に消し、消せたときだけファイルを消す（逆の順だと、記録を消せなかったとき、開けない資料だけが一覧に残るため）
   const { data: gone, error } = await supabase.from("company_documents").delete().eq("id", doc.id).select("id");
   revalidatePath("/step0");
   if (error || !gone?.length) {
     if (error) console.error("[step0.removeDocument]", error.message);
-    return { ok: false, error: "取り下げられませんでした。少し待って、もう一度お試しください。" };
+    return { ok: false, error: NOT_REMOVED };
   }
   if (isOwnDocPath(company.id, doc.storage_path)) {
     // ファイルだけ残ったときは、次にファイルを上げるときに片づく（prepareUpload）
@@ -346,7 +358,8 @@ export async function addCompetitor(formData: FormData): Promise<KeepResult> {
   if (!name) return fail("競合の会社名を入れてください。");
   const website = raw ? normalizeWebUrl(raw) : null;
   if (raw && !website) return fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
-  const { data: ex } = await supabase.from("competitors").select("id, is_reference, name").eq("company_id", company.id);
+  const { data: ex, error: exErr } = await supabase.from("competitors").select("id, is_reference, name").eq("company_id", company.id);
+  if (exErr) { console.error("[step0.addCompetitor.read]", exErr.code); return fail(NO_COUNT); }
   if ((ex ?? []).some((c) => c.name.trim() === name)) return fail("同じ名前の競合がすでに登録されています。");
   const n = (ex ?? []).filter((c) => c.is_reference === isReference).length;
   if (!isReference && n >= 3) return fail("競合は3社までです。参考にしたい会社は「参考」として1社入れられます。");
