@@ -76,7 +76,9 @@ export async function answerNiche(formData: FormData): Promise<Result> {
   const { data: row } = await supabase.from("sheet_rows").select("id, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   if (!row) return failed(NOT_FOUND);
   // 封（確認セッション②）：封の時点で御社が答えていた2問を変えるときは、理由が要る（記録に残す）
-  const { data: prev } = await supabase.from("litmus_niche").select("q1_pain_urgency, q2_actively_seeking, judged_by").eq("row_id", rowId).maybeSingle();
+  const { data: prev, error: prevErr } = await supabase.from("litmus_niche").select("q1_pain_urgency, q2_actively_seeking, judged_by").eq("row_id", rowId).maybeSingle();
+  // 前の答えを読めなかったときは進めない（「まだ答えていない」として扱い、封をした答えが理由なしに変わるため）
+  if (prevErr) { console.error("litmus_niche.select", prevErr.code); return failed(NOT_SAVED); }
   const before = prev?.judged_by === "customer" ? nicheText(prev.q1_pain_urgency, prev.q2_actively_seeking) : "";
   const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [{ column: "litmus_niche.answer", rowId, createdAt: row.created_at, before, after: nicheText(v("q1"), v("q2")) }] });
   if (!seal.ok) return failed(NEED_REASON);
@@ -107,7 +109,8 @@ export async function saveMarket(formData: FormData): Promise<Result> {
   rec.magnitude_text = cut(String(formData.get("magnitude_text") ?? "").trim(), 300) || null;
   rec.zougenjofu = cut(String(formData.get("adjust_note") ?? "").trim(), MAX.value) || null;
   // 封（確認セッション②）：封の時点で御社が付けていた点数を変えるときは、理由が要る（大きさ・メモは対象外）
-  const { data: prev } = await supabase.from("litmus_market").select(MARKET_AXES.map((a) => a.key).join(", ")).eq("row_id", rowId).eq("scored_by", "customer").maybeSingle();
+  const { data: prev, error: prevErr } = await supabase.from("litmus_market").select(MARKET_AXES.map((a) => a.key).join(", ")).eq("row_id", rowId).eq("scored_by", "customer").maybeSingle();
+  if (prevErr) { console.error("litmus_market.select", prevErr.code); return failed(NOT_SAVED); }
   const seal = await sealCheck({ supabase, companyId: company.id, userId: user.id, formData, changes: [{ column: "litmus_market.score", rowId, createdAt: row.created_at, before: marketText(prev as Record<string, unknown> | null), after: marketText(rec) }] });
   if (!seal.ok) return failed(NEED_REASON);
   const { error: saveErr } = await supabase.from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });

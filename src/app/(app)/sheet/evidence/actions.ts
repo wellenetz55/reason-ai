@@ -98,7 +98,7 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
       const cur = (await claimsOf(supabase, company.id, ev.row_id)).find((c) => c.ref === ref);
       const { count } = cur ? await supabase.from("evidences").select("id", { count: "exact", head: true }).eq("row_id", ev.row_id).eq("claim_ref", claimKey(cur.ref, cur.text)).eq("status", "adopted") : { count: 0 };
       // 封をした「事実」は、証拠を取り下げても下げない（下げると仮封になり、理由なしで書き換えられてしまうため）
-      const sealedFact = cur ? await isSealed(supabase, company.id, ref === "row" ? "sheet_rows.because_tag" : "brakes.because_tag", null, "fact") : false;
+      const sealedFact = cur ? await isSealed(supabase, company.id, ref === "row" ? "sheet_rows.because_tag" : "brakes.because_tag", null, "fact").catch(() => true) : false; // 封を読めなかったときは、封ありとして下げない（証拠はもう消してあるので、ここでは止めない）
       if (cur && !count && ev.claim_ref === claimKey(cur.ref, cur.text) && !sealedFact) {
         if (ref === "row") await supabase.from("sheet_rows").update({ because_tag: "verify" }).eq("id", ev.row_id).eq("company_id", company.id).eq("because_tag", "fact");
         else await supabase.from("brakes").update({ because_tag: "verify" }).eq("id", ref.slice(6)).eq("row_id", ev.row_id).eq("because_tag", "fact");

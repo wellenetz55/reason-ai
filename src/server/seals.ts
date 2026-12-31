@@ -6,7 +6,21 @@ import { cut, nl } from "@/lib/limits";
 
 /** その会社の封（新しい順） */
 export async function loadSeals(supabase: SupabaseClient, companyId: string): Promise<Seal[]> {
-  const { data } = await supabase.from("sheet_locks").select("id, session, columns, locked_at, is_provisional").eq("company_id", companyId).order("locked_at", { ascending: false });
+  const { data, error } = await readSeals(supabase, companyId);
+  if (error) console.error("sheet_locks.select", error.code);
+  return (data ?? []) as Seal[];
+}
+
+const readSeals = (supabase: SupabaseClient, companyId: string) =>
+  supabase.from("sheet_locks").select("id, session, columns, locked_at, is_provisional").eq("company_id", companyId).order("locked_at", { ascending: false });
+
+/**
+ * 書き換えてよいかを確かめるときの読み方。読めなかったときは例外にして、保存の前で止める
+ * （「封が無い」として扱うと、封をした言葉が、理由も記録も無しに書き換わるため）。画面では callAction が受け止め、書いた文は欄に残る
+ */
+async function sealsForWrite(supabase: SupabaseClient, companyId: string): Promise<Seal[]> {
+  const { data, error } = await readSeals(supabase, companyId);
+  if (error) throw new Error("sheet_locks.select failed: " + error.code);
   return (data ?? []) as Seal[];
 }
 
@@ -36,7 +50,7 @@ export async function sealCheck(opts: SealOpts): Promise<{ ok: boolean; record: 
   // 空だった欄を埋めるのは「封をした言葉を変える」ことではないので、理由は要らない
   const real = opts.changes.filter((c) => nl(c.before).trim() !== "" && nl(c.before).trim() !== nl(c.after).trim());
   if (!real.length) return { ok: true, record: none };
-  const seals = await loadSeals(opts.supabase, opts.companyId);
+  const seals = await sealsForWrite(opts.supabase, opts.companyId);
   const hits = real.map((c) => ({ c, s: sealOn(seals, c.column, c.createdAt, c.tag) })).filter((x) => x.s);
   if (!hits.length) return { ok: true, record: none };
   const reason = cut(String(opts.formData?.get("seal_reason") ?? "").trim(), 1000);
@@ -53,7 +67,7 @@ export async function sealCheck(opts: SealOpts): Promise<{ ok: boolean; record: 
 
 /** 行・ブレーキが封の対象か（理由つきの「直す」以外の操作を止めるため） */
 export async function isSealed(supabase: SupabaseClient, companyId: string, column: string, createdAt: string | null, tag?: string | null): Promise<boolean> {
-  return !!sealOn(await loadSeals(supabase, companyId), column, createdAt, tag);
+  return !!sealOn(await sealsForWrite(supabase, companyId), column, createdAt, tag);
 }
 
 /**
