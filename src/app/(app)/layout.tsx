@@ -25,7 +25,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // 契約前（適合診断済み）はキックオフ以外の面談を見せない。枠は残して「——」
   let meetingQ = supabase.from("company_meetings").select("kind, scheduled_at, meeting_url").eq("company_id", company.id).is("held_at", null).gte("scheduled_at", new Date(Date.now() - 3 * 3600_000).toISOString());
   if (company.status === "diagnosed") meetingQ = meetingQ.eq("kind", "kickoff");
-  const [{ data: openHw }, { data: upcomingMeetings }, { data: progress }, { data: diag }, { count: hwTotal }, { data: heldKickoff }, { data: allMeetings }] = await Promise.all([
+  const [{ data: openHw }, { data: upcomingMeetings }, { data: progress, error: progressErr }, { data: diag }, { count: hwTotal }, { data: heldKickoff }, { data: allMeetings }] = await Promise.all([
     supabase.from("homeworks").select("id, title, due_at").eq("company_id", company.id).eq("status", "open").order("due_at"),
     meetingQ.order("scheduled_at").limit(8),
     supabase.from("v_divergence_progress").select("pair_count").eq("company_id", company.id).maybeSingle(),
@@ -84,13 +84,14 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     : candidateCount > 1 && nextMeeting ? { kind: nextMeeting.kind, count: candidateCount, href: PICK_HREF[nextMeeting.kind] ?? "/" } : null;
   const overdue = (openHw ?? []).filter((h) => h.due_at && new Date(h.due_at) < new Date()).length;
   const nearest = (openHw ?? []).find((h) => h.due_at);
-  const nowKey = step0Ready ? (await loadNowStep(supabase, company.id, company.status, progress?.pair_count ?? 0)).key : "step0";
+  const nowKey = step0Ready ? (await loadNowStep(supabase, company.id, company.status, progressErr ? null : progress?.pair_count ?? 0)).key : "step0";
   const pairs = progress?.pair_count ?? 0;
   // まとめて絞る（STEP 2）は、1〜2週目のうちは20組そろってから開く。いったんレビューを始めた会社は、却下で20組を割っても閉じない（画面・サーバ側と同じ）
-  let mergeLocked = company.status === "week1_2" && pairs < 20;
+  // 組の数を読めなかったときは「あと20組」と言い切らず、閉じない（開いた先の画面が、もう一度確かめて知らせる）
+  let mergeLocked = company.status === "week1_2" && !progressErr && pairs < 20;
   if (mergeLocked) {
-    const { count: started } = await supabase.from("row_diagnoses").select("row_id, sheet_rows!inner(company_id)", { count: "exact", head: true }).eq("sheet_rows.company_id", company.id);
-    if (started) mergeLocked = false;
+    const { count: started, error: startedErr } = await supabase.from("row_diagnoses").select("row_id, sheet_rows!inner(company_id)", { count: "exact", head: true }).eq("sheet_rows.company_id", company.id);
+    if (started || startedErr) mergeLocked = false;
   }
   const stages = STAGES.map((s) => ({
     ...s,

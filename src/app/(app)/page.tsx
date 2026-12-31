@@ -62,13 +62,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   }
   // キックオフ前（onboarding）でまだ日を選んでいないときは、ホームで候補から選べるようにする（diagnosed のときと同じ選び方）
   const kickoffPick = company.status === "onboarding" && company.paid_at ? await loadKickoff(company.id) : null;
-  const [{ data: progress }, { data: hw }, pick] = await Promise.all([
+  const [{ data: progress, error: progressErr }, { data: hw }, pick] = await Promise.all([
     supabase.from("v_divergence_progress").select("pair_count").eq("company_id", company.id).maybeSingle(),
     supabase.from("homeworks").select("id, title, why, due_at, priority").eq("company_id", company.id).eq("status", "open").order("priority", { ascending: false }).order("due_at").limit(3),
     ["grace", "locked", "cancelled"].includes(company.status) ? Promise.resolve(null) : loadPendingCandidates(supabase, company.id),
   ]);
   const openHomework = hw?.length ?? 0;
-  const rows = progress?.pair_count ?? 0;
+  const rows = progressErr ? null : progress?.pair_count ?? 0; // 読めなかったときは null（「0組」とは分ける）
   // 編集期間が終わった会社は STEP 0 が空でも資料の登録を促さない（左メニューと同じ）
   const step0Ready = ["locked", "cancelled"].includes(company.status) ? true : await isStep0Ready(supabase, company.id);
   const step = step0Ready

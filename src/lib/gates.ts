@@ -9,6 +9,7 @@ export type GateCtx = {
   brakesTotal?: number;  // 使っている組のブレーキの総数
   evidences: number;     // 集めた証拠の数
   step0Ready: boolean;   // STEP 0 に資料・URL・会社の説明のどれかが入っているか（空のまま先へ進めない）
+  failed?: { rows: boolean; brakes: boolean; evidences: boolean }; // 読み込めなかったもの（0件とは分ける）
 };
 
 export type Gate = {
@@ -31,6 +32,10 @@ export function stepGate(key: string, c: GateCtx): Gate {
   // 次は常に「順番どおりの次の段階」。画面が準備中でも飛ばさない（NextStepBar が「準備中」と出す）
   const n = STAGES[i + 1];
   const next = n ? { key: n.key, step: n.step, label: n.label, href: n.href } : undefined;
+  // 数を読み込めなかっただけのときに「あと20組」「いま0種類」などと言い切らない
+  const unread = key === "diverge" ? c.failed?.rows : key === "brakes" || key === "counter" ? c.failed?.brakes : key === "evidence" ? c.failed?.evidences : false;
+  // ベレネッツがすでに次の段階を開いている会社の STEP 1 は、組の数によらず進めるので閉じない
+  if (unread) return { next, ready: key === "diverge" && atLeast(c.status, "week3_5"), note: "進み具合を読み込めませんでした（保存した内容は消えていません）。少し待って、画面を読み込み直してください。" };
   switch (key) {
     case "step0":
       if (!c.step0Ready) return { next, ready: false, note: "会社案内やWebサイトを1つ以上登録するか、御社の説明を1項目以上入れると、提供価値の書き出しに進めます。AIの下書きはここが土台になります。" };
