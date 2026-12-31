@@ -1,6 +1,7 @@
 import { answerNiche, saveMarket } from "@/app/(app)/sheet/litmus/actions";
 import { SealReason } from "@/components/SealReason";
 import { LitmusForm, MarkSelect, YesNoRadios } from "@/components/LitmusForm";
+import { RowDetails } from "@/components/RowDetails";
 import { MARK_LABEL, NICHE_QUESTIONS, MARKET_AXES, marketTotal, nicheAnswered, marketScored, type AxisKey } from "@/lib/litmus";
 
 export type LitmusRow = { id: string; seq: number; value_raw: string | null; experience: string | null; because: string | null; sealedNiche?: string | null; sealedMarket?: string | null };
@@ -30,7 +31,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
         const t = m ? marketTotal(m) : null;
         return (
           <li key={r.id} className={`rounded-[var(--radius)] border hairline overflow-hidden ${hold ? "opacity-60" : ""}`}>
-            <details open={!answered || !marketScored(m)}>
+            <RowDetails open={!answered || !marketScored(m)}>
               <summary className="cursor-pointer list-none bg-paper-2 px-5 py-3 flex items-start gap-3 [&::-webkit-details-marker]:hidden">
                 <span className="num text-xs text-ink-3 w-6 pt-1">{r.seq}</span>
                 <span className="flex-1 min-w-0">
@@ -110,7 +111,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                   <button className="btn-primary" type="submit">市場の評価を保存</button>
                 </LitmusForm>
               </div>
-            </details>
+            </RowDetails>
           </li>
         );
       })}

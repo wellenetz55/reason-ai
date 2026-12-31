@@ -1,6 +1,7 @@
 import { decideEvidence, markClaimFact } from "@/app/(app)/sheet/evidence/actions";
 import { EvidenceAddForm } from "@/components/EvidenceAddForm";
 import { ResultForm } from "@/components/ResultForm";
+import { RowDetails } from "@/components/RowDetails";
 import { EVIDENCE_KINDS, KIND_SHORT, STRENGTH_LABEL, claimKey, claimRefOf } from "@/lib/evidence";
 import { EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 
@@ -62,7 +63,7 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
         };
         return (
           <li key={r.id} className="rounded-[var(--radius)] border hairline overflow-hidden">
-            <details open={adopted.length === 0 || cands.length > 0}>
+            <RowDetails open={adopted.length === 0 || cands.length > 0}>
               <summary className="cursor-pointer list-none bg-paper-2 px-5 py-3 flex items-start gap-3 [&::-webkit-details-marker]:hidden">
                 <span className="num text-xs text-ink-3 w-10 pt-1">{r.rank ? `${r.rank}位` : r.seq}</span>
                 <span className="flex-1 min-w-0">
@@ -126,7 +127,7 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
                   <EvidenceAddForm rowId={r.id} claims={r.claims.map((c) => ({ ref: c.ref, label: c.label, text: c.text }))} />
                 </details>
               </div>
-            </details>
+            </RowDetails>
           </li>
         );
       })}
