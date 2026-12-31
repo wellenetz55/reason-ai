@@ -8,12 +8,12 @@ type S = { key: string; step: string; label: string; href: string; open: boolean
 export type MeetingMark = { at: string | null; held: boolean; candidates?: number };
 
 /** 面談の行（AIの壁打ちステップの間に挟む）。済／予定／未定 */
-function MeetingRow({ label, m }: { label: string; m?: MeetingMark }) {
+function MeetingRow({ label, m, pickHref = "/#meeting-pick" }: { label: string; m?: MeetingMark; pickHref?: string }) {
   const held = !!m?.held;
   return (
     <div className={clsx("flex items-center gap-2 py-[5px] pl-3 -ml-3 text-[11px]", held ? "text-ink-3" : m?.at ? "text-warm" : "text-ink-3")}>
       <span className={clsx("inline-flex items-center justify-center shrink-0 w-[60px] rounded-full py-[2px] text-[9px] font-semibold tracking-[0.08em] leading-none", held ? "bg-paper-2 text-ink-3" : m?.at ? "bg-warm-soft text-warm border border-warm/50" : "border border-dashed border-ink-3 text-ink-3")}>面談</span>
-      <span className="leading-tight">{label}<span className="num ml-1.5">{held ? "済" : m?.candidates ? <Link href="/#meeting-pick" className="underline underline-offset-2 hover:opacity-80">{`候補${m.candidates}件・選ぶ`}</Link> : m?.at ? fmtMeeting(m.at) : "日程は追って"}</span></span>
+      <span className="leading-tight">{label}<span className="num ml-1.5">{held ? "済" : m?.candidates ? <Link href={pickHref} className="underline underline-offset-2 hover:opacity-80">{`候補${m.candidates}件・選ぶ`}</Link> : m?.at ? fmtMeeting(m.at) : "日程は追って"}</span></span>
     </div>
   );
 }
@@ -54,7 +54,7 @@ export function NavRail({ stages, meetings = {} }: { stages: S[]; meetings?: Rec
           const after = MEETING_AFTER_STEP[s.key];
           return (
             <li key={s.key}>
-              {s.key === "step0" && <MeetingRow label="キックオフ（3時間）" m={meetings.kickoff} />}
+              {s.key === "step0" && <MeetingRow label="キックオフ（3時間）" m={meetings.kickoff} pickHref="/#kickoff-pick" />}
               <div>
               {s.open && s.ready !== false ? (
                 <Link href={s.href} className={clsx(base, active ? "border-navy text-ink" : "border-transparent text-ink-2 hover:text-ink")}>

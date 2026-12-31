@@ -6,6 +6,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { NavRail } from "@/components/NavRail";
 import { ProgramOutline } from "@/components/ProgramOutline";
 import { isStep0Ready, loadNowStep } from "@/server/gates";
+import { loadKickoff } from "@/server/kickoff";
 import { ReasonLogo, OperatedBy } from "@/components/Brand";
 import { APP_VERSION } from "@/lib/version";
 import { PendingBar } from "@/components/PendingBar";
@@ -51,20 +52,36 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     const n = (allMeetings ?? []).filter((m) => m.kind === k && !m.held_at && new Date(m.scheduled_at) > new Date()).length; // 候補はこれからの日時だけ
     if (!meetingMarks[k].held && n > 1) meetingMarks[k].candidates = n;
   }
+  // キックオフの日程は、結果ページの候補日と面談の両方から決まる。ホームの「選ぶ」枠と同じ判定（loadKickoff）にそろえる
+  const kickoff = ["diagnosed", "onboarding"].includes(company.status) && !heldKickoff ? await loadKickoff(company.id) : null;
+  const kickoffWaiting = !!kickoff && !kickoff.chosen && kickoff.candidates.length > 0; // 候補はあるが、まだ選んでいない
+  const kickoffPickable = kickoffWaiting && !!company.paid_at; // 選べるのは入金の確認後だけ
+  const chosenKickoff = kickoff?.chosen ? (upcomingMeetings ?? []).find((m) => m.kind === "kickoff" && new Date(m.scheduled_at).getTime() === new Date(kickoff.chosen!).getTime()) : undefined;
+  // 選んだ日が過ぎたあとに新しい候補が2件以上入ったとき：どれも決まっていないので、確定した日のように見せない
+  const futureKickoffs = (upcomingMeetings ?? []).filter((m) => m.kind === "kickoff" && new Date(m.scheduled_at) > new Date()).length;
+  const kickoffUnsettled = !!kickoff?.chosen && !chosenKickoff && futureKickoffs > 1;
+  if (kickoffPickable) meetingMarks.kickoff = { at: kickoff.candidates[0], held: false, candidates: kickoff.candidates.length };
+  else if (kickoffWaiting) delete meetingMarks.kickoff; // 入金前の候補は、決まった予定のように見せない
+  else if (kickoff?.chosen) meetingMarks.kickoff = { at: chosenKickoff?.scheduled_at ?? (kickoffUnsettled ? null : meetingMarks.kickoff?.at) ?? kickoff.chosen, held: false };
   const kickoffDone = company.status === "diagnosed" && !!company.paid_at && !!heldKickoff;
   // STEP 0 が空のうちは、STEP 1 以降を左メニューで開かない（押すと STEP 0 への案内が出る）
   const step0Ready = ["diagnosed", "locked", "cancelled"].includes(company.status) ? true : await isStep0Ready(supabase, company.id);
 
   const openHomework = openHw?.length ?? 0;
   // 次の面談：一番近い予定。同じ種類の未実施が2件以上あるときは「候補日」なので、確定として見せず、選ぶ画面へ案内する
-  const nextMeeting = (upcomingMeetings ?? [])[0] ?? null;
-  // 候補日を選べる場所：確認セッション①は STEP 2 の出口、それ以外はホーム上部（#meeting-pick）。キックオフはホーム（契約前）
-  const PICK_HREF: Record<string, string> = { kickoff: "/", session1: "/#meeting-pick", midcheck: "/#meeting-pick", session2: "/#meeting-pick", session3: "/#meeting-pick" };
+  // キックオフは、候補のうちは予定として出さない（始まった面談は、会議URLが要るので出す）。選んだ日の面談があれば、それだけを出す
+  const upcoming = (upcomingMeetings ?? []).filter((m) => m.kind !== "kickoff" || (chosenKickoff ? m === chosenKickoff : (!kickoffWaiting && !kickoffUnsettled) || new Date(m.scheduled_at) <= new Date()));
+  const nextMeeting = upcoming[0] ?? null;
+  // 候補日を選べる場所：確認セッション①は STEP 2 の出口、それ以外はホーム上部（#meeting-pick）。キックオフは別に判定する（kickoffPickable）
+  const PICK_HREF: Record<string, string> = { session1: "/#meeting-pick", midcheck: "/#meeting-pick", session2: "/#meeting-pick", session3: "/#meeting-pick" };
   // 候補日として扱うのはベレネッツとの面談だけ（社内打合せ・顧問月次は、何件あっても候補ではない）
-  const pickable = !!nextMeeting && !!PICK_HREF[nextMeeting.kind] && (nextMeeting.kind !== "kickoff" || company.status === "diagnosed" || company.status === "onboarding");
+  const pickable = !!nextMeeting && !!PICK_HREF[nextMeeting.kind];
   const candidateCount = nextMeeting && pickable ? (upcomingMeetings ?? []).filter((m) => m.kind === nextMeeting.kind && new Date(m.scheduled_at) > new Date()).length : 0;
   const shownMeeting = candidateCount > 1 ? null : nextMeeting;
-  const candidateMeeting = candidateCount > 1 && nextMeeting ? { kind: nextMeeting.kind, count: candidateCount, href: PICK_HREF[nextMeeting.kind] ?? "/" } : null;
+  const inMeeting = !!nextMeeting && new Date(nextMeeting.scheduled_at) <= new Date(); // 始まったばかりの面談（3時間以内）は、候補の案内より先に出す
+  const candidateMeeting = kickoffPickable && !inMeeting
+    ? { kind: "kickoff", count: kickoff.candidates.length, href: company.status === "onboarding" ? "/#kickoff-pick" : "/" }
+    : candidateCount > 1 && nextMeeting ? { kind: nextMeeting.kind, count: candidateCount, href: PICK_HREF[nextMeeting.kind] ?? "/" } : null;
   const overdue = (openHw ?? []).filter((h) => h.due_at && new Date(h.due_at) < new Date()).length;
   const nearest = (openHw ?? []).find((h) => h.due_at);
   const nowKey = step0Ready ? (await loadNowStep(supabase, company.id, company.status, progress?.pair_count ?? 0)).key : "step0";
