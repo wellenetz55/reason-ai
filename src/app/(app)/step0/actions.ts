@@ -221,7 +221,14 @@ export async function requestProfileDraft() {
     revalidatePath("/step0");
     return;
   }
-  const { data: existing } = await supabase.from("profile_items").select("key, status, source").eq("company_id", company.id);
+  const { data: existing, error: existingErr } = await supabase.from("profile_items").select("key, status, source").eq("company_id", company.id);
+  // いまの項目を読めなかったときは書かない（承認済み・直した項目が無いものとして扱い、AIの下書きで上書きして承認も外してしまうため）
+  if (existingErr) {
+    console.error("profile.draft.read", existingErr.message);
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.draft.error", payload: { msg: "error" } });
+    revalidatePath("/step0");
+    return;
+  }
   // 承認・直した・保留の項目に加え、「戻す」で下書きに戻した御社の文も上書きしない
   const locked = new Set((existing ?? []).filter((e) => ["approved", "fixed", "held"].includes(e.status) || isKept(e.source)).map((e) => e.key));
   const rows = items.filter((i) => !locked.has(i.key)).map((i) => ({
