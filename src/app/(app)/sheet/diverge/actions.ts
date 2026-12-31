@@ -76,6 +76,11 @@ async function doReviewRow(formData: FormData): Promise<{ ok: boolean; error?: s
   // メンバーは確定・保留・承認ができない（直すだけ。直した行は確定前の状態で残り、担当者が確定する）
   const member = isMember(profile);
   if (member && action !== "fix") { revalidatePath("/sheet/diverge"); return { ok: false, error: "承認・確定・保留は担当者が行います。" }; }
+  // 画面で見ていた文と、いまの文が違う（別の画面でメンバーが直した・AIの下書きが付いた）ときは、見ていない文を承認・確定しない
+  if ((action === "approve" || action === "confirm") && (nl(String(formData.get("shown") ?? "")) !== nl(row.value_raw) || nl(String(formData.get("shown_experience") ?? "")) !== nl(row.experience_value_v1))) {
+    revalidatePath("/sheet/diverge");
+    return { ok: false, error: "この組の文は、別の画面で先に変わっていたため、まだ何も変えていません。いま出ている文を確かめてから、もう一度押してください。" };
+  }
   // 封（確認セッション①）：封の時点であった組は、保留にできず、直すときは理由が要る（理由と変更前後を記録）
   // 封の時点で保留・却下だった組も、承認・確定で戻せない（封をした状態を理由なしに変えない）
   const statusSealed = (action === "hold" || row.status !== "active") && (await isSealed(supabase, company.id, "sheet_rows.status", row.created_at));

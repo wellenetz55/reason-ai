@@ -104,6 +104,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
                 <input type="hidden" name="row_id" value={row.id} />
                 <input type="hidden" name="action" value="confirm" />
                 <DwellField since={shownAt} />
+                <input type="hidden" name="shown" value={row.value_raw ?? ""} /><input type="hidden" name="shown_experience" value={row.experience_value_v1 ?? ""} />
                 <button className="btn-text text-navy" type="submit">確定</button>
               </form>
             )}
@@ -119,6 +120,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
                 <input type="hidden" name="row_id" value={row.id} />
                 <input type="hidden" name="action" value="approve" />
                 <DwellField since={shownAt} />
+                <input type="hidden" name="shown" value={row.value_raw ?? ""} /><input type="hidden" name="shown_experience" value={row.experience_value_v1 ?? ""} />
                 <button className="btn-text" type="submit">{held ? "戻す" : "承認"}</button>
               </form>
             )}
