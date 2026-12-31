@@ -12,7 +12,7 @@ import { cut, q } from "@/lib/limits";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BATCH = 6;
 const back = () => revalidatePath("/sheet/evidence");
-type Result = { ok: boolean; error?: string };
+type Result = { ok: boolean; error?: string; /** 足した証拠が、担当者の採用待ちになった（メンバーが足したとき） */ waiting?: boolean };
 /** できなかった操作の終わり方：画面を描き直し（送信中の表示を残さない）、理由を返す */
 const failed = (error: string): Result => { back(); return { ok: false, error }; };
 const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
@@ -37,7 +37,7 @@ async function claimsOf(supabase: Sb, companyId: string, rowId: string) {
 }
 
 /** 証拠を自分で入れる（採用済みとして保存）。保存できなかったときは理由を返す（フォームは書いた文を残して知らせる） */
-export async function addEvidence(formData: FormData): Promise<{ ok: boolean; error?: string }> {
+export async function addEvidence(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("evidence");
   const rowId = String(formData.get("row_id") ?? "");
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残る）
@@ -62,7 +62,7 @@ export async function addEvidence(formData: FormData): Promise<{ ok: boolean; er
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.add" });
   back();
-  return { ok: true };
+  return { ok: true, waiting: isMember(profile) };
 }
 
 /** AIの候補を採用する／見送る、採用した証拠を取り下げる（担当者だけ）。できなかったときは理由を返す */

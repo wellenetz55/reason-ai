@@ -28,18 +28,18 @@ function EvItem({ e, claimLabel }: { e: Ev; claimLabel: string | null }) {
       {e.source && <p className="text-[11px] text-ink-3 mt-1">出所：{e.source}</p>}
       {cand ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <ResultForm action={decideEvidence} className="flex flex-wrap items-center gap-2">
+          <ResultForm action={decideEvidence} done="採用しました。この組の「ついている証拠」に移しました。" className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="accept" />
             <select name="kind" defaultValue={e.kind === "named_voice" ? "public_voice" : e.kind} className="border-b hairline py-1 text-[13px] bg-transparent" aria-label="証拠の種類">
               {EVIDENCE_KINDS.map((k) => <option key={k.key} value={k.key}>{k.short}</option>)}
             </select>
             <button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">採用する</button>
           </ResultForm>
-          <ResultForm action={decideEvidence}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="drop" /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">見送る</button></ResultForm>
+          <ResultForm action={decideEvidence} done="候補を見送りました。"><input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="drop" /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit" data-confirm="この候補を見送ります。一覧から消え、元に戻せません。よろしいですか？">見送る</button></ResultForm>
           <span className="text-[11px] text-ink-3">「実名の声」は、本人の許諾を確認してから選んでください。</span>
         </div>
       ) : (
-        e.sealed ? <p className="mt-1.5 text-[11px] text-navy">確認セッション③で封をした証拠です</p> : <ResultForm action={decideEvidence} className="mt-1.5"><input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs" type="submit">取り下げる</button></ResultForm>
+        e.sealed ? <p className="mt-1.5 text-[11px] text-navy">確認セッション③で封をした証拠です</p> : <ResultForm action={decideEvidence} done="証拠を取り下げました。" className="mt-1.5"><input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="drop" /><button className="btn-text text-xs" type="submit" data-confirm="この証拠を取り下げます。書いた内容は消え、元に戻せません。よろしいですか？">取り下げる</button></ResultForm>
       )}
     </li>
   );

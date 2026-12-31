@@ -3,6 +3,7 @@ import { useState } from "react";
 import { addEvidence } from "@/app/(app)/sheet/evidence/actions";
 import { EVIDENCE_KINDS } from "@/lib/evidence";
 import { callAction } from "@/lib/callAction";
+import { showDoneNotice, showResultNotice } from "@/components/ResultForm";
 
 /** STEP 7：組ごとの「証拠を足す」フォーム */
 export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { ref: string; label: string; text: string }[] }) {
@@ -19,9 +20,14 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
   const claimValue = claim === "" || claims.some((c) => c.ref === claim) ? claim : claims[0]?.ref ?? "";
   return (
     <form action={async (fd) => {
+      showResultNotice(null); // 前の操作の知らせを消す（足せなかったときに、前の「足しました」が残って見えないように）
+      const from = window.location.pathname;
       const res = await callAction(() => addEvidence(fd));
       // 足せたら、これまでどおり欄を最初の状態に戻す
-      if (res.ok) { setErr(null); setWhat(""); setContent(""); setSource(""); setClaim(claims[0]?.ref ?? ""); setKind("own_fact"); }
+      if (res.ok) { setErr(null); setWhat(""); setContent(""); setSource(""); setClaim(claims[0]?.ref ?? ""); setKind("own_fact");
+        // 足した証拠はこの欄より上に並び、欄は空に戻るので、足せたことと行き先を知らせる（待つ間に別の画面へ移っていたら出さない）
+        if (window.location.pathname === from) showDoneNotice("waiting" in res && res.waiting ? "候補として足しました。担当者が採用すると、証拠になります。" : "証拠を足しました。この組の「ついている証拠」に入っています。");
+      }
       else setErr(res.error ?? "保存できませんでした。少し待って、もう一度お試しください。");
       setRev((n) => n + 1);
     }} className="px-4 pb-4 pt-1 space-y-3 text-[13px]">
