@@ -120,7 +120,14 @@ export async function publishDiagnosis(formData: FormData) {
   if (pubErr || !pub?.length) back(`${email ? "招待メールは送りましたが、" : ""}結果の公開を記録できませんでした。診断結果が保存されているか確かめて、同じボタンをもう一度押してください（招待メールを送り直さないときは、メールアドレスは空のままで構いません）`);
   // 申し込み・閲覧の期限が空か過ぎていれば、公開から1か月（日本時間のその日の23:59）を入れる。画面の「◯月◯日まで」と、申し込みの締め切りを同じ日にするため
   // 空、または過ぎている（いったん非公開にして公開し直した等）ときは入れ直す。開いた瞬間に締め切り、を防ぐ
-  await supabase.from("diagnosis_results").update({ expires_at: oneMonthLaterJst(nowIso) }).eq("company_id", companyId).or(`expires_at.is.null,expires_at.lt.${nowIso}`);
+  const { error: exErr } = await supabase.from("diagnosis_results").update({ expires_at: oneMonthLaterJst(nowIso) }).eq("company_id", companyId).or(`expires_at.is.null,expires_at.lt.${nowIso}`);
+  // 期限を入れられないと、過ぎた期限のまま公開され、お客様が開いた瞬間に「締め切りました」になる（空のままなら締め切りが無い）
+  if (exErr) {
+    console.error("publishDiagnosis.expires", exErr.code);
+    revalidatePath(`/admin/${companyId}/diagnosis`);
+    revalidatePath(`/admin/${companyId}`);
+    back(`${email ? "招待メールを送り、" : ""}公開しましたが、申し込み・閲覧の期限を確かめられませんでした（期限が空か過ぎた日だと、お客様の画面の締め切りが正しく出ません）。少し待って、メールアドレスは空のまま、「公開して招待する」の欄のボタン（「招待を送る」）をもう一度押してください`);
+  }
   revalidatePath(`/admin/${companyId}/diagnosis`);
   revalidatePath(`/admin/${companyId}`);
   redirect(`/admin/${companyId}/diagnosis?notice=${encodeURIComponent(email ? "公開しました。招待メールを送りました" : "公開しました")}`);
