@@ -50,7 +50,13 @@ export async function inviteCustomer(formData: FormData) {
     await admin.from("profiles").upsert({ id: existing.id, company_id: companyId, role: prof?.role ?? firstRole, display_name: name || prof?.display_name || existing.email, disabled_at: null });
     // 外していた人を追加し直したときは、サインインの停止も解く
     await admin.auth.admin.updateUserById(existing.id, { ban_duration: "none" });
-    await admin.auth.signInWithOtp({ email, options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`, shouldCreateUser: false } });
+    const { error: oe } = await admin.auth.signInWithOtp({ email, options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`, shouldCreateUser: false } });
+    // 登録は済んでいるが、メールだけ送れなかったとき（続けて送ると、次に送れるまで待ち時間がある）。「送りました」と出さない
+    if (oe) {
+      console.error("inviteCustomer.signInWithOtp", oe.status, (oe as { code?: string }).code);
+      revalidatePath(`/admin/${companyId}`);
+      redirect(`/admin/${companyId}?member_error=${encodeURIComponent("担当者として登録しましたが、招待メールを送れませんでした。1〜2分おいて、同じメールアドレスでもう一度「追加して招待する」を押してください（続くときは1時間ほどおいてください）")}`);
+    }
   } else {
     const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback` });
     if (error || !invited?.user) redirect(`/admin/${companyId}?member_error=${encodeURIComponent(error?.message ?? "招待できませんでした")}`);

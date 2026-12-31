@@ -26,6 +26,7 @@ export async function inviteOperator(formData: FormData) {
     if (p && p.role === "operator" && !p.disabled_at) back(`error=${encodeURIComponent("そのメールアドレスはすでにメンバーです。権限は一覧から変えてください")}`);
   }
   let uid = ex?.id;
+  let mailFailed = false;
   if (!ex) {
     const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${APP()}/auth/callback` });
     if (error || !invited?.user) back(`error=${encodeURIComponent("招待できませんでした：" + (error?.message ?? ""))}`);
@@ -33,11 +34,14 @@ export async function inviteOperator(formData: FormData) {
   } else {
     // 以前に削除したメンバーを戻す場合は、サインインの停止を解く
     await admin.auth.admin.updateUserById(ex.id, { ban_duration: "none" });
-    await admin.auth.signInWithOtp({ email, options: { emailRedirectTo: `${APP()}/auth/callback`, shouldCreateUser: false } });
+    const { error: oe } = await admin.auth.signInWithOtp({ email, options: { emailRedirectTo: `${APP()}/auth/callback`, shouldCreateUser: false } });
+    if (oe) { console.error("inviteOperator.signInWithOtp", oe.status, (oe as { code?: string }).code); mailFailed = true; }
   }
   const { error: pe } = await admin.from("profiles").upsert({ id: uid!, company_id: null, role: "operator", display_name: name, is_super_admin: isSuper, disabled_at: null });
   if (pe) back(`error=${encodeURIComponent("保存できませんでした（SQL 0017 が未実行の可能性があります）：" + pe.message)}`);
   revalidatePath("/admin/members");
+  // メールの送信だけが失敗したとき（続けて送ると、次に送れるまで待ち時間がある）。登録は済んでいるので、送れたとは言わない
+  if (mailFailed) back(`error=${encodeURIComponent("メンバーに追加しましたが、メールを送れませんでした。1〜2分おいて、ご本人にサインイン画面でメールアドレスを入れてもらってください（まだ一度もサインインしていない方には、一覧の「招待を再送」でも送れます。続くときは1時間ほどおいてください）")}`);
   back("ok=invited");
 }
 
@@ -46,7 +50,12 @@ export async function resendInvite(formData: FormData) {
   await requireOperator();
   const email = String(formData.get("email") || "").trim().toLowerCase();
   if (!email) return;
-  await createAdminClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${APP()}/auth/callback`, shouldCreateUser: false } });
+  const { error } = await createAdminClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${APP()}/auth/callback`, shouldCreateUser: false } });
+  revalidatePath("/admin/members"); // 画面を描き直す（送信中の表示が残らないように）
+  if (error) {
+    console.error("resendInvite.signInWithOtp", error.status, (error as { code?: string }).code);
+    back(`error=${encodeURIComponent("招待メールを送れませんでした。続けて送ると、次に送れるまで待ち時間があります。1〜2分おいて、もう一度「招待を再送」を押してください（続くときは1時間ほどおいてください）")}`);
+  }
   back("ok=resent");
 }
 
