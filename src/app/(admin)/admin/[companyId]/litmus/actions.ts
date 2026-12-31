@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
 import { MARKET_AXES, marketTotal, type AxisKey } from "@/lib/litmus";
 import { cut } from "@/lib/limits";
+import { sealOn, type Seal } from "@/lib/seals";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,11 +54,13 @@ export async function confirmRanking(formData: FormData) {
   const { supabase, user } = await requireOperator();
   const companyId = String(formData.get("company_id") ?? "");
   if (!UUID.test(companyId)) return;
-  const [{ data: rows, error: re }, { data: ops, error: oe }] = await Promise.all([
-    supabase.from("sheet_rows").select("id, rank, created_at").eq("company_id", companyId).eq("status", "active"),
+  const [{ data: rows, error: re }, { data: ops, error: oe }, { data: locks, error: le }] = await Promise.all([
+    supabase.from("sheet_rows").select("id, seq, rank, created_at").eq("company_id", companyId).eq("status", "active"),
     createAdminClient().from("litmus_market").select("row_id, rank, sheet_rows!inner(company_id)").eq("scored_by", "operator").eq("sheet_rows.company_id", companyId),
+    supabase.from("sheet_locks").select("id, session, columns, locked_at, is_provisional").eq("company_id", companyId).order("locked_at", { ascending: false }),
   ]);
-  if (re || oe) return back(companyId, "error=" + encodeURIComponent("組と仮順位を読み込めませんでした。順位は変えていません。もう一度ボタンを押してください"));
+  // 封を読めないまま進むと、封をした順位が、変更の記録なしに変わってしまう
+  if (re || oe || le) return back(companyId, "error=" + encodeURIComponent("組と仮順位（または封）を読み込めませんでした。順位は変えていません。もう一度ボタンを押してください"));
   // 外した組・保留の組に残っている仮順位は数えない（重なりの判定や1位がずれないように）
   const active = new Set((rows ?? []).map((r) => r.id as string));
   const rankOf = new Map((ops ?? []).filter((o) => o.rank != null && active.has(o.row_id as string)).map((o) => [o.row_id as string, o.rank as number]));
@@ -79,19 +82,29 @@ export async function confirmRanking(formData: FormData) {
     const { data: saved, error } = await supabase.from("sheet_rows").update({ rank: n, is_primary: n === top }).eq("id", r.id).eq("company_id", companyId).select("id");
     if (error || !saved?.length) { missed++; rankOf.delete(r.id); }
   }
-  // 確認セッション②の封のあとに順位を確定し直したときは、封の変更の記録に残す（封をした順位が、記録なしで変わらないように）
-  const { data: lock } = await supabase.from("sheet_locks").select("id, locked_at, columns").eq("company_id", companyId).eq("session", "s2").maybeSingle();
-  if (lock && ((lock.columns as string[] | null) ?? []).includes("sheet_rows.rank")) {
-    const changed = (rows ?? []).filter((r) => new Date(r.created_at as string) <= new Date(lock.locked_at as string) && (r.rank ?? null) !== (rankOf.get(r.id) ?? null));
-    if (changed.length) await createAdminClient().from("sheet_lock_history").insert(changed.map((r) => ({
-      lock_id: lock.id, row_id: r.id, column_key: "sheet_rows.rank", before_text: r.rank == null ? null : `${r.rank}位`, after_text: rankOf.has(r.id) ? `${rankOf.get(r.id)}位` : null,
+  // 順位に封をしたあと（確認セッション②、または②のあとに足して③で封をした組）に確定し直したときは、封の変更の記録に残す（封をした順位が、記録なしで変わらないように）
+  const changed = (rows ?? []).flatMap((r) => {
+    const s = (r.rank ?? null) === (rankOf.get(r.id) ?? null) ? null : sealOn((locks ?? []) as Seal[], "sheet_rows.rank", r.created_at as string);
+    return s ? [{ r, lockId: s.id, before: r.rank == null ? null : `${r.rank}位`, after: rankOf.has(r.id) ? `${rankOf.get(r.id)}位` : null }] : [];
+  });
+  let unrecorded = ""; // 記録に残せなかった変更（No.と前後の順位）
+  if (changed.length) {
+    const { error: he } = await createAdminClient().from("sheet_lock_history").insert(changed.map((c) => ({
+      lock_id: c.lockId, row_id: c.r.id, column_key: "sheet_rows.rank", before_text: c.before, after_text: c.after,
       reason: "ベレネッツが順位を確定し直した", changed_by: user.id,
     })));
+    if (he) {
+      console.error("confirmRanking.history", he.code);
+      unrecorded = changed.slice(0, 30).map((c) => `No.${c.r.seq} ${c.before ?? "なし"}→${c.after ?? "なし"}`).join("、") + (changed.length > 30 ? ` ほか${changed.length - 30}組` : "");
+    }
   }
-  await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "admin.litmus.rank", payload: { n: rankOf.size, ...(missed ? { missed } : {}) } });
+  await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "admin.litmus.rank", payload: { n: rankOf.size, ...(missed ? { missed } : {}), ...(unrecorded ? { unrecorded } : {}) } });
   revalidatePath(`/admin/${companyId}/litmus`);
   revalidatePath(`/admin/${companyId}`);
-  if (missed) return back(companyId, "error=" + encodeURIComponent(`${missed}組の順位を保存できませんでした（お客様のシートでは、その組の順位が空いています）。もう一度「仮順位をお客様のシートに確定する」を押してください`));
+  // もう一度押しても、順位はもう変わっているので記録は残らない。押し直しは案内しない
+  const noRecord = unrecorded ? `変わった順位を、封の「変更の記録」に残せませんでした（あとから自動では残りません。次を控えておいてください：${unrecorded}）` : "";
+  if (missed) return back(companyId, "error=" + encodeURIComponent(`${noRecord ? noRecord + "。また、" : ""}${missed}組の順位を保存できませんでした（お客様のシートでは、その組の順位が空いています）。もう一度「仮順位をお客様のシートに確定する」を押してください`));
+  if (noRecord) return back(companyId, "error=" + encodeURIComponent(`${rankOf.size}組の順位をお客様のシートに確定しましたが、${noRecord}`));
   back(companyId, `notice=${encodeURIComponent(`${rankOf.size}組の順位をお客様のシートに確定しました${renumbered ? "（仮順位が1から続いていなかったため、並びのまま1・2・3…に詰めました）" : ""}`)}`);
 }
 
