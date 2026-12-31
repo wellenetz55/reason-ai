@@ -85,6 +85,6 @@ export function week35Step(done: { brakes: boolean; counter: boolean; trust: boo
   if (!done.counter) return { key: "counter", title: "ブレーキを外す", body: "書き出したブレーキに、一つずつ先回りの答えをつける段階です。すべてのブレーキに答えがそろうと次に進めます。" };
   if (!done.trust) return { key: "trust", title: "体験価値を磨く", body: "残した組に「なぜなら」（実現している根拠）を足して、三連にする段階です。すべての組に「なぜなら」が入ると次に進めます。" };
   if (!done.litmus) return { key: "litmus", title: "選ばれる理由を見極める", body: "残した言葉が本当に選ばれる理由になるかを、2問と◎○△×で見極める段階です。" };
-  return { key: "litmus", title: "選ばれる理由を見極める", body: "すべての組を見極めました。確認セッション②で、ベレネッツと一緒に残す言葉の順位を決めます。日程はベレネッツからご連絡します。" };
+  return { key: "litmus", title: "選ばれる理由を見極める", body: "すべての組を見極めました。確認セッション②で、ベレネッツと一緒に残す言葉の順位を決めます。日程はベレネッツからご連絡します。", done: true };
 }
 

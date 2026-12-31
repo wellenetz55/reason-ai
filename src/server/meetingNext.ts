@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MEETING_AFTER_STEP, MEETING_LABEL, fmtMeeting } from "@/lib/meetings";
 
-export type MeetingNext = { kind: string; label: string; at: string | null; held: boolean; url: string | null; candidates: string[]; /** 予定を読み込めなかった（「まだ日程が無い」とは分ける） */ failed?: boolean };
+export type MeetingNext = { kind: string; label: string; at: string | null; held: boolean; url: string | null; candidates: string[]; /** 予定を読み込めなかった（「まだ日程が無い」とは分ける） */ failed?: boolean; /** これからの予定は無いが、日時を過ぎて、まだ「実施済み」になっていない予定がある */ passed?: boolean };
 
 /**
  * あるステップの直後に挟まるベレネッツ面談（確認セッション①など）の状況。
@@ -28,7 +28,7 @@ export async function loadMeetingAfter(supabase: SupabaseClient, companyId: stri
     return { kind: def.kind, label: def.label, at: null, held: false, url: null, candidates: [...new Set(future.map((m) => new Date(m.scheduled_at).toISOString()))].slice(0, 5) };
   }
   if (future.length === 1) return { kind: def.kind, label: def.label, at: future[0].scheduled_at, held: false, url: future[0].meeting_url ?? null, candidates: [] };
-  return { kind: def.kind, label: def.label, at: upcoming[0]?.scheduled_at ?? null, held: false, url: upcoming[0]?.meeting_url ?? null, candidates: [] };
+  return { kind: def.kind, label: def.label, at: upcoming[0]?.scheduled_at ?? null, held: false, url: upcoming[0]?.meeting_url ?? null, candidates: [], passed: !upcoming.length && list.length > 0 };
 }
 
 /** ホーム用：ベレネッツが候補日を複数入れている面談（確認セッション・中間チェック）を1つ返す。無ければ null */
