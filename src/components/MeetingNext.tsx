@@ -31,11 +31,14 @@ export function MeetingNextBlock({ m, done, before, about = "絞った言葉を�
             <span className="num font-semibold">{fmtMeeting(m.at)}</span>
             {safeMeetingUrl(m.url) && <a href={safeMeetingUrl(m.url)!} target="_blank" rel="noreferrer" className="ml-4 underline text-navy">会議に参加する</a>}
           </p>
+        ) : m.passed ? (
+          // 予定の日時を過ぎて、まだ「実施済み」になっていないとき。「日程のご連絡をします」と出すと、済んだ面談がもう一度あるように見える
+          <p><span className="text-[11px] text-ink-3 mr-3">日程</span>予定の日時を過ぎました。{m.kind !== "midcheck" && "面談が終わっているときは、ベレネッツが次のステップを開くまで、少しお待ちください。"}面談がまだのときは、ベレネッツから日程をご連絡します。</p>
         ) : (
           <p><span className="text-[11px] text-ink-3 mr-3">日程</span>ベレネッツから日程のご連絡をしますので、お待ちください。</p>
         )}
       </div>
-      {done && <p className="text-[12px] text-ink-3 mt-3">面談までの間も、前のステップに戻って足したり磨き直したりして構いません。</p>}
+      {done && !m.passed && <p className="text-[12px] text-ink-3 mt-3">面談までの間も、前のステップに戻って足したり磨き直したりして構いません。</p>}
     </section>
   );
 }

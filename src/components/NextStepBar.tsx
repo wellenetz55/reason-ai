@@ -7,11 +7,13 @@ import { fmtMeeting } from "@/lib/meetings";
  * 各ステップ画面の最下部に必ず置く「次へ」。
  * 進める：紺のボタン／自分で満たす条件が残っている：条件の文＋灰色ボタン／ベレネッツ側で開く：暖色で面談待ちと明記。
  */
-export function NextStepBar({ gate, meeting }: { gate: Gate; meeting?: { label: string; at: string | null; held: boolean; candidates?: string[]; failed?: boolean } | null }) {
+export function NextStepBar({ gate, meeting }: { gate: Gate; meeting?: { label: string; at: string | null; held: boolean; candidates?: string[]; failed?: boolean; passed?: boolean } | null }) {
   const n = gate.next;
   const notReady = !!n && NOT_READY.has(n.key);
-  // ベレネッツ側で開く段階で、間に面談が挟まるなら「次」はその面談
-  if (meeting && !meeting.held && gate.byOperator && !gate.ready) {
+  // ベレネッツ側で開く段階で、間に面談が挟まるなら「次」はその面談。
+  // 面談が実施済み・予定の日時を過ぎたときは、「日程はご連絡します」「面談のあとに開きます」と出さず、開くのを待つ段階だと伝える
+  const over = !!meeting && (meeting.held || !!meeting.passed);
+  if (meeting && gate.byOperator && !gate.ready) {
     return (
       <section className="mt-16 border-t hairline pt-6 flex flex-wrap items-center gap-x-8 gap-y-3">
         <div className="min-w-[240px] flex-1">
@@ -21,11 +23,11 @@ export function NextStepBar({ gate, meeting }: { gate: Gate; meeting?: { label: 
             <span className="serif text-[17px]">{meeting.label}</span>
           </p>
           <p className="text-[13px] mt-1 max-w-[40em] text-warm">
-            {meeting.failed ? "日程を読み込めませんでした。少し待って、画面を読み込み直してください。" : meeting.at ? `${fmtMeeting(meeting.at)} に行います。` : (meeting.candidates?.length ?? 0) > 1 ? <><span data-admin-only>候補日から1つ選んでください（上の欄）。</span><span data-member-only>候補日が届いています。日程は御社の担当者（主担当）が選びます。</span></> : "日程はベレネッツからご連絡します。お待ちください。"}
-            {n && `面談のあと、${n.step} ${n.label} が開きます。`}
+            {meeting.held ? "面談は終わっています。" : meeting.passed ? "予定の日時を過ぎました。面談が終わっているときは、" : meeting.failed ? "日程を読み込めませんでした。少し待って、画面を読み込み直してください。" : meeting.at ? `${fmtMeeting(meeting.at)} に行います。` : (meeting.candidates?.length ?? 0) > 1 ? <><span data-admin-only>候補日から1つ選んでください（上の欄）。</span><span data-member-only>候補日が届いています。日程は御社の担当者（主担当）が選びます。</span></> : "日程はベレネッツからご連絡します。お待ちください。"}
+            {over ? `ベレネッツが${n ? ` ${n.step} ${n.label} ` : "次のステップ"}を開くまで、少しお待ちください。${meeting.held ? "" : "面談がまだのときは、ベレネッツから日程をご連絡します。"}` : n && `面談のあと、${n.step} ${n.label} が開きます。`}
           </p>
         </div>
-        <span className="btn-primary opacity-40 cursor-not-allowed" aria-disabled="true">面談のあとに開きます</span>
+        <span className="btn-primary opacity-40 cursor-not-allowed" aria-disabled="true">{over ? "ベレネッツが開きます" : "面談のあとに開きます"}</span>
       </section>
     );
   }

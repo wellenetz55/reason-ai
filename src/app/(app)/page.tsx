@@ -79,20 +79,25 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const step = step0Ready
     ? await loadNowStep(supabase, company.id, company.status, rows)
     : { key: "step0", title: "会社資料を上げる", body: "まず、会社案内やWebサイトを登録するか、御社の説明を入れてください。AIはここを土台に下書きを作るので、空のままでは次の段階（提供価値の書き出し）が開きません。" };
-  // STEP 2 を一通り終えた会社に、済んだ作業を「いま進めること」として出し続けない（次は面談だと分かるように。STEP 2 の画面の案内と同じ内容。面談が実施済みなら出さない）
-  if (step0Ready && company.status === "week1_2" && step.key === "merge" && (await isMergeDone(supabase, company.id)) && !(await loadMeetingAfter(supabase, company.id, "merge"))?.held) {
-    step.body = "「まとめて絞る」は、一通り終わりました。次は、確認セッション①（ベレネッツとの面談）で、絞った言葉を一緒に確認します。面談のあと、ベレネッツが次のステップ（STEP 3）を開きます。それまでの間も、STEP 1・2 に戻って足したり磨き直したりして構いません。";
-  }
-  // STEP 6 まで終えた会社に、確認セッション②の日程が決まっている・候補日が届いているのに「日程はご連絡します」と出さない（左メニューの日付と食い違うため。STEP 2 の出口と同じ見方）
-  if (step0Ready && company.status === "week3_5" && "done" in step && step.done) {
-    const m = await loadMeetingAfter(supabase, company.id, "litmus");
-    const lead = "すべての組を見極めました。";
-    const next = "確認セッション②で、ベレネッツと一緒に残す言葉の順位を決めます。";
-    if (m?.held) step.body = `${lead}確認セッション②も終わっています。ベレネッツが次のステップ（STEP 7）を開くまで、少しお待ちください。`;
-    else if (m?.failed) step.body = lead + next;
-    else if (m?.at) step.body = `${lead}${next}日程は ${fmtMeeting(m.at)} です。`;
-    else if (m?.passed) step.body = `${lead}確認セッション②の予定の日時を過ぎました。面談が終わっているときは、ベレネッツが次のステップ（STEP 7）を開くまで、少しお待ちください。`;
-    else if (m && m.candidates.length > 1) step.body = `${lead}${next}候補日が届いています。${isMember(profile) ? "日程は、御社の担当者（主担当）が選びます。" : pick?.kind === m.kind ? "上の欄から1つ選んでください。" : ""}`; // 上の欄は、先の面談（中間チェックなど）の候補日のこともある
+  // STEP 2・STEP 6 を終えて面談（確認セッション①・②）を待つ会社に、済んだ作業を「いま進めること」として出し続けない。
+  // 日程が決まっている・候補日が届いている・予定の日時を過ぎた・実施済みのときは、そのとおりに出す（左メニューの日付、各 STEP の出口の案内と食い違わないように）
+  const waitingFor = !step0Ready ? null
+    : company.status === "week1_2" && step.key === "merge" && (await isMergeDone(supabase, company.id))
+      ? { stage: "merge", lead: "「まとめて絞る」は、一通り終わりました。", next: "次は、確認セッション①（ベレネッツとの面談）で、絞った言葉を一緒に確認します。", opens: "STEP 3", tail: "面談のあと、ベレネッツが次のステップ（STEP 3）を開きます。それまでの間も、STEP 1・2 に戻って足したり磨き直したりして構いません。" }
+      : company.status === "week3_5" && "done" in step && step.done
+        ? { stage: "litmus", lead: "すべての組を見極めました。", next: "確認セッション②で、ベレネッツと一緒に残す言葉の順位を決めます。", opens: "STEP 7", tail: "" }
+        : null;
+  if (waitingFor) {
+    const { lead, next, opens, tail } = waitingFor;
+    const m = await loadMeetingAfter(supabase, company.id, waitingFor.stage);
+    if (m?.held) step.body = `${lead}${m.label}も終わっています。ベレネッツが次のステップ（${opens}）を開くまで、少しお待ちください。`;
+    else if (m?.passed) step.body = `${lead}${m.label}の予定の日時を過ぎました。面談が終わっているときは、ベレネッツが次のステップ（${opens}）を開くまで、少しお待ちください。面談がまだのときは、ベレネッツから日程をご連絡します。`;
+    else {
+      const date = !m || m.failed ? "" : m.at ? `日程は ${fmtMeeting(m.at)} です。`
+        : m.candidates.length > 1 ? `候補日が届いています。${isMember(profile) ? "日程は、御社の担当者（主担当）が選びます。" : pick?.kind === m.kind ? "上の欄から1つ選んでください。" : ""}` // 上の欄は、先の面談（中間チェックなど）の候補日のこともある
+        : "日程はベレネッツからご連絡します。";
+      step.body = lead + next + date + tail;
+    }
   }
   // キックオフ前（onboarding）は、STEP 0 の進み具合で案内を変える（資料を上げ終えた会社に、済んだことを次の一歩として出し続けない）
   if (step0Ready && company.status === "onboarding") {

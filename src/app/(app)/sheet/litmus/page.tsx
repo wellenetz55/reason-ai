@@ -58,7 +58,7 @@ export default async function Page() {
         <div>
           <h1 className="serif text-[28px] leading-tight">{stage.label}</h1>
           <p className="text-ink-2 text-sm mt-2 max-w-[40em]">
-            {list.length === 0 ? "まだ組がありません。" : done ? "すべての組を見極めました。確認セッション②で、ベレネッツと一緒に順位を決めます。" : `見極めが済んでいない組が${list.length - doneRows}組あります。`}
+            {list.length === 0 ? "まだ組がありません。" : done ? meeting?.held || gate.ready ? "すべての組を見極めました。" : "すべての組を見極めました。確認セッション②で、ベレネッツと一緒に順位を決めます。" : `見極めが済んでいない組が${list.length - doneRows}組あります。`}
           </p>
         </div>
         <div className="sm:text-right shrink-0 serif leading-none">
@@ -96,8 +96,9 @@ export default async function Page() {
         <LitmusBoard rows={list} niche={nlist} market={mlist} />
       </section>
 
-      {meeting && done && <MeetingNextBlock m={meeting} done before={stage.label} about="見極めの結果をベレネッツと一緒に見て、残す言葉の順位を決めます。この面談のあと、ベレネッツが次のステップを開きます。" />}
-      <NextStepBar gate={gate} meeting={done ? meeting : null} />
+      {/* ベレネッツがすでに次の段階を開いているときは、面談を待つ案内を出さない（下の「次へ」と食い違うため） */}
+      {meeting && done && !gate.ready && <MeetingNextBlock m={meeting} done before={stage.label} about="見極めの結果をベレネッツと一緒に見て、残す言葉の順位を決めます。この面談のあと、ベレネッツが次のステップを開きます。" />}
+      <NextStepBar gate={gate} meeting={done || meeting?.held ? meeting : null} />
     </div>
   );
 }

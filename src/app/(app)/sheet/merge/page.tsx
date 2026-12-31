@@ -46,7 +46,7 @@ export default async function Page() {
   // 読めないまま進むと、組が無い・決めた組が「レビュー前」に戻ったように見える
   if (rowsErr || diagsErr) { console.error("sheet/merge load", rowsErr?.code, diagsErr?.code); return <LoadFailed stageKey="merge" />; }
   // 確認セッション①の日程が決まっている・候補日が届いているのに「日程はご連絡します」と出さない（左メニューの日付と食い違うため）
-  const meetingNote = meeting?.failed ? "" : meeting && !meeting.held && meeting.at ? `日程は ${fmtMeeting(meeting.at)} です。` : (meeting?.candidates.length ?? 0) > 1 ? "候補日が届いています。ホームで、御社の担当者（主担当）が1つ選んでください。" : undefined;
+  const meetingNote = meeting?.failed ? "" : meeting && !meeting.held && meeting.at ? `日程は ${fmtMeeting(meeting.at)} です。` : (meeting?.candidates.length ?? 0) > 1 ? "候補日が届いています。ホームで、御社の担当者（主担当）が1つ選んでください。" : meeting?.passed ? "予定の日時を過ぎました。" : undefined;
   const gate = stepGate("merge", ctx, meetingNote);
   const aiErr = await lastAiError(supabase, company.id, "vague_check.run");
   // 「この組だけAIに頼む」の失敗（30分たったら出さない）
@@ -118,8 +118,9 @@ export default async function Page() {
         </section>
       </div>
 
-      {meeting && done && <MeetingNextBlock m={meeting} done before="まとめて絞る" />}
-      <NextStepBar gate={gate} meeting={done ? meeting : null} />
+      {/* ベレネッツがすでに次の段階を開いているときは、面談を待つ案内を出さない（下の「次へ」と食い違うため） */}
+      {meeting && done && !gate.ready && <MeetingNextBlock m={meeting} done before="まとめて絞る" />}
+      <NextStepBar gate={gate} meeting={done || meeting?.held ? meeting : null} />
     </div>
   );
 }

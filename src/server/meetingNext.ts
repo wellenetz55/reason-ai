@@ -28,7 +28,7 @@ export async function loadMeetingAfter(supabase: SupabaseClient, companyId: stri
     return { kind: def.kind, label: def.label, at: null, held: false, url: null, candidates: [...new Set(future.map((m) => new Date(m.scheduled_at).toISOString()))].slice(0, 5) };
   }
   if (future.length === 1) return { kind: def.kind, label: def.label, at: future[0].scheduled_at, held: false, url: future[0].meeting_url ?? null, candidates: [] };
-  return { kind: def.kind, label: def.label, at: upcoming[0]?.scheduled_at ?? null, held: false, url: upcoming[0]?.meeting_url ?? null, candidates: [], passed: !upcoming.length && list.length > 0 };
+  return { kind: def.kind, label: def.label, at: upcoming[0]?.scheduled_at ?? null, held: false, url: upcoming[0]?.meeting_url ?? null, candidates: [], passed: !upcoming.length && list.length > 0 }; // 選ばれないまま過ぎた候補日のこともあるので、出す側は「面談が終わっているとき」と「まだのとき」の両方を書く
 }
 
 /** ホーム用：ベレネッツが候補日を複数入れている面談（確認セッション・中間チェック）を1つ返す。無ければ null */
