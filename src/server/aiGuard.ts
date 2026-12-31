@@ -106,11 +106,14 @@ export async function lastProfileNotice(supabase: SupabaseClient, companyId: str
   const since = new Date(Date.now() - 2 * 60_000).toISOString();
   const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", "profile.draft").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
-  const p = (data.payload ?? {}) as { n?: unknown; filled?: unknown };
+  const p = (data.payload ?? {}) as { n?: unknown; filled?: unknown; partial?: unknown };
   const n = Number(p.n) || 0;
   const filled = Number(p.filled ?? p.n) || 0;
   const kept = "承認済み・直した・保留の項目と、「戻す」で直し中の御社の文は変えていません。";
-  if (filled > 0) return `AIが${filled}項目に下書きを入れました。下で1項目ずつ確かめてください（承認済み・直した・保留の項目は変えていません）。`;
-  if (n > 0) return `下書きを作りましたが、新しく下書きが入った項目はありません（資料に見つかりませんでした）。${kept}`;
-  return `下書きを作りましたが、書き換える項目がありませんでした。${kept}項目を変えたいときは、その項目の「直す」から書けます。`;
+  // 長さの上限で途中までしか読ませていない資料があれば知らせる（登録した文がすべて使われたと思われないように）
+  const partial = Array.isArray(p.partial) ? p.partial.map((t) => String(t).replace(/\s+/g, " ")) : [];
+  const cutNote = partial.length ? `\n資料が長いため、次の資料は前のほうだけを読みました：${partial.slice(0, 3).map((t) => `「${t.length > 40 ? `${t.slice(0, 40)}…` : t}」`).join("")}${partial.length > 3 ? ` ほか${partial.length - 3}件` : ""}。読ませたい所が後ろのほうにあるときは、その部分だけを「テキストを貼る」で登録してから、作り直してください。` : "";
+  if (filled > 0) return `AIが${filled}項目に下書きを入れました。下で1項目ずつ確かめてください（承認済み・直した・保留の項目は変えていません）。${cutNote}`;
+  if (n > 0) return `下書きを作りましたが、新しく下書きが入った項目はありません（資料に見つかりませんでした）。${kept}${cutNote}`;
+  return `下書きを作りましたが、書き換える項目がありませんでした。${kept}項目を変えたいときは、その項目の「直す」から書けます。${cutNote}`;
 }

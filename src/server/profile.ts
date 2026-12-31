@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { complete, parseJson, loadFixedText } from "@/server/ai/client";
 import { extractCompanyDocs } from "@/server/extract";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
+import { q } from "@/lib/limits";
 import { loadIntakeContext, targetRule } from "@/server/intake";
 import { loadMeetingContext } from "@/server/meetingRecords";
 
@@ -12,6 +13,9 @@ function arrayOrThrow<T>(v: T[] | null | undefined, name: string): T[] {
   return v;
 }
 
+/** AIに渡す資料の合計の長さ */
+const CORPUS_MAX = 120_000;
+
 type DraftItem = { key: string; draft: string; tag: "fact" | "verify" | "hypothesis"; source: string };
 
 /** B の問いの文面（メソッド資産。DBから） */
@@ -20,8 +24,20 @@ export async function loadBQuestions() {
   return Object.fromEntries(entries) as Record<string, string>;
 }
 
-/** 資料から「御社の説明」の下書きを作る */
-export async function draftProfile(companyId: string, companyName: string): Promise<{ items: DraftItem[]; skipped: string[]; errors: string[]; docCount: number; materialCount: number }> {
+/** 合計が total に収まるように、1件に渡せる長さの上限を決める（短い資料は全文、長い資料どうしは同じ長さ。登録が後の資料がまるごと落ちないように） */
+function shareLimit(lengths: number[], total: number): number {
+  let left = Math.max(0, total);
+  const sorted = [...lengths].sort((a, b) => a - b);
+  for (let i = 0; i < sorted.length; i++) {
+    const share = Math.floor(left / (sorted.length - i));
+    if (sorted[i] > share) return share;
+    left -= sorted[i];
+  }
+  return Infinity;
+}
+
+/** 資料から「御社の説明」の下書きを作る。partial：長さの上限のため、途中までしかAIに渡せなかった資料の名前 */
+export async function draftProfile(companyId: string, companyName: string): Promise<{ items: DraftItem[]; skipped: string[]; errors: string[]; partial: string[]; docCount: number; materialCount: number }> {
   const [{ docs, skipped, errors }, intake, meetings] = await Promise.all([extractCompanyDocs(companyId), loadIntakeContext(companyId, companyName), loadMeetingContext(companyId).catch(() => "")]);
   // 適合診断の聞き取りも資料の一つとして渡す。書き起こしの枠を先に取り、残りを会社資料で埋める（合計12万字）
   const head: { title: string; kind: string; text: string }[] = [];
@@ -29,10 +45,14 @@ export async function draftProfile(companyId: string, companyName: string): Prom
   if (intake.transcript) head.push({ title: "適合診断の書き起こし（ベレネッツとお客様の両方が話している。お客様の発言だけを材料にする）", kind: "diagnosis_memo", text: intake.transcript });
   if (intake.memos) head.push({ title: "適合診断の面談メモ・資料（ベレネッツが「お客様に見せてよい」としたもの。お客様の発言・事実だけを材料にする）", kind: "diagnosis_memo", text: intake.memos });
   if (meetings) head.unshift({ title: "面談の記録（キックオフ・確認セッションなど。新しい順。お客様の発言・事実だけを材料にする。適合診断より新しい情報として優先）", kind: "meeting_record", text: meetings });
-  const all = [...head, ...docs];
-  if (all.length === 0) return { items: [], skipped, errors, docCount: 0, materialCount: 0 };
+  // 見出し・区切りの分（1件あたり題名＋40字）も見込んで、会社資料に使える長さを分け合う
+  const over = (d: { title: string }) => d.title.length + 40;
+  const limit = shareLimit(docs.map((d) => d.text.length), CORPUS_MAX - head.reduce((a, d) => a + d.text.length + over(d), 0) - docs.reduce((a, d) => a + over(d), 0));
+  const partial = docs.filter((d) => d.cut || d.text.length > limit).map((d) => d.title);
+  const all = [...head, ...docs.map((d) => ({ ...d, text: q(d.text, limit) }))];
+  if (all.length === 0) return { items: [], skipped, errors, partial, docCount: 0, materialCount: 0 };
   const bq = await loadBQuestions();
-  const corpus = all.map((d, i) => `### 資料${i + 1}: ${d.title}（${d.kind}）\n${d.text}`).join("\n\n").slice(0, 120_000);
+  const corpus = all.map((d, i) => `### 資料${i + 1}: ${d.title}（${d.kind}）\n${d.text}`).join("\n\n").slice(0, CORPUS_MAX);
   const itemList = PROFILE_ITEMS.filter((i) => !i.fixed)
     .map((i) => `- ${i.key} [${i.group}] ${i.label}${i.hint ? "（" + i.hint + "）" : ""}${i.group === "B" && bq[i.key] ? "：問い「" + bq[i.key] + "」" : ""}`)
     .join("\n");
@@ -54,7 +74,7 @@ ${corpus}
 JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"資料1 会社概要"}, ...]`;
   const text = await complete({ promptKey: "step0_summary", user, maxTokens: 3000 });
   const items = arrayOrThrow(parseJson<DraftItem[]>(text), "profile_draft").filter((x) => x && typeof x.key === "string" && PROFILE_ITEMS.some((i) => i.key === x.key && !i.fixed));
-  return { items, skipped, errors, docCount: docs.length, materialCount: all.length };
+  return { items, skipped, errors, partial, docCount: docs.length, materialCount: all.length };
 }
 
 /**

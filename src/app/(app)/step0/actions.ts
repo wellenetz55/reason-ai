@@ -213,7 +213,7 @@ export async function requestProfileDraft() {
   const { supabase, company, user } = await requireStage("step0");
   const res = await aiGuard(supabase, company.id, user.id, "profile.draft", () => draftProfile(company.id, company.name));
   if (!res) { revalidatePath("/step0"); return; }
-  const { items, skipped, errors } = res;
+  const { items, skipped, errors, partial } = res;
   // 下書きが1項目も出なかったとき（読める資料が無い・AIが全項目を空で返した）は、成功として黙って終わらせず、その旨を画面に出す。
   // いまある下書きも空で上書きしない
   if (!items.some((i) => String(i.draft ?? "").trim())) {
@@ -238,7 +238,7 @@ export async function requestProfileDraft() {
       return;
     }
   }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.draft", payload: { n: rows.length, filled: rows.filter((r) => r.draft).length, skipped, errors } });
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "profile.draft", payload: { n: rows.length, filled: rows.filter((r) => r.draft).length, skipped, errors, partial } });
   revalidatePath("/step0");
 }
 

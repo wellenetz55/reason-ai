@@ -1,8 +1,8 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isOwnDocPath } from "@/lib/limits";
+import { isOwnDocPath, MAX, q } from "@/lib/limits";
 
-const MAX_PER_DOC = 30_000;
+const MAX_PER_DOC = MAX.pasted; // 「テキストを貼る」の1件の上限と同じ（登録できた文を、ここで黙って落とさない）
 
 /** HTML → テキスト（雑でよい。見出しと本文が残れば足りる） */
 function htmlToText(html: string) {
@@ -340,10 +340,10 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
   return out;
 }
 
-export async function extractCompanyDocs(companyId: string): Promise<{ docs: { title: string; kind: string; text: string }[]; skipped: string[]; errors: string[] }> {
+export async function extractCompanyDocs(companyId: string): Promise<{ docs: { title: string; kind: string; text: string; /** 1件の上限で切ったか */ cut: boolean }[]; skipped: string[]; errors: string[] }> {
   const admin = createAdminClient();
   const { data } = await admin.from("company_documents").select("id, title, kind, storage_path, url, text_content, mime_type").eq("company_id", companyId).order("created_at");
-  const out: { title: string; kind: string; text: string }[] = [];
+  const out: { title: string; kind: string; text: string; cut: boolean }[] = [];
   const skipped: string[] = [];
   const errors: string[] = [];
   // 資料・URLは4件ずつ並行して読む（URLが1件15秒で打ち切られても全体が積み上がらない。PDFを一度に開きすぎない。順番は登録順のまま）
@@ -380,7 +380,7 @@ export async function extractCompanyDocs(companyId: string): Promise<{ docs: { t
   });
   for (const r of results) {
     errors.push(...r.errs);
-    if (r.text && !r.foreign) out.push({ title: r.d.title, kind: r.d.kind, text: r.text.slice(0, MAX_PER_DOC) });
+    if (r.text && !r.foreign) out.push({ title: r.d.title, kind: r.d.kind, text: q(r.text, MAX_PER_DOC), cut: r.text.length > MAX_PER_DOC });
     else skipped.push(r.d.title);
   }
   return { docs: out, skipped, errors };
