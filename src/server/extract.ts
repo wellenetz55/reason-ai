@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isOwnDocPath, MAX, q } from "@/lib/limits";
+import { decodeText, declaredCharsets } from "@/server/textDecode";
 
 const MAX_PER_DOC = MAX.pasted; // 「テキストを貼る」の1件の上限と同じ（登録できた文を、ここで黙って落とさない）
 
@@ -111,8 +112,12 @@ async function fetchUrlText(url: string) {
     }
     const buf = Buffer.concat(chunks);
     const ct = String(res.headers["content-type"] ?? "");
-    if (ct.includes("pdf")) return (await pdfText(buf)).text;
-    return htmlToText(buf.toString("utf8"));
+    // 種類の名乗りが無い・違うPDFもあるので、中身の先頭でも見分ける
+    if (/pdf/i.test(ct) || buf.subarray(0, 5).toString("latin1") === "%PDF-") return (await pdfText(buf)).text;
+    // 画像・Word・圧縮ファイルなどを文字として読まない（意味のない文字の並びが、資料としてAIに渡るため）。読めなかった資料として画面に出る
+    if (ct && !/^\s*(text\/|application\/([\w.-]+\+)?(xml|json))/i.test(ct)) return "";
+    // 古い日本語のサイトは UTF-8 ではない（Shift_JIS・EUC-JP）ことがあり、決め打ちで読むと文字化けしたままAIに渡る
+    return htmlToText(decodeText(buf, declaredCharsets(ct, buf)));
   } catch {
     return "";
   } finally {
