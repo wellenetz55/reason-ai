@@ -1,5 +1,4 @@
 import { ClosedStage } from "@/components/ClosedStage";
-import { ClearQuery } from "@/components/ClearQuery";
 import { STAGES, isStageOpen } from "@/lib/stages";
 import { ExportButton } from "@/components/ExportButton";
 import { NextStepBar } from "@/components/NextStepBar";
@@ -9,6 +8,7 @@ import { loadGateCtx } from "@/server/gates";
 import { requireCustomer } from "@/lib/session";
 import { addUrl, addText, removeDocument, getUsage, addCompetitor, removeCompetitor } from "./actions";
 import { ResultForm } from "@/components/ResultForm";
+import { KeepForm } from "@/components/KeepForm";
 import { DirectUploadForm } from "@/components/DirectUploadForm";
 import { LIMITS } from "@/lib/limits";
 import { requestProfileDraft, reviewProfileItem } from "./actions";
@@ -17,7 +17,6 @@ import { loadBQuestions } from "@/server/profile";
 import { lastAiError, lastProfileNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { readFlash } from "@/server/flash";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
@@ -28,12 +27,9 @@ const KIND_LABEL: Record<string, string> = {
 const fmtSize = (n?: number | null) => (n ? (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`) : "");
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" });
 
-const STEP0_FLAGS = ["error", "ok"];
+const DOCS_LINK = { href: "#docs", label: "登録した資料を見る" };
 
-export default async function Page({ searchParams }: PageProps<"/step0">) {
-  const sp = await searchParams;
-  const docError = sp?.error === "1" ? await readFlash("step0") : null;
-  const docOk = sp?.ok === "1" ? await readFlash("step0_ok") : null;
+export default async function Page() {
   const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "step0")!, company.status)) return <ClosedStage stageKey="step0" status={company.status} />;
   const [{ data: docs }, ctx, { data: items }, { data: summary }, bq, compRes] = await Promise.all([
@@ -77,14 +73,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
 
   return (
     <div>
-      <ClearQuery keys={STEP0_FLAGS} />
       <h1 className="serif text-[28px] leading-tight">会社を知る</h1>
-      {docError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{docError}</p>}
-      {docOk && !docError && (
-        <p role="status" className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[40em] break-all">
-          {docOk}<a href="#docs" className="ml-2 underline underline-offset-4 whitespace-nowrap">登録した資料を見る</a>
-        </p>
-      )}
       <StepGuide stageKey="step0" />
       <div className="mt-3"><ExportButton stageKey="step0" /></div>
 
@@ -95,7 +84,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
           <DirectUploadForm disabled={full(left.files) || mbLeft < 0.01} kindSelect={kindSelect} accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,application/pdf,image/png,image/jpeg,image/webp,text/plain" />
         </div>
 
-        <form action={addUrl} className="space-y-3">
+        <KeepForm noticeLink={DOCS_LINK} action={addUrl} className="space-y-3">
           <p className="serif text-[16px]">URLを登録する</p>
           <p className="text-[12px] text-ink-3">Webサイト・採用ページ・レビューページなど。</p>
           <p className={`text-[12px] num ${full(left.urls) ? "text-warm" : "text-ink-3"}`}>{full(left.urls) ? "上限の20件に達しています。" : `あと ${left.urls} 件`}</p>
@@ -105,9 +94,9 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
             {Object.entries(KIND_LABEL).filter(([k]) => k !== "diagnosis_memo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
           <button className="btn-primary block" type="submit" disabled={full(left.urls)}>登録する</button>
-        </form>
+        </KeepForm>
 
-        <form action={addText} className="space-y-3">
+        <KeepForm noticeLink={DOCS_LINK} action={addText} className="space-y-3">
           <p className="serif text-[16px]">テキストを貼る</p>
           <p className="text-[12px] text-ink-3">議事録・営業トーク・社内メモなど、そのまま貼り付け。1件5万字まで（長いものは分けて貼ってください）。</p>
           <p className={`text-[12px] num ${full(left.texts) ? "text-warm" : "text-ink-3"}`}>{full(left.texts) ? "上限の20件に達しています。" : `あと ${left.texts} 件`}</p>
@@ -117,7 +106,7 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
             {Object.entries(KIND_LABEL).filter(([k]) => k !== "diagnosis_memo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
           <button className="btn-primary block" type="submit" disabled={full(left.texts)}>登録する</button>
-        </form>
+        </KeepForm>
       </section>
 
       <p className="mt-8 rounded-[var(--radius)] bg-warm-soft px-5 py-4 text-[13px] text-ink-2 max-w-[44em] leading-relaxed">
@@ -168,13 +157,13 @@ export default async function Page({ searchParams }: PageProps<"/step0">) {
           </ul>
         )}
         {(
-          <form action={addCompetitor} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_1.2fr_auto_auto] items-end max-w-[900px]">
+          <KeepForm noticeClassName="sm:col-span-full" action={addCompetitor} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_1.2fr_auto_auto] items-end max-w-[900px]">
             <label className="block"><span className="text-[11px] text-ink-3">会社名（必須）</span><input name="name" required className="block w-full border-b hairline py-2 text-sm" placeholder="例：サンプル工業" /></label>
             <label className="block"><span className="text-[11px] text-ink-3">商品・サービス名</span><input name="product" className="block w-full border-b hairline py-2 text-sm" placeholder="例：ハヤブサ加工" /></label>
             <label className="block"><span className="text-[11px] text-ink-3">URL</span><input name="website" className="block w-full border-b hairline py-2 text-sm num" placeholder="https://…" /></label>
             <label className="flex items-center gap-1.5 text-[12px] text-ink-2 whitespace-nowrap pb-2"><input type="checkbox" name="is_reference" value="1" className="size-4" />参考の会社</label>
             <button className="btn-primary" type="submit">追加</button>
-          </form>
+          </KeepForm>
         )}
       </section>
 

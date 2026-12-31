@@ -1,13 +1,10 @@
 "use server";
 import { requireStage } from "@/server/stageGuard";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-
-import { setFlash, clearFlash } from "@/server/flash";
-// 文は cookie で渡し、URLには印だけを載せる（URLの文をそのまま出す画面にしないため）
-const fail = async (msg: string): Promise<never> => { await setFlash("step0", msg); redirect("/step0?error=1"); };
-// 登録できたことを画面の上に出す（一覧はフォームより下にあり、押したあと欄が空に戻るだけでは登録できたか分からないため）
-const done = async (msg: string): Promise<never> => { await setFlash("step0_ok", msg); redirect("/step0?ok=1"); };
+import type { KeepResult } from "@/components/KeepForm";
+// 登録の結果は、そのフォームの中に出す（KeepForm）。別の画面へは送らない（入れた文と、下の「御社の説明」の書きかけの文が消えるため）。どの枝でも画面は描き直す
+const fail = (error: string): KeepResult => { revalidatePath("/step0"); return { ok: false, error }; };
+const done = (notice: string, warn = false): KeepResult => { revalidatePath("/step0"); return { ok: true, notice, warn }; };
 const short = (s: string, n = 40) => (cut(s, n).length < s.length ? `${cut(s, n)}…` : s);
 import { randomUUID } from "node:crypto";
 import { requireCustomer, isMember } from "@/lib/session";
@@ -128,14 +125,14 @@ export async function finishUpload(formData: FormData): Promise<{ ok: boolean; e
 }
 
 /** URL を登録（Webサイト・採用ページ・レビューなど） */
-export async function addUrl(formData: FormData) {
+export async function addUrl(formData: FormData): Promise<KeepResult> {
   const { company, user, supabase } = await requireStage("step0");
   const raw = String(formData.get("url") || "").trim();
-  if (!raw) await fail("URLが空です。URLを入れてから「登録する」を押してください。");
+  if (!raw) return fail("URLが空です。URLを入れてから「登録する」を押してください。");
   const url = normalizeWebUrl(raw);
-  if (!url) await fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
-  if ((await usage(supabase, company.id)).urls >= LIMITS.urls) await fail("登録できるURLの数の上限に達しています。");
-  const title = cut(String(formData.get("title") || url).trim() || url!, MAX.title);
+  if (!url) return fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
+  if ((await usage(supabase, company.id)).urls >= LIMITS.urls) return fail("登録できるURLの数の上限に達しています。");
+  const title = cut(String(formData.get("title") || url).trim() || url, MAX.title);
   const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
     kind: kindOf(formData.get("kind")),
@@ -145,20 +142,19 @@ export async function addUrl(formData: FormData) {
   });
   if (insErr) {
     console.error("[step0.addUrl]", insErr.message);
-    await fail("登録できませんでした。時間をおいてもう一度お試しください。");
+    return fail("登録できませんでした。時間をおいてもう一度お試しください。");
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "doc.url" });
-  revalidatePath("/step0");
-  await done(`URLを登録しました：${short(title)}`);
+  return done(`URLを登録しました：${short(title)}`);
 }
 
 /** テキストを貼り付けて登録（議事録・営業トーク・メモなど） */
-export async function addText(formData: FormData) {
+export async function addText(formData: FormData): Promise<KeepResult> {
   const { company, user, supabase } = await requireStage("step0");
   const whole = nl(String(formData.get("text") || "").trim());
   const text = cut(whole, MAX.pasted);
-  if (!text) await fail("貼り付けるテキストが空です。文章を入れてから「登録する」を押してください。");
-  if ((await usage(supabase, company.id)).texts >= LIMITS.texts) await fail("登録できるテキストの数の上限に達しています。");
+  if (!text) return fail("貼り付けるテキストが空です。文章を入れてから「登録する」を押してください。");
+  if ((await usage(supabase, company.id)).texts >= LIMITS.texts) return fail("登録できるテキストの数の上限に達しています。");
   const title = cut(String(formData.get("title") || text.slice(0, 30)).trim() || "テキスト", MAX.title);
   const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
@@ -169,13 +165,12 @@ export async function addText(formData: FormData) {
   });
   if (insErr) {
     console.error("[step0.addText]", insErr.message);
-    await fail("登録できませんでした。時間をおいてもう一度お試しください。");
+    return fail("登録できませんでした。時間をおいてもう一度お試しください。");
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "doc.text" });
-  revalidatePath("/step0");
   // 上限を超えた分は登録していない。黙って切らず、分けて貼るよう知らせる
-  if (whole.length > MAX.pasted) await fail(`長いテキストのため、先頭の5万字だけを登録しました（全体は${whole.length.toLocaleString("ja-JP")}字）。続きは分けて、もう1件として貼ってください。`);
-  await done(`テキストを登録しました（${text.length.toLocaleString("ja-JP")}字）：${short(title.replace(/\s+/g, " "))}`);
+  if (whole.length > MAX.pasted) return done(`長いテキストのため、先頭の5万字だけを登録しました（全体は${whole.length.toLocaleString("ja-JP")}字）。続きは分けて、もう1件として貼ってください。`, true);
+  return done(`テキストを登録しました（${text.length.toLocaleString("ja-JP")}字）：${short(title.replace(/\s+/g, " "))}`);
 }
 
 /** 資料を取り下げる（ファイルも削除）。できなかったときは理由を返す */
@@ -190,7 +185,7 @@ export async function removeDocument(formData: FormData): Promise<{ ok: boolean;
     supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id),
     supabase.from("profile_items").select("key", { count: "exact", head: true }).eq("company_id", company.id).in("status", ["approved", "fixed"]),
   ]);
-  if (company.status !== "onboarding" && (docs ?? 0) <= 1 && (items ?? 0) === 0) await fail("これが最後の資料です。取り下げると STEP 1 以降が開けなくなるので、先に差し替える資料を登録するか、御社の説明を1項目以上承認してから取り下げてください。");
+  if (company.status !== "onboarding" && (docs ?? 0) <= 1 && (items ?? 0) === 0) return fail("これが最後の資料です。取り下げると STEP 1 以降が開けなくなるので、先に差し替える資料を登録するか、御社の説明を1項目以上承認してから取り下げてください。");
   // 記録を先に消し、消せたときだけファイルを消す（逆の順だと、記録を消せなかったとき、開けない資料だけが一覧に残るため）
   const { data: gone, error } = await supabase.from("company_documents").delete().eq("id", doc.id).select("id");
   revalidatePath("/step0");
@@ -318,30 +313,28 @@ async function doReviewProfileItem(formData: FormData): Promise<{ ok: boolean; e
 }
 
 /** 競合他社を登録（最大3社＋参考1社）。会社名は必須、商品・サービス名とURLは任意 */
-export async function addCompetitor(formData: FormData) {
+export async function addCompetitor(formData: FormData): Promise<KeepResult> {
   const { company, user, supabase } = await requireStage("step0");
   const name = cut(String(formData.get("name") || "").trim(), MAX.title);
   const product = cut(String(formData.get("product") || "").trim(), MAX.title);
   const raw = String(formData.get("website") || "").trim();
   const isReference = formData.get("is_reference") === "1";
-  if (!name) await fail("競合の会社名を入れてください。");
+  if (!name) return fail("競合の会社名を入れてください。");
   const website = raw ? normalizeWebUrl(raw) : null;
-  if (raw && !website) await fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
+  if (raw && !website) return fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
   const { data: ex } = await supabase.from("competitors").select("id, is_reference, name").eq("company_id", company.id);
-  if ((ex ?? []).some((c) => c.name.trim() === name)) await fail("同じ名前の競合がすでに登録されています。");
+  if ((ex ?? []).some((c) => c.name.trim() === name)) return fail("同じ名前の競合がすでに登録されています。");
   const n = (ex ?? []).filter((c) => c.is_reference === isReference).length;
-  if (!isReference && n >= 3) await fail("競合は3社までです。参考にしたい会社は「参考」として1社入れられます。");
-  if (isReference && n >= 1) await fail("参考の会社は1社までです。");
+  if (!isReference && n >= 3) return fail("競合は3社までです。参考にしたい会社は「参考」として1社入れられます。");
+  if (isReference && n >= 1) return fail("参考の会社は1社までです。");
   const { error } = await supabase.from("competitors").insert({ company_id: company.id, name, product: product || null, website, is_reference: isReference, created_by: user.id });
   if (error) {
     // データベースの生のエラー文はお客様に見せず、サーバの記録に残す
     console.error("[step0.addCompetitor]", error.message);
-    await fail("登録できませんでした。時間をおいてもう一度お試しください。続く場合は「ベレネッツに質問を残す」からお知らせください。");
+    return fail("登録できませんでした。時間をおいてもう一度お試しください。続く場合は「ベレネッツに質問を残す」からお知らせください。");
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "competitor.add", payload: { name, reference: isReference } });
-  // 前の失敗の文（「URLの形式が正しくありません」など）を残さない。別の画面へは送らない（下の「御社の説明」の書きかけの文が消えるため）
-  await clearFlash("step0", "step0_ok");
-  revalidatePath("/step0");
+  return done(`${isReference ? "参考の会社" : "競合"}を登録しました：${short(name)}`);
 }
 
 /** 競合を外す。外せなかったときは理由を返す */
@@ -357,7 +350,6 @@ export async function removeCompetitor(formData: FormData): Promise<{ ok: boolea
   }
   // 別の画面で先に外されていたとき（1行も消えなかった）は、記録を二重に残さない
   if (gone?.length) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "competitor.remove", payload: { id } });
-  await clearFlash("step0", "step0_ok"); // 「競合は3社までです」などの前の文を残さない
   revalidatePath("/step0");
   return { ok: true };
 }
