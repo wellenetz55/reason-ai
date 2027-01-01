@@ -4,6 +4,12 @@ import { FACETS } from "@/lib/facets";
 type Row = { facet: string | null; target: string | null; value_raw: string | null; experience_value_v1: string | null };
 
 /**
+ * 体験価値に出てくる、お客様の気持ちの語。ひらがな書き（「うれしい」「ホッと」）や「心強い」「心配が」も拾う（拾わないと、気持ちを書いた組まで「機能寄り」と数える）。
+ * 「不安定」「顧客満足度」「喜多方」「前向き駐車」は気持ちではないので除く
+ */
+const FEELING = /安心|安堵|[嬉喜](?!多方)|うれし|よろこ[びば]|誇[りられる]|楽し|[ほホ][っッ]と|解放|自信|[ワわ][クく][ワわ][クく]|気持ち|気が(?:楽|軽|休)|気楽|心強|心配|心地|不安(?!定)|ストレス|負担が|頼もし|頼りに|悩[みまむん]|迷い|迷わ|焦[りら]|怖[いがく]|(?:^|[^重中都核良遠])心が(?:軽|温|躍|落ち着|安ら|和)|落ち着いて|落ち着[けく](?!ま)|救われ|納得|(?:^|[^客])満足(?!度|のいく)|前向き(?!駐)/;
+
+/**
  * 偏り診断（AI不要）。7つの面・機能/情緒・誰向け・重複を集計し、一文で指摘する。
  * 情緒側の判定は「面が情緒的側面」または体験価値に気持ちの語があるか、の簡易ルール。
  */
@@ -16,7 +22,7 @@ export function BiasReport({ rows, setAside = [] }: { rows: Row[]; /** 保留・
   // 保留の組しか無い面は、STEP 1 では組があると数える（却下の組も、STEP 1 の一覧には出る）。「まだ0組」だけだと、書いた組が消えたように見える
   const asideOnly = empty.filter((f) => setAside.some((r) => r.facet === f.key));
   const thin = byFacet.filter((f) => f.n > 0 && f.n / n < 0.08);
-  const emo = rows.filter((r) => r.facet === "emotional" || /安心|嬉し|誇り|楽し|ほっと|解放|自信|ワクワク|気持ち|不安が|ストレス|負担が/.test(r.experience_value_v1 ?? "")).length;
+  const emo = rows.filter((r) => r.facet === "emotional" || FEELING.test(r.experience_value_v1 ?? "")).length;
   const targets = new Map<string, number>();
   rows.forEach((r) => { const t = (r.target ?? "").trim(); targets.set(t, (targets.get(t) ?? 0) + 1); });
   const noTarget = targets.get("") ?? 0;
