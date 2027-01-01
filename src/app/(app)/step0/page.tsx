@@ -38,7 +38,7 @@ export default async function Page() {
     loadGateCtx(supabase, company.id, company.status),
     supabase.from("profile_items").select("key, draft, value, status, tag, source").eq("company_id", company.id),
     supabase.from("company_profile_summary").select("q1_before").eq("company_id", company.id).maybeSingle(),
-    loadBQuestions(),
+    loadBQuestions().catch(() => null), // 理由は読んだ側でログに残している
     supabase.from("competitors").select("id, name, product, website, is_reference, created_at").eq("company_id", company.id).order("is_reference").order("created_at"),
   ]);
   const competitors = compRes.data ?? [];
@@ -185,7 +185,7 @@ export default async function Page() {
         {draftDone && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em] whitespace-pre-line break-words">{draftDone}</p>}
         {drafted && <p className="text-[12px] text-ink-3 mt-2">作り直しても、承認済み・直した・保留の項目と、「戻す」で直し中の御社の文は変わりません。画像の資料は読めないので、文字はテキストで貼ってください。</p>}
         <div className="mt-6 max-w-[880px]">
-          {itemsErr ? <LoadFailedNote what="説明" /> : <ProfileItems items={items ?? []} bq={bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} />}
+          {itemsErr ? <LoadFailedNote what="説明" /> : <ProfileItems items={items ?? []} bq={bq ?? {}} bqFailed={!bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} />}
         </div>
       </section>
 

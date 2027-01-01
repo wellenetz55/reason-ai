@@ -31,9 +31,10 @@ const BaseFields = ({ now }: { now: Now }) => <><input type="hidden" name="base_
  * 「御社の説明」の項目一覧。A は AI 下書き → 直す／承認／保留。B は問いに御社が答える（AI の仮説は薄く）。
  * 一括承認は置かない（設計方針）。
  */
-export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
+export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFailed = false }: {
   items: Item[];
   bq: Record<string, string>;
+  /** 問いの文を読み込めなかった（まだ無いのとは分ける） */ bqFailed?: boolean;
   oneLiner: string | null;
   review: (fd: FormData) => Promise<{ ok: boolean; error?: string; now?: Now }>; drafted?: boolean;
 }) {
@@ -119,7 +120,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
           <h3 className="serif text-[15px]">{def.label}</h3>
           <span className="text-[11px] text-ink-3">{answered ? "回答済み" : waiting ? "回答あり（承認待ち）" : "未回答"}</span>
         </div>
-        <p className="text-sm text-ink-2 mt-1 max-w-[40em] leading-relaxed">{bq[def.key] || "（問いの文面はベレネッツが設定します）"}</p>
+        <p className="text-sm text-ink-2 mt-1 max-w-[40em] leading-relaxed">{bq[def.key] || (bqFailed ? "問いの文を読み込めませんでした。少し待って、画面を読み込み直してください（書いた答えは消えていません）。" : "（問いの文面はベレネッツが設定します）")}</p>
         {/* メンバーの回答（承認待ち）：回答済みの項目に出した書き直し、または未回答の項目への回答 */}
         {it?.draft && (answered ? it.draft !== it.value : it.source === "御社が書いた文") && (
           <div className="mt-2 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm">

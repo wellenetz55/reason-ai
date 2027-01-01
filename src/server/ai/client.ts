@@ -20,9 +20,11 @@ export async function loadPrompt(key: string): Promise<string> {
   return data?.body ?? "";
 }
 
-export async function loadFixedText(key: string): Promise<string> {
+/** 画面に出す固定文。strict：読めなかったら失敗にする（AIに渡すとき。問いの文が抜けたまま頼むと、問いとずれた答えが入るため） */
+export async function loadFixedText(key: string, strict = false): Promise<string> {
   const admin = createAdminClient();
-  const { data } = await admin.from("method_fixed_texts").select("body").eq("key", key).maybeSingle();
+  const { data, error } = await admin.from("method_fixed_texts").select("body").eq("key", key).maybeSingle();
+  if (error) { console.error("loadFixedText", key, error.code); if (strict) throw new Error("問いの文を読み込めませんでした。少し待って、もう一度お試しください"); }
   return data?.body ?? "";
 }
 

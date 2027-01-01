@@ -30,14 +30,16 @@ export function facetForToday(rowsByFacet: Record<string, number>, maxRound: num
   return { facet: best, round };
 }
 
-export async function loadFacetPrompt(facet: FacetKey, round: number) {
+/** その面の問い。strict：読めなかったら失敗にする（AIに渡すとき。問いが抜けたまま頼むと、面とずれた案が出るため） */
+export async function loadFacetPrompt(facet: FacetKey, round: number, strict = false) {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("method_facets")
     .select("prompt_template, helper_examples")
     .eq("facet", facet)
     .eq("round", Math.min(round, 3))
     .maybeSingle();
+  if (error) { console.error("loadFacetPrompt", error.code); if (strict) throw new Error("問いを読み込めませんでした。少し待って、もう一度お試しください"); }
   return data;
 }
 
@@ -53,7 +55,7 @@ export async function draftRows(opts: {
   existing: string[];
 }): Promise<DraftRow[]> {
   const f = FACETS.find((x) => x.key === opts.facet)!;
-  const tpl = await loadFacetPrompt(opts.facet, opts.round);
+  const tpl = await loadFacetPrompt(opts.facet, opts.round, true);
   const user = `会社: ${opts.companyName}
 御社の説明・聞き取り・面談記録・競合（承認済みを優先）:
 ${contextText(opts.summary, 9000)}

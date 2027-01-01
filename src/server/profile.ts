@@ -41,9 +41,9 @@ function nameSources(source: string, records: string[], docs: string[]): string 
   });
 }
 
-/** B の問いの文面（メソッド資産。DBから） */
+/** B の問いの文面（メソッド資産。DBから）。読めなかったら失敗にする */
 export async function loadBQuestions() {
-  const entries = await Promise.all(PROFILE_ITEMS.filter((i) => i.group === "B").map(async (i) => [i.key, await loadFixedText(`step0_${i.key}`)] as const));
+  const entries = await Promise.all(PROFILE_ITEMS.filter((i) => i.group === "B").map(async (i) => [i.key, await loadFixedText(`step0_${i.key}`, true)] as const));
   return Object.fromEntries(entries) as Record<string, string>;
 }
 
