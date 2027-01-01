@@ -14,6 +14,13 @@ const TABLES = [
   "method_facets", "method_fixed_texts", "method_prompts", "method_techniques", "method_principles",
 ];
 
+/** 1000行ずつ読むときの並び順（主キー）。並びを決めないと、続きを読むたびに順が変わり、抜けや重なりが起きうる。書いていない表は id */
+const KEY_COLUMNS: Record<string, string[]> = {
+  company_profile_summary: ["company_id"], diagnosis_intakes: ["company_id"], diagnosis_results: ["company_id"],
+  generation_counters: ["company_id", "period"], litmus_niche: ["row_id"], meeting_records: ["meeting_id"], row_diagnoses: ["row_id"],
+  profile_items: ["company_id", "key"], method_fixed_texts: ["key"], method_principles: ["code"], method_prompts: ["key", "version"],
+};
+
 // Excel の1セルは 32,767 字まで。XML で使えない制御文字も除く（全文は data/*.json にある）
 const cell = (v: unknown) => {
   if (v === null || v === undefined) return "";
@@ -34,7 +41,9 @@ export async function buildBackup(admin: SupabaseClient) {
     const rows: Record<string, unknown>[] = [];
     let ok = true;
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await admin.from(t).select("*").range(from, from + 999);
+      let query = admin.from(t).select("*");
+      for (const k of KEY_COLUMNS[t] ?? ["id"]) query = query.order(k);
+      const { data, error } = await query.range(from, from + 999);
       if (error) { ok = false; failed.push(`${t}: ${error.message}`); break; }
       rows.push(...(data ?? []));
       if (!data || data.length < 1000) break;
