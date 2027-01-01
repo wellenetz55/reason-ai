@@ -278,7 +278,15 @@ export async function answerQuestion(formData: FormData): Promise<Result> {
   const body = String(formData.get("answered_body") || "").trim();
   revalidatePath(`/admin/${companyId}`);
   if (!id || !body) return { ok: false, error: "返事の文が空のため、保存していません。" };
-  const { data: saved, error } = await supabase.from("questions_to_operator").update({ answered_body: body, answered_at: new Date().toISOString() }).eq("id", id).select("id");
+  // 画面を開いたあとに、ほかのメンバーが返事をしていたら上書きしない（前の返事はどこにも残らないため）
+  const upd = supabase.from("questions_to_operator").update({ answered_body: body, answered_at: new Date().toISOString() }).eq("id", id);
+  const seen = formData.get("seen_at");
+  const { data: saved, error } = await (seen === null ? upd : seen === "" ? upd.is("answered_at", null) : upd.eq("answered_at", String(seen))).select("id");
+  if (!error && !saved?.length) {
+    const { data: now, error: nowErr } = await supabase.from("questions_to_operator").select("answered_body, answered_at").eq("id", id).maybeSingle();
+    if (nowErr) return { ok: false, error: "この画面を開いたあとに、別の画面で返事が保存されたようです。まだ保存していません。画面を読み込み直して、いまの返事を確かめてください（書いた文は、先に写しておいてください）。" };
+    if (now?.answered_at) return { ok: false, error: `この画面を開いたあとに、別の画面で返事が保存されていたため、まだ保存していません。\nいまお客様に出ている返事：「${now.answered_body ?? ""}」\n書いた文は欄に残しています。この返事に替えるときは、もう一度押してください。` };
+  }
   if (error || !saved?.length) {
     console.error("answerQuestion", error?.message ?? "no row");
     return { ok: false, error: "返事を保存できませんでした。お客様の画面には出ていません。書いた文は欄に残しています。少し待って、もう一度押してください。" };

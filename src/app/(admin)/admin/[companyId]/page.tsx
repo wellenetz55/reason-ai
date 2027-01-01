@@ -1,3 +1,4 @@
+import { AnswerField } from "@/components/AnswerField";
 import { EXPERIENCE_BY_AI } from "@/server/reviewedText";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -455,7 +456,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
               <ResultForm action={answerQuestion} className="mt-3 max-w-[40em]">
                 <input type="hidden" name="id" value={q.id} />
                 <input type="hidden" name="company_id" value={c.id} />
-                <textarea name="answered_body" rows={3} defaultValue={q.answered_body ?? ""} placeholder="返事を書く（顧客の質問の直下に表示されます）" className="w-full border-b hairline py-2 text-sm" />
+                <AnswerField body={q.answered_body} answeredAt={q.answered_at} />
                 <div className="flex items-center gap-3 mt-1">
                   <button className="btn-text" type="submit">{q.answered_at ? "返事を更新" : "返事する"}</button>
                   {q.answered_at && <span className="text-xs text-ink-3 num">返答 {new Date(q.answered_at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}</span>}
