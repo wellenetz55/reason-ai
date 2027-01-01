@@ -171,7 +171,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       {/* 読めなかっただけのときに、候補が届いていないように見せない */}
       {kickoffPick?.failed && <p role="alert" className="mt-8 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">キックオフの日程を読み込めませんでした。少し待って、画面を読み込み直してください。</p>}
       {kickoffPick && !kickoffPick.chosen && kickoffPick.candidates.length > 0 && (
-        <section id="kickoff-pick" className="mt-8 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 py-5 max-w-[44em]">
+        <section id="kickoff-pick" className="scroll-mt-20 md:scroll-mt-6 mt-8 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 py-5 max-w-[44em]">
           <p className="text-[11px] font-semibold tracking-wide text-warm">ベレネッツとの面談 · キックオフ</p>
           <p className="text-[15px] mt-1">キックオフ（3時間・オンライン）の候補日が <span className="num font-semibold">{kickoffPick.candidates.length}</span> 件届いています。<span data-admin-only>ご都合のよい日時を1つ選んでください。</span></p>
           <KickoffPicker dates={kickoffPick.candidates} action={chooseKickoff} kind="kickoff" declineAction={requestOtherDates} from="home" />
@@ -179,7 +179,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       )}
 
       {pick && (
-        <section id="meeting-pick" className="mt-8 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 py-5 max-w-[44em]">
+        <section id="meeting-pick" className="scroll-mt-20 md:scroll-mt-6 mt-8 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 py-5 max-w-[44em]">
           <p className="text-[11px] font-semibold tracking-wide text-warm">ベレネッツとの面談 · {pick.label}</p>
           <p className="text-[15px] mt-1">候補日が <span className="num font-semibold">{pick.candidates.length}</span> 件届いています。<span data-admin-only>ご都合のよい日時を1つ選んでください。</span></p>
           <KickoffPicker dates={pick.candidates} action={chooseMeeting} label={pick.label} kind={pick.kind} declineAction={requestOtherDates} from="home" />

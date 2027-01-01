@@ -128,7 +128,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
 
       {/* ───────── 帯1：診断（御社のこと） ───────── */}
       {d.one_liner_before && (
-        <section id="one-liner" className="mt-12 scroll-mt-6">
+        <section id="one-liner" className="mt-12 scroll-mt-20 md:scroll-mt-6">
           <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("one-liner")}</span>「御社を一言で言うと？」</h2>
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -148,7 +148,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
       )}
 
       {seeds.length > 0 && (
-        <section id="seeds" className="mt-14 scroll-mt-6">
+        <section id="seeds" className="mt-14 scroll-mt-20 md:scroll-mt-6">
           <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("seeds")}</span>初回ヒアリングで、もう見つかった「選ばれる理由の候補」</h2>
           <p className="text-sm text-ink-2 mt-1 max-w-[40em]">御社の中では当たり前すぎて、誰も言っていなかったこと。お話しいただいた言葉を「御社は〜できる。だから、お客様は〜と感じられる」の型に仮に置いたものです。まだ仮説です。8週間で事実にします。</p>
           <ol className="mt-5 space-y-4">
@@ -173,7 +173,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
       )}
 
       {brakes.length > 0 && (
-        <section id="brakes" className="mt-14 scroll-mt-6">
+        <section id="brakes" className="mt-14 scroll-mt-20 md:scroll-mt-6">
           <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("brakes")}</span>まだ言葉になっていない「顧客のブレーキ」</h2>
           <p className="text-sm text-ink-2 mt-1 max-w-[40em]">お客様が御社を選ぶ直前に、おそらくこう迷っています。ここを言葉で先回りできると、見積りの前の会話が変わります。3〜5週目の仕事です。</p>
           <ul className="mt-5 space-y-3">
@@ -188,7 +188,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
       )}
 
       {fit.length > 0 && (
-        <section id="why" className="mt-14 scroll-mt-6">
+        <section id="why" className="mt-14 scroll-mt-20 md:scroll-mt-6">
           <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("why")}</span>なぜ選ばれる理由を「つくることができる」と判断したか</h2>
           <ul className="mt-5 space-y-4">
             {fit.map((f, i) => (
@@ -202,7 +202,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
       )}
 
       {comp && comp.claims?.length > 0 && (
-        <section id="competitor" className="mt-14 scroll-mt-6">
+        <section id="competitor" className="mt-14 scroll-mt-20 md:scroll-mt-6">
           <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("competitor")}</span>{comp.name?.trim() || "競合他社"} が、いま言っていること</h2>
           <ul className="mt-4 space-y-2 text-ink-2">
             {comp.claims.map((c, i) => <li key={i} className="pl-4 border-l-2 hairline">{c}</li>)}
@@ -218,7 +218,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
       </div>
 
       {/* ───────── 帯2：なぜ自社だけでは形にならないか ───────── */}
-      <section id="why-not-alone" className="mt-14 scroll-mt-6 rounded-[var(--radius)] bg-navy-soft px-6 sm:px-8 py-6">
+      <section id="why-not-alone" className="mt-14 scroll-mt-20 md:scroll-mt-6 rounded-[var(--radius)] bg-navy-soft px-6 sm:px-8 py-6">
         <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("why-not-alone")}</span>なぜ、自社だけでは形にならないか</h2>
         <p className="mt-4 leading-relaxed max-w-[42em]"><span className="font-semibold">残りの選ばれる理由は、御社の中にあります。ただし、中にいる人には見えません。</span>当たり前にやっていることは、価値だと思えないからです。{seeds.length > 0 ? `初回ヒアリングの45分で${seeds.length}組が見つかったのは、外から問われたからです。` : ""}</p>
         <p className="mt-3 leading-relaxed max-w-[42em]">もう一つ、日々の仕事の中では、言葉を決める作業は後回しになります。社内で会議をしても「品質・納期・対応力」で止まり、制作会社に頼めば他社でも言える言葉になります。</p>
@@ -226,7 +226,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
       </section>
 
       {/* ───────── 帯3：ここから（8週間の流れ・残るもの・申し込み） ───────── */}
-      <section id="program" className="mt-14 scroll-mt-6">
+      <section id="program" className="mt-14 scroll-mt-20 md:scroll-mt-6">
         <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("program")}</span>ここから：8週間の流れと、御社がやること</h2>
         <ol className="mt-5 space-y-6">
           {STEPS3.map((x) => (
@@ -299,7 +299,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
       )}
 
       {showApply && (
-        <section id="apply" className="mt-16 scroll-mt-6">
+        <section id="apply" className="mt-16 scroll-mt-20 md:scroll-mt-6">
           <h2 className="serif sec-title"><span className="num text-ink-3 mr-2">{no("apply")}</span>申し込み・費用・次の一歩</h2>
           <div className="mt-4 max-w-[42em] pl-4 border-l-2 border-warm text-sm leading-relaxed">
             <p><span className="font-semibold">初回ヒアリングで見つかった候補は、御社の「いま」の言葉です。</span>時間が経つほど、言い回しも熱量も薄れます。</p>

@@ -103,7 +103,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   }));
 
   return (
-    <div className="flex-1 flex flex-col md:flex-row min-h-screen">
+    // スマホでは高さを中身に合わせる（flex-1 だと1画面分で止まり、下へ送ったときに上の「メニュー」が付いてこない）
+    <div className="flex-none md:flex-1 flex flex-col md:flex-row min-h-screen">
       <PendingBar stamp={Date.now()} />
       <ResultNotice />
       <Suspense fallback={null}><SealRetryNotice /></Suspense>
@@ -195,7 +196,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </SideNav>
       <main className="flex-1 min-w-0 px-4 py-6 md:px-10 md:py-10">
         {viewing && (
-          <div data-print-hide className="sticky top-0 z-20 -mx-4 -mt-6 mb-6 md:-mx-10 md:-mt-10 md:mb-8 px-4 md:px-10 py-2.5 bg-warm-soft border-b border-warm flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+          <div data-print-hide className="sticky top-[54px] md:top-0 z-20 -mx-4 -mt-6 mb-6 md:-mx-10 md:-mt-10 md:mb-8 px-4 md:px-10 py-2.5 bg-warm-soft border-b border-warm flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
             <span className="font-semibold text-warm">ベレネッツ閲覧モード</span>
             <span className="text-ink-2">{company.name} のお客様画面を、お客様と同じ形で見ています。ボタンや入力欄は出ません（お客様のデータは変わりません）。</span>
             <form action={exitView} data-keep className="ml-auto"><button type="submit" className="underline underline-offset-4 hover:text-ink">管理画面へ戻る →</button></form>

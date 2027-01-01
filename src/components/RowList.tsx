@@ -74,7 +74,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
   const tag = row.target_tag?.includes("仮説") ? "tag-hypo" : isDraft ? "tag-verify" : "tag-none";
 
   return (
-    <li id={`row-${row.seq}`} className={clsx("py-4 pl-4 tag-line scroll-mt-6", confirmed ? "border-l-navy" : tag, held && "bg-grey-row opacity-70")}>
+    <li id={`row-${row.seq}`} className={clsx("py-4 pl-4 tag-line scroll-mt-20 md:scroll-mt-6", confirmed ? "border-l-navy" : tag, held && "bg-grey-row opacity-70")}>
       <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-4 gap-y-2">
         <span className="num text-xs text-ink-3 w-6 pt-1.5">{row.seq}</span>
         <div className="flex-1 min-w-0">

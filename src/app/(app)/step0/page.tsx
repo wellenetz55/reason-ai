@@ -119,7 +119,7 @@ export default async function Page() {
         <span className="font-semibold text-warm">上げないもの：</span>決算書・税務情報・顧客リスト・契約書・給与や人事の情報。これらは提供価値づくりに使いません。
       </p>
 
-      <section id="docs" className="mt-12 scroll-mt-6">
+      <section id="docs" className="mt-12 scroll-mt-20 md:scroll-mt-6">
         <h2 className="serif text-[18px]">登録した資料 <span className="num text-ink-3 text-[14px]">{docsErr ? "—" : docs?.length ?? 0}</span></h2>
         {u && <p className="text-[12px] text-ink-3 mt-1 num">ファイル {u.files}/{LIMITS.files}（{(u.bytes / MB).toFixed(0)}/{Math.round(LIMITS.totalBytes / MB)} MB）・URL {u.urls}/{LIMITS.urls}・テキスト {u.texts}/{LIMITS.texts}</p>}
         {docsErr ? <LoadFailedNote className="mt-3" what="資料" /> : !docs?.length ? (
