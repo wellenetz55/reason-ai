@@ -69,10 +69,13 @@ export default async function Page() {
   const MB = 1024 * 1024;
   const mbLeft = Math.max(0, (LIMITS.totalBytes - (u?.bytes ?? 0)) / MB);
   const full = (n: number) => n <= 0;
-  const kindSelect = (
-    <select name="kind" className="border-b hairline py-2 text-sm" defaultValue="brochure">
-      {Object.entries(KIND_LABEL).filter(([k]) => k !== "diagnosis_memo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-    </select>
+  const kindSelect = (initial: string) => (
+    <label className="block">
+      <span className="text-[11px] text-ink-3">資料の種類（近いものを1つ）</span>
+      <select name="kind" className="block max-w-full border-b hairline py-2 text-sm" defaultValue={initial}>
+        {Object.entries(KIND_LABEL).filter(([k]) => k !== "diagnosis_memo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+    </label>
   );
 
   return (
@@ -85,7 +88,7 @@ export default async function Page() {
         <div className="space-y-3">
           <p className="serif text-[16px]">ファイルを上げる</p>
           {u && <p className={`text-[12px] num ${full(left.files) || mbLeft < 1 ? "text-warm" : "text-ink-3"}`}>{full(left.files) ? "上限の20件に達しています。取り下げてから上げてください。" : `あと ${left.files} 件・${mbLeft.toFixed(0)} MB 上げられます`}</p>}
-          <DirectUploadForm disabled={full(left.files) || mbLeft < 0.01} kindSelect={kindSelect} accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,application/pdf,image/png,image/jpeg,image/webp,text/plain" />
+          <DirectUploadForm disabled={full(left.files) || mbLeft < 0.01} kindSelect={kindSelect("brochure")} accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,application/pdf,image/png,image/jpeg,image/webp,text/plain" />
         </div>
 
         <KeepForm noticeLink={DOCS_LINK} action={addUrl} className="space-y-3">
@@ -94,9 +97,7 @@ export default async function Page() {
           {u && <p className={`text-[12px] num ${full(left.urls) ? "text-warm" : "text-ink-3"}`}>{full(left.urls) ? "上限の20件に達しています。" : `あと ${left.urls} 件`}</p>}
           <input type="text" inputMode="url" autoCapitalize="none" spellCheck={false} name="url" required placeholder="https://" className="block w-full border-b hairline py-2 text-sm num" />
           <input name="title" placeholder="名前（空ならURL）" className="block w-full border-b hairline py-2 text-sm" />
-          <select name="kind" className="border-b hairline py-2 text-sm" defaultValue="website">
-            {Object.entries(KIND_LABEL).filter(([k]) => k !== "diagnosis_memo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
+          {kindSelect("website")}
           <button className="btn-primary block" type="submit" disabled={full(left.urls)}>登録する</button>
         </KeepForm>
 
@@ -106,9 +107,7 @@ export default async function Page() {
           {u && <p className={`text-[12px] num ${full(left.texts) ? "text-warm" : "text-ink-3"}`}>{full(left.texts) ? "上限の20件に達しています。" : `あと ${left.texts} 件`}</p>}
           <input name="title" placeholder="名前（空なら冒頭30字）" className="block w-full border-b hairline py-2 text-sm" />
           <textarea name="text" required rows={5} placeholder="ここに貼り付け" className="block w-full border-b hairline py-2 text-sm" />
-          <select name="kind" className="border-b hairline py-2 text-sm" defaultValue="other">
-            {Object.entries(KIND_LABEL).filter(([k]) => k !== "diagnosis_memo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
+          {kindSelect("other")}
           <button className="btn-primary block" type="submit" disabled={full(left.texts)}>登録する</button>
         </KeepForm>
       </section>
