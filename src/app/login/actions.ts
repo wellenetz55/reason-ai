@@ -1,13 +1,18 @@
 "use server";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { loginErrorUrl } from "@/lib/loginErrors";
+import { loginErrorUrl, SENT_TO_COOKIE } from "@/lib/loginErrors";
 import { signinAllowed, rateAlertAllowed } from "@/server/signinThrottle";
 import { notifyOperators } from "@/server/notify";
 
 export async function sendMagicLink(formData: FormData) {
   const email = String(formData.get("email") || "").trim();
   if (!email) redirect(loginErrorUrl("noemail"));
+  // 入力したアドレスを、次の「送りました」画面に出す（登録の有無に関係なく、入力したとおりに出す）。10分で消える
+  const jar = await cookies();
+  if (email.length <= 254) jar.set(SENT_TO_COOKIE, email, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/login", maxAge: 600 });
+  else jar.delete({ name: SENT_TO_COOKIE, path: "/login" });
   // 送信回数の上限（SQL 0051）。上限のときも、登録の有無が分からないよう同じ「送りました」画面にする
   const allowed = await signinAllowed(email);
   if (allowed !== "ok") {

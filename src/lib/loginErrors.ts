@@ -11,4 +11,6 @@ export const LOGIN_ERRORS = {
   nocompany: "会社が紐づいていません。",
 } as const;
 export type LoginErrorCode = keyof typeof LOGIN_ERRORS;
+/** 「メールを送りました」の画面に、入力したアドレスを出すための cookie（打ち間違いに気づけるように）。URLには載せない */
+export const SENT_TO_COOKIE = "ra_sent_to";
 export const loginErrorUrl = (code: LoginErrorCode) => `/login?e=${code}`;

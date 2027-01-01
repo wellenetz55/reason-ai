@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { APP_VERSION } from "@/lib/version";
 export const instant = false;
 import { sendMagicLink } from "./actions";
 import { createClient } from "@/lib/supabase/server";
-import { LOGIN_ERRORS, type LoginErrorCode } from "@/lib/loginErrors";
+import { LOGIN_ERRORS, SENT_TO_COOKIE, type LoginErrorCode } from "@/lib/loginErrors";
 import { ReasonLogo, OperatedBy } from "@/components/Brand";
 
 import { PendingBar } from "@/components/PendingBar";
@@ -23,16 +24,18 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   // 自動では送らない（アカウントの設定が無い・使えない人が、ホームとこの画面を行き来し続けないように）
   const usable = !sent && (code === null || code === "expired");
   const { data: { user } } = usable ? await (await createClient()).auth.getUser() : { data: { user: null } };
+  const sentTo = sent ? (await cookies()).get(SENT_TO_COOKIE)?.value ?? null : null; // 入力したアドレス（打ち間違いに気づけるように）
   const t = typeof sp?.t === "string" ? Number(sp.t) : NaN;
   const sentAt = Number.isFinite(t) ? t : null;
   const signIn = sent ? (
     <div className="text-sm space-y-4">
       <p>メールを送りました。受信箱のリンクを開いてください。</p>
+      {sentTo && <p className="text-[13px] text-ink-2">入力したメールアドレス：<strong className="text-ink break-all">{sentTo}</strong></p>}
       {sentAt ? <LinkCountdown sentAt={sentAt} serverNow={Date.now()} /> : <p className="text-[13px] text-ink-2">リンクの有効期限は<strong className="text-ink">5分</strong>です。</p>}
       <div className="rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed space-y-2">
         <p>届かないときは、まず<strong className="text-ink">迷惑メールフォルダ</strong>をご確認ください（送信元：noreply@reason-ai.wellenetz.co.jp）。</p>
         <p>数分待ってもサインイン用のリンクが来ない場合は、<Link href="/login" className="text-navy underline underline-offset-4">もう一度メールアドレスを入力して下さい</Link>。</p>
-        <p>招待を受けたメールアドレスと違うアドレスを入れた場合も、メールは届きません。入力したアドレスをご確認ください。</p>
+        <p>招待を受けたメールアドレスと違うアドレスを入れた場合も、メールは届きません。{sentTo ? "上の「入力したメールアドレス」が正しいか、ご確認ください。" : "入力したアドレスをご確認ください。"}</p>
         <p>短い時間に何度も送り直すと、しばらくのあいだメールが送られなくなります（同じメールアドレスへは1時間に5回まで）。何度か送り直したあとは、1時間ほどおいてからお試しください。</p>
         <p>それでも届かない場合は、ベレネッツにご連絡ください。</p>
       </div>
