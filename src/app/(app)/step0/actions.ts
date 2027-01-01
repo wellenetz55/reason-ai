@@ -72,10 +72,13 @@ export async function prepareUpload(meta: { name: string; size: number; type: st
   // 送り先を発行しただけでまだ届いていないファイルも数える（発行だけを繰り返して上限を超えて置かれないように）。
   // 送り先の有効期限（2時間）のあいだは、申告された大きさは信用せず、上限いっぱい（25MB）で見込む
   const since = new Date(Date.now() - 2 * 3600_000).toISOString();
-  const { data: issued } = await supabase.from("activity_log").select("payload").eq("company_id", company.id).eq("event", "step0.upload_url").gte("created_at", since);
+  const { data: recent } = await supabase.from("activity_log").select("event, payload").eq("company_id", company.id).in("event", ["step0.upload_url", "step0.file_removed"]).gte("created_at", since);
+  const issued = (recent ?? []).filter((r) => r.event === "step0.upload_url");
+  // 登録したあと取り下げたファイルは「まだ届いていない」に数えない（数えると、上限に達して取り下げても、2時間は代わりのファイルを上げられない）
+  const removed = new Set((recent ?? []).filter((r) => r.event === "step0.file_removed").map((r) => (r.payload as { path?: string } | null)?.path));
   const storedNames = new Set(files.map((o) => `${company.id}/${o.name}`));
-  const pending = (issued ?? []).map((r) => r.payload as { path?: string; size?: number } | null).filter((x) => x?.path && !knownSet.has(x.path) && !storedNames.has(x.path));
-  if ((issued ?? []).length >= 30) return { ok: false, error: "短い時間に多くのファイルを送ろうとしています。しばらく時間をおいてから、もう一度お試しください。" };
+  const pending = issued.map((r) => r.payload as { path?: string; size?: number } | null).filter((x) => x?.path && !knownSet.has(x.path) && !storedNames.has(x.path) && !removed.has(x.path));
+  if (issued.length >= 30) return { ok: false, error: "短い時間に多くのファイルを送ろうとしています。しばらく時間をおいてから、もう一度お試しください。" };
   const pendingBytes = pending.length * MAX_BYTES;
   const nFiles = Math.max(u.files, files.length) + pending.length, nBytes = Math.max(u.bytes, storedBytes) + pendingBytes;
   if (nFiles >= LIMITS.files || nBytes + meta.size > LIMITS.totalBytes) return { ok: false, error: "登録できるファイルの数か容量の上限に達しています。不要な資料を取り下げてください。" };
@@ -103,11 +106,16 @@ export async function finishUpload(formData: FormData): Promise<{ ok: boolean; e
   const obj = (objs ?? []).find((o) => o.name === name);
   if (!obj) return { ok: false, error: "ファイルが届いていません。もう一度お試しください。" };
   const meta = (obj.metadata ?? {}) as { size?: number; mimetype?: string };
+  // 届いたファイルを登録せずに消すとき。「まだ届いていない」と数え続けないよう、消したことも記録する（prepareUpload）
+  const discard = async () => {
+    await createAdminClient().storage.from("company-docs").remove([path]);
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "step0.file_removed", payload: { path } });
+  };
   // 上限を、実際に届いた大きさでもう一度確かめる（超えていたら届いたファイルを消す）
   const u = await usage(supabase, company.id);
-  if (!u) { await createAdminClient().storage.from("company-docs").remove([path]); return { ok: false, error: NO_COUNT }; }
+  if (!u) { await discard(); return { ok: false, error: NO_COUNT }; }
   if (u.files >= LIMITS.files || u.bytes + (meta.size ?? 0) > LIMITS.totalBytes) {
-    await createAdminClient().storage.from("company-docs").remove([path]);
+    await discard();
     return { ok: false, error: "登録できるファイルの数か容量の上限に達しています。不要な資料を取り下げてください。" };
   }
   const fileName = String(formData.get("file_name") || name).slice(0, 200);
@@ -121,7 +129,7 @@ export async function finishUpload(formData: FormData): Promise<{ ok: boolean; e
     uploaded_by: user.id,
   });
   if (insErr) {
-    await createAdminClient().storage.from("company-docs").remove([path]);
+    await discard();
     return { ok: false, error: "登録できませんでした。もう一度お試しください。" };
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "doc.upload" });
@@ -184,7 +192,7 @@ export async function addText(formData: FormData): Promise<KeepResult> {
 
 /** 資料を取り下げる（ファイルも削除）。できなかったときは理由を返す */
 export async function removeDocument(formData: FormData): Promise<{ ok: boolean; error?: string }> {
-  const { company, supabase, profile } = await requireStage("step0");
+  const { company, user, supabase, profile } = await requireStage("step0");
   if (isMember(profile)) { revalidatePath("/step0"); return { ok: false, error: "資料の取り下げは担当者が行います。" }; } // 資料の取り下げ（ファイルも消える）は担当者だけ
   const id = String(formData.get("id"));
   const NOT_REMOVED = "取り下げられませんでした。少し待って、もう一度お試しください。";
@@ -210,6 +218,8 @@ export async function removeDocument(formData: FormData): Promise<{ ok: boolean;
     // ファイルだけ残ったときは、次にファイルを上げるときに片づく（prepareUpload）
     const { error: rmErr } = await createAdminClient().storage.from("company-docs").remove([doc.storage_path]);
     if (rmErr) console.error("[step0.removeDocument.file]", rmErr.message);
+    // 取り下げたファイルを「送り先を発行しただけで、まだ届いていないファイル」と数えないための記録（prepareUpload）
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "step0.file_removed", payload: { path: doc.storage_path } });
   }
   return { ok: true };
 }
