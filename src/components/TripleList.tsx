@@ -1,4 +1,5 @@
 "use client";
+import { valueBody, experienceBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
@@ -97,7 +98,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
             <div className="flex items-start gap-4">
               <span className="num text-xs text-ink-3 w-6 pt-1.5">{r.seq}</span>
               <div className="flex-1 min-w-0">
-                <p className="serif text-[17px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
+                <p className="serif text-[17px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{valueBody(r.value_raw)}</p>
                 {open ? (
                   <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) edits.close(r.id); else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 space-y-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="fix" />
@@ -109,7 +110,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                   </form>
                 ) : (
                   <>
-                    <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp != null ? <Blanks text={exp} /> : <span className="text-warm">（体験価値が空です）</span>}</p>
+                    <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp != null ? <Blanks text={experienceBody(exp)} /> : <span className="text-warm">（体験価値が空です）</span>}</p>
                     {hasB ? (
                       <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span><Blanks text={becauseBody(r.because_phrase)} /></p>
                     ) : (

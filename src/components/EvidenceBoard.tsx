@@ -1,3 +1,4 @@
+import { valueBody, experienceBody } from "@/lib/subject";
 import { decideEvidence, markClaimFact } from "@/app/(app)/sheet/evidence/actions";
 import { EvidenceAddForm } from "@/components/EvidenceAddForm";
 import { ResultForm } from "@/components/ResultForm";
@@ -67,8 +68,8 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
               <summary className="cursor-pointer list-none bg-paper-2 px-5 py-3 flex items-start gap-3 [&::-webkit-details-marker]:hidden">
                 <span className="num text-xs text-ink-3 w-10 pt-1">{r.rank ? `${r.rank}位` : r.seq}</span>
                 <span className="flex-1 min-w-0">
-                  <span className="serif block text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value}{r.primary && <span className="ml-2 text-[11px] text-navy font-semibold">主役の組</span>}</span>
-                  {r.experience && <span className="block text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{r.experience}</span>}
+                  <span className="serif block text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{valueBody(r.value)}{r.primary && <span className="ml-2 text-[11px] text-navy font-semibold">主役の組</span>}</span>
+                  {r.experience && <span className="block text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{experienceBody(r.experience)}</span>}
                 </span>
                 <span className="text-[11px] whitespace-nowrap pt-1 text-right">
                   {adopted.length > 0 ? <span className="text-ink-2">証拠 {adopted.length}件</span> : <span className="text-warm">証拠 未</span>}

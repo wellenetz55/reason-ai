@@ -1,4 +1,5 @@
 "use client";
+import { valueBody, experienceBody } from "@/lib/subject";
 import { useEffect, useRef, useState } from "react";
 import { DwellField } from "@/components/DwellField";
 import clsx from "clsx";
@@ -98,9 +99,9 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
             </form>
           ) : (
             <>
-              <p className="serif text-[18px] leading-snug"><span className="text-[12px] text-ink-3 font-normal mr-1.5">御社は</span><Blanks text={row.value_raw ?? ""} /></p>
+              <p className="serif text-[18px] leading-snug"><span className="text-[12px] text-ink-3 font-normal mr-1.5">御社は</span><Blanks text={valueBody(row.value_raw)} /></p>
               {hasExp ? (
-                <p className="text-[16px] leading-snug mt-1 text-ink"><span className="text-[12px] text-ink-3 mr-1.5">だから、お客様は</span><Blanks text={row.experience_value_v1 ?? ""} /></p>
+                <p className="text-[16px] leading-snug mt-1 text-ink"><span className="text-[12px] text-ink-3 mr-1.5">だから、お客様は</span><Blanks text={experienceBody(row.experience_value_v1)} /></p>
               ) : (
                 <button type="button" data-edit onClick={startEdit} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">だから、お客様は…？　← 体験価値を書くと1組になります</button>
               )}

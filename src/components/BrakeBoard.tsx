@@ -1,4 +1,5 @@
 "use client";
+import { valueBody, experienceBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { SealReason, SealBadge } from "@/components/SealReason";
@@ -82,8 +83,8 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
             <div className="bg-paper-2 px-5 py-3 flex items-start gap-3">
               <span className="num text-xs text-ink-3 w-6 pt-1">{r.seq}</span>
               <div className="flex-1 min-w-0">
-                <p className="serif text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
-                {r.experience && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{r.experience}</p>}
+                <p className="serif text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{valueBody(r.value_raw)}</p>
+                {r.experience && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{experienceBody(r.experience)}</p>}
               </div>
               <span className="text-[11px] text-ink-3 whitespace-nowrap pt-1">{active.length === 0 ? "ブレーキなし" : `${new Set(active.map((b) => b.kind)).size}/4 種類`}</span>
             </div>

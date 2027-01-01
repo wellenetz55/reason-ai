@@ -1,4 +1,5 @@
 "use client";
+import { valueBody, experienceBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
@@ -98,8 +99,8 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
             <div className="bg-paper-2 px-5 py-3 flex items-start gap-3">
               <span className="num text-xs text-ink-3 w-6 pt-1">{r.seq}</span>
               <div className="flex-1 min-w-0">
-                <p className="serif text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
-                {r.experience && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{r.experience}</p>}
+                <p className="serif text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{valueBody(r.value_raw)}</p>
+                {r.experience && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{experienceBody(r.experience)}</p>}
               </div>
               {facts === 0
                 ? <span className="text-[11px] font-semibold text-warm border border-warm rounded-full px-2 py-0.5 whitespace-nowrap" title="この組には、根拠が「事実」の答えがまだありません">事実 0件</span>

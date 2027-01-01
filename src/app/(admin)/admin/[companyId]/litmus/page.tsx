@@ -1,3 +1,4 @@
+import { valueBody, experienceBody } from "@/lib/subject";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ClearQuery } from "@/components/ClearQuery";
@@ -134,8 +135,8 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
             return (
               <li key={r.id} id={`r-${r.id}`} className={`scroll-mt-6 rounded-[var(--radius)] border hairline overflow-hidden ${hold(r.id) ? "opacity-70" : ""}`}>
                 <div className="bg-paper-2 px-5 py-3">
-                  <p className="serif text-[16px] leading-snug"><span className="num text-xs text-ink-3 mr-2">{r.seq}</span><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
-                  {exp && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp}</p>}
+                  <p className="serif text-[16px] leading-snug"><span className="num text-xs text-ink-3 mr-2">{r.seq}</span><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{valueBody(r.value_raw)}</p>
+                  {exp && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{experienceBody(exp)}</p>}
                   {r.because_phrase && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span>{becauseBody(r.because_phrase)}</p>}
                 </div>
                 {/* 保存すると組の先頭へ送るので、結果はここに出す（下のボタンのそばだと、狭い画面で外に出る） */}

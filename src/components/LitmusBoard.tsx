@@ -1,3 +1,4 @@
+import { valueBody, experienceBody } from "@/lib/subject";
 import { answerNiche, saveMarket } from "@/app/(app)/sheet/litmus/actions";
 import { SealReason } from "@/components/SealReason";
 import { LitmusForm, MarkSelect, YesNoRadios } from "@/components/LitmusForm";
@@ -36,8 +37,8 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
               <summary className="cursor-pointer list-none bg-paper-2 px-5 py-3 flex items-start gap-3 [&::-webkit-details-marker]:hidden">
                 <span className="num text-xs text-ink-3 w-6 pt-1">{r.seq}</span>
                 <span className="flex-1 min-w-0">
-                  <span className="serif block text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</span>
-                  {r.experience && <span className="block text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{r.experience}</span>}
+                  <span className="serif block text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{valueBody(r.value_raw)}</span>
+                  {r.experience && <span className="block text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{experienceBody(r.experience)}</span>}
                 </span>
                 <span className="text-[11px] text-ink-3 whitespace-nowrap pt-1 text-right">
                   {hold ? <span className="text-ink-2 font-semibold">保留候補</span> : answered ? <span>2問 済</span> : <span className="text-warm">2問 未{n?.ai_note ? "（AI案あり）" : ""}</span>}

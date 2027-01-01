@@ -1,4 +1,5 @@
 "use client";
+import { valueBody, experienceBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { findVague, hasConcrete, findBlank } from "@/lib/vague";
@@ -121,7 +122,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {decided.map(({ r, d }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}{aiDraft(r) === "exp" && <span className="block text-[12px] text-verify mt-0.5">体験価値は、まだ確定していないAIの下書きです。<span data-edit>STEP 1 の一覧で、<span data-admin-only>この組を「確定」するか、直して確定すると、御社の組として数に入ります。</span><span data-member-only>御社の担当者（主担当）が「確定」すると、組の数に入ります。</span></span></span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}{aiDraft(r) === "exp" && <span className="block text-[12px] text-verify mt-0.5">体験価値は、まだ確定していないAIの下書きです。<span data-edit>STEP 1 の一覧で、<span data-admin-only>この組を「確定」するか、直して確定すると、御社の組として数に入ります。</span><span data-member-only>御社の担当者（主担当）が「確定」すると、組の数に入ります。</span></span></span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
             <span className="text-[11px] text-ink-3 whitespace-nowrap">{decidedLabel(r, d!)}</span>
             <ResultForm adminOnly done={DONE.reopen(r.seq)} action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">もう一度見直す</button></ResultForm>
           </li>
@@ -144,7 +145,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {dropped.map((r) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-ink-3">
             <span className="num text-xs w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px] line-through"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-[13px]">だから、お客様は {r.experience_value_v1}</span>}</span>
+            <span className="flex-1 min-w-[240px] line-through"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}</span>
             <ResultForm adminOnly done={DONE.reopen(r.seq)} action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">戻す</button></ResultForm>
           </li>
         ))}
@@ -169,7 +170,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {aiOkRows.map(({ r, dict, concrete }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
             <span className="flex gap-1">
               <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className="btn-text text-xs" type="submit">このままでよい</button></ResultForm>
               {!r.sealed && <ResultForm done={DONE.hold(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className="btn-text text-xs" type="submit">保留</button></ResultForm>}
@@ -196,8 +197,8 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
           <div className="flex items-start gap-4">
             <span className="num text-xs text-ink-3 w-6 pt-1">{r.seq}</span>
             <div className="flex-1 min-w-0">
-              <p className="serif text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span><Mark text={r.value_raw} />{r.sealed && <span className="ml-2 align-middle"><SealBadge label={r.sealed} /></span>}</p>
-              {r.experience_value_v1 && <p className="text-[15px] leading-snug mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span><Mark text={r.experience_value_v1} /></p>}
+              <p className="serif text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span><Mark text={valueBody(r.value_raw)} />{r.sealed && <span className="ml-2 align-middle"><SealBadge label={r.sealed} /></span>}</p>
+              {r.experience_value_v1 && <p className="text-[15px] leading-snug mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span><Mark text={experienceBody(r.experience_value_v1)} /></p>}
               <p className="text-[12px] mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
                 {dict.length > 0 && <span className="text-warm font-semibold">どの会社でも言える語：{[...new Set(dict)].join("・")}</span>}
                 {!concrete && <span className="text-warm font-semibold">数字・固有名詞がない</span>}
@@ -228,7 +229,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                       <>
                         <p className="text-[11px] text-navy">{stale ? (same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience)) ? "前に出たAIの言い直し案（いまの文と同じです）" : "前に出たAIの言い直し案（いまの文とは違います。「この案で決定する」を押すと、いまの文がこの案に置き換わります）") : edited ? "変わる前の文にAIが出した言い直し案（「この案で決定する」を押すと、いまの文がこの案に置き換わります）" : "AIの言い直し案"}</p>
                         <p className="text-sm mt-1"><Blanks text={d.suggestion_value} /></p>
-                        {d.suggestion_experience && <p className="text-sm text-ink-2 mt-0.5">だから、お客様は <Blanks text={d.suggestion_experience} /></p>}
+                        {d.suggestion_experience && <p className="text-sm text-ink-2 mt-0.5">だから、お客様は <Blanks text={experienceBody(d.suggestion_experience)} /></p>}
                         {findBlank(d.suggestion_value, d.suggestion_experience) && <p className="mt-2 text-[12px] text-ink-2 leading-relaxed">「{findBlank(d.suggestion_value, d.suggestion_experience)}」は、AIが分からなかったところを、御社に入れていただく空欄です（数字や名前など）。<span data-admin-only data-edit>「この案で決定する」を押すと、空欄のまま決まります。{(stale || edited) && !(same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience))) ? "「一部自社で直す」を押すと、この案ではなく、いまの文が入ります。案の言葉を使うときは、先に写しておき、空欄を御社の数字や言葉にして書いてください。" : "「一部自社で直す」を押して、御社の数字や言葉に書き換えてから決めるのがおすすめです。"}</span></p>}
                       </>
                     ) : (
@@ -242,7 +243,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                           {d!.redraft_history!.map((h, k) => ({ e: decodeVague(h), k })).filter((x): x is { e: VagueEntry; k: number } => !!x.e).reverse().map(({ e, k }) => (
                             <li key={k} className="rounded-[var(--radius)] border hairline bg-paper px-3 py-2">
                               <p className="text-[13px] text-ink leading-snug">{e.v}</p>
-                              {e.e && <p className="text-[12px] text-ink-2 leading-snug mt-0.5">だから、お客様は {e.e}</p>}
+                              {e.e && <p className="text-[12px] text-ink-2 leading-snug mt-0.5">だから、お客様は {experienceBody(e.e)}</p>}
                               <ResultForm action={restoreDiagnosis} className="mt-1.5">
                                 <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="v" value={e.v} /><input type="hidden" name="e" value={e.e ?? ""} />
                                 <button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">この案に戻す</button>
