@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { filterOutputDeep } from "./outputFilter";
 import { loadPrinciples } from "./principles";
 import { cut } from "@/lib/limits";
+import { storable } from "@/server/textDecode";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 // 提供の終わったモデルを既定にしない（呼ぶと404になり、AIの下書きが1つも作れない）。claude-sonnet-4-5 は 2026-11-30 に終了した
@@ -54,8 +55,9 @@ export async function complete(opts: {
   const res = await anthropic.messages.create({
     model: MODEL,
     max_tokens: (opts.maxTokens ?? 2000) + THINKING_ROOM,
-    system,
-    messages: [{ role: "user", content: opts.user }],
+    // 資料・記録を長さで切った所が絵文字の途中だと、半分だけの字が残り、依頼ごと断られる（同じ材料なので、押し直しても同じ）。送る前に落とす
+    system: storable(system),
+    messages: [{ role: "user", content: storable(opts.user) }],
   });
   if (res.stop_reason === "max_tokens") console.error("ai.complete cut off at max_tokens", opts.promptKey ?? "");
   const text = res.content.map((c) => (c.type === "text" ? c.text : "")).join("");
