@@ -13,10 +13,17 @@ export async function loadBannedTerms(): Promise<string[]> {
   if (cache && Date.now() - cache.at < 10 * 60 * 1000) return cache.terms;
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
-  const [{ data }, { data: principles }] = await Promise.all([
+  const [{ data, error }, { data: principles, error: prErr }] = await Promise.all([
     admin.from("method_techniques").select("name"),
     admin.from("method_principles").select("source"),
   ]);
+  // 読めなかったときに「出してはいけない名前は無い」と覚えない（10分のあいだ、手法名・書名がそのまま画面に出うるため）。
+  // 前に読めた分があればそれを使い、無ければ失敗にする（AIの下書きは出さず、もう一度試してもらう）
+  if (error || prErr) {
+    console.error("outputFilter.terms", error?.code, prErr?.code);
+    if (cache) return cache.terms;
+    throw new Error("outputFilter: 出力の検査に使う一覧を読めませんでした");
+  }
   const names = (data ?? []).map((d) => d.name).filter((n): n is string => !!n && n.length >= 3);
   // 原則の出典の書名（「書名 p.12–34／書名 p.5」の書名部分）も出力に出さない
   const titles = (principles ?? [])
@@ -44,12 +51,20 @@ async function loadMethodSegments(): Promise<string[]> {
   if (segCache && Date.now() - segCache.at < 10 * 60 * 1000) return segCache.segs;
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
-  const [{ data: prompts }, { data: principles }, { data: techniques }, { data: fixed }] = await Promise.all([
+  const loaded = await Promise.all([
     admin.from("method_prompts").select("body").eq("is_active", true),
     admin.from("method_principles").select("principle, usage"),
     admin.from("method_techniques").select("usage"),
     admin.from("method_fixed_texts").select("key, body").in("key", ["diag_guide", "diag_intro", "diag_q1", "diag_q2", "diag_q3", "diag_q4", "diag_q5", "diag_q6", "diag_q7"]), // 適合診断の台本（お客様の画面には出さない）
   ]);
+  // 読めなかったときは、空のまま覚えない（上の一覧と同じ）
+  const bad = loaded.find((r) => r.error);
+  if (bad) {
+    console.error("outputFilter.segments", bad.error?.code);
+    if (segCache) return segCache.segs;
+    throw new Error("outputFilter: 出力の検査に使う文を読めませんでした");
+  }
+  const [{ data: prompts }, { data: principles }, { data: techniques }, { data: fixed }] = loaded;
   const texts = [
     ...(prompts ?? []).map((r) => r.body),
     ...(principles ?? []).flatMap((r) => [r.principle, r.usage]),
@@ -76,7 +91,7 @@ function unescapeUnicode(text: string): string {
 }
 
 export async function filterOutputDeep(text: string): Promise<string> {
-  const [terms, segs] = await Promise.all([loadBannedTerms(), loadMethodSegments().catch(() => [] as string[])]);
+  const [terms, segs] = await Promise.all([loadBannedTerms(), loadMethodSegments()]);
   let out = unescapeUnicode(text);
   for (const t of terms) out = out.split(t).join("■");
   for (const sgm of segs) if (out.includes(sgm)) out = out.split(sgm).join("■");
