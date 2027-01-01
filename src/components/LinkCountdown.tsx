@@ -20,7 +20,7 @@ export function LinkCountdown({ sentAt, serverNow, limitSec = 300 }: { sentAt: n
   if (left === 0) {
     return (
       <p className="rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-[13px]">
-        リンクの有効期限（5分）が過ぎました。<Link href="/login" className="text-warm font-semibold underline underline-offset-4">もう一度メールアドレスを入力してください</Link>。
+        リンクの有効期限（5分）が過ぎました。<Link href="/login#signin" className="text-warm font-semibold underline underline-offset-4">もう一度メールアドレスを入力してください</Link>。
       </p>
     );
   }

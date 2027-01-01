@@ -13,4 +13,6 @@ export const LOGIN_ERRORS = {
 export type LoginErrorCode = keyof typeof LOGIN_ERRORS;
 /** 「メールを送りました」の画面に、入力したアドレスを出すための cookie（打ち間違いに気づけるように）。URLには載せない */
 export const SENT_TO_COOKIE = "ra_sent_to";
-export const loginErrorUrl = (code: LoginErrorCode) => `/login?e=${code}`;
+/** サインインの欄の位置。スマホでは案内の下にあり、付けないと、押したあとの結果（送りました・エラー）が画面の外に出て気づけない */
+export const SIGNIN_HASH = "#signin";
+export const loginErrorUrl = (code: LoginErrorCode) => `/login?e=${code}${SIGNIN_HASH}`;

@@ -34,7 +34,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       {sentAt ? <LinkCountdown sentAt={sentAt} serverNow={Date.now()} /> : <p className="text-[13px] text-ink-2">リンクの有効期限は<strong className="text-ink">5分</strong>です。</p>}
       <div className="rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed space-y-2">
         <p>届かないときは、まず<strong className="text-ink">迷惑メールフォルダ</strong>をご確認ください（送信元：noreply@reason-ai.wellenetz.co.jp）。</p>
-        <p>数分待ってもサインイン用のリンクが来ない場合は、<Link href="/login" className="text-navy underline underline-offset-4">もう一度メールアドレスを入力して下さい</Link>。</p>
+        <p>数分待ってもサインイン用のリンクが来ない場合は、<Link href="/login#signin" className="text-navy underline underline-offset-4">もう一度メールアドレスを入力して下さい</Link>。</p>
         <p>招待を受けたメールアドレスと違うアドレスを入れた場合も、メールは届きません。{sentTo ? "上の「入力したメールアドレス」が正しいか、ご確認ください。" : "入力したアドレスをご確認ください。"}</p>
         <p>短い時間に何度も送り直すと、しばらくのあいだメールが送られなくなります（同じメールアドレスへは1時間に5回まで）。何度か送り直したあとは、1時間ほどおいてからお試しください。</p>
         <p>それでも届かない場合は、ベレネッツにご連絡ください。</p>
@@ -119,7 +119,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         </section>
 
         {/* 右：サインイン */}
-        <section className="rounded-[var(--radius)] border hairline bg-paper-2 px-6 py-7 md:mt-[72px]">
+        <section id="signin" className="scroll-mt-6 rounded-[var(--radius)] border hairline bg-paper-2 px-6 py-7 md:mt-[72px]">
           <p className="num text-[10px] font-semibold tracking-[0.14em] text-navy">ご契約中・診断結果をご覧の方</p>
           <h2 className="serif text-[20px] mt-1.5 mb-6">サインイン</h2>
           {signIn}

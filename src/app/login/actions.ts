@@ -2,7 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { loginErrorUrl, SENT_TO_COOKIE } from "@/lib/loginErrors";
+import { loginErrorUrl, SENT_TO_COOKIE, SIGNIN_HASH } from "@/lib/loginErrors";
 import { signinAllowed, rateAlertAllowed } from "@/server/signinThrottle";
 import { notifyOperators } from "@/server/notify";
 
@@ -17,7 +17,7 @@ export async function sendMagicLink(formData: FormData) {
   const allowed = await signinAllowed(email);
   if (allowed !== "ok") {
     console.warn("login.sendMagicLink throttled", { reason: allowed });
-    redirect(`/login?sent=1&t=${Date.now()}`);
+    redirect(`/login?sent=1&t=${Date.now()}${SIGNIN_HASH}`);
   }
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
@@ -37,9 +37,9 @@ export async function sendMagicLink(formData: FormData) {
       await notifyOperators({ subject: "サインインメールの送信上限に達しました", lines: ["Supabase のメール送信上限に達したため、サインインリンクや招待メールが届かない状態です。", "1時間ほどで回復します。続く場合は、Supabase の Auth のメール設定（送信上限・SMTP）を確認してください。"], path: "/admin", onlySuper: true }).catch(() => {});
     }
     if (error.status === 429 && !emailLimit) redirect(loginErrorUrl("busy"));
-    redirect(`/login?sent=1&t=${Date.now()}`);
+    redirect(`/login?sent=1&t=${Date.now()}${SIGNIN_HASH}`);
   }
-  redirect(`/login?sent=1&t=${Date.now()}`);
+  redirect(`/login?sent=1&t=${Date.now()}${SIGNIN_HASH}`);
 }
 
 export async function signOut() {
