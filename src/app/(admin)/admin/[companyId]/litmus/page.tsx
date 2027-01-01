@@ -6,6 +6,7 @@ import { loadFixedText } from "@/server/ai/client";
 import { MARKET_AXES, MARKS, MARK_LABEL, NICHE_QUESTIONS, marketTotal } from "@/lib/litmus";
 import { STATUS_LABEL } from "@/lib/stages";
 import { becauseBody } from "@/lib/because";
+import { RecordLoadFailed } from "@/components/LoadFailed";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { saveOperatorScore, confirmRanking, autoRank } from "./actions";
 
@@ -25,7 +26,7 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
   const at = typeof sp?.at === "string" ? sp.at : null; // 「この組の採点を保存」を押した組。結果は画面のいちばん上ではなく、その組の所に出す
   const { supabase } = await requireOperator();
   const { data: rankLock } = await supabase.from("sheet_locks").select("id").eq("company_id", companyId).contains("columns", ["sheet_rows.rank"]).limit(1).maybeSingle();
-  const [{ data: c }, { data: rows }, { data: niche }, { data: market, error: mErr }, kaitenText] = await Promise.all([
+  const [{ data: c }, { data: rows, error: rErr }, { data: niche, error: nErr }, { data: market, error: mErr }, kaitenText] = await Promise.all([
     supabase.from("companies").select("id, name, status").eq("id", companyId).maybeSingle(),
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value, experience_value_v1, because_phrase, rank").eq("company_id", companyId).eq("status", "active").order("seq"),
     supabase.from("litmus_niche").select("row_id, judged_by, q1_pain_urgency, q2_actively_seeking, ai_q1, ai_q2, ai_note, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
@@ -34,6 +35,8 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
     loadFixedText("kaiten_steps"),
   ]);
   if (!c) notFound();
+  const loadErr = rErr ?? nErr ?? mErr;
+  if (loadErr) console.error("admin/litmus load", loadErr.code);
   const kaiten = [1, 2, 3, 4, 5].map((n, i) => ({ n, label: kaitenText.split("\n").map((s) => s.trim()).filter(Boolean)[i] ?? "" }));
   const list = rows ?? [];
   const nBy = new Map(((niche ?? []) as unknown as N[]).map((n) => [n.row_id, n]));
@@ -58,16 +61,16 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
       <p className="text-xs text-ink-3"><Link href={`/admin/${c.id}`} className="hover:text-ink">{c.name}</Link> / 選ばれる理由を見極める（ベレネッツの採点）</p>
       <h1 className="serif text-[28px] leading-tight mt-1">選ばれる理由を見極める：ベレネッツの採点</h1>
       <p className="text-sm text-ink-2 mt-2 max-w-[44em]">
-        {STATUS_LABEL[c.status]} · 組 {list.length} · 御社の自己評価 {cuScored}/{list.length} · ベレネッツの採点 {opScored}/{list.length} · お客様のシートに確定した順位 {confirmed}組
+        {loadErr ? STATUS_LABEL[c.status] : <>{STATUS_LABEL[c.status]} · 組 {list.length} · 御社の自己評価 {cuScored}/{list.length} · ベレネッツの採点 {opScored}/{list.length} · お客様のシートに確定した順位 {confirmed}組</>}
       </p>
       <p className="text-xs text-ink-3 mt-1 max-w-[44em]">
         {before ? "ベレネッツの点数・回天のステップ・仮順位は、確認セッション②で状態が「仕上げ」になるまでお客様に見えません。" : "状態が「仕上げ」以降なので、ベレネッツの◎○△×はお客様の画面にも出ています（回天のステップと仮順位は出ません）。"}
         回天のステップはお客様には一切出ません。
       </p>
-      {mErr && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">読み込めませんでした：{mErr.message}</p>}
-      {err && !list.some((r) => r.id === at) && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
-      {notice && !list.some((r) => r.id === at) && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
+      {err && (loadErr || !list.some((r) => r.id === at)) && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
+      {notice && (loadErr || !list.some((r) => r.id === at)) && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
 
+      {loadErr ? <RecordLoadFailed what="組と採点" /> : <>
       {/* 順位の一覧 */}
       <section className="mt-8 max-w-[1100px]">
         <h2 className="serif text-[18px]">順位の一覧</h2>
@@ -220,6 +223,7 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
           })}
         </ol>
       </section>
+      </>}
     </div>
   );
 }

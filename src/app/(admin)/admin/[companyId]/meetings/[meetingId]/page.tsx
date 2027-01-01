@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requireOperator } from "@/lib/session";
+import { RecordLoadFailed } from "@/components/LoadFailed";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MEETING_LABEL, fmtMeeting } from "@/lib/meetings";
 import { ClearQuery } from "@/components/ClearQuery";
@@ -27,7 +28,7 @@ export default async function MeetingRecordPage({ params, searchParams }: PagePr
   const ok = okKey ? (okKey === "imported" && typeof sp?.n === "string" ? `${sp.n}組を${OK.imported}` : OK[okKey] ?? null) : null;
   await requireOperator();
   const admin = createAdminClient();
-  const [{ data: c }, { data: m }, { record, missing }, filesRes] = await Promise.all([
+  const [{ data: c }, { data: m }, { record, missing, failed }, filesRes] = await Promise.all([
     admin.from("companies").select("id, name, status").eq("id", companyId).single(),
     admin.from("company_meetings").select("id, kind, scheduled_at, held_at, meeting_url").eq("id", meetingId).eq("company_id", companyId).maybeSingle(),
     loadMeetingRecord(meetingId, true),
@@ -51,6 +52,7 @@ export default async function MeetingRecordPage({ params, searchParams }: PagePr
       {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
       {ok && <p className="mt-4 text-sm text-navy">{ok}</p>}
 
+      {failed ? (missing ? null : <RecordLoadFailed what="面談の記録" />) : <>
       <form id="meeting-form" action={saveMeetingRecord} data-busy-timeout="120000" className="mt-8 space-y-10 max-w-[880px]">
         <input type="hidden" name="company_id" value={c.id} />
         <input type="hidden" name="meeting_id" value={m.id} />
@@ -123,6 +125,7 @@ export default async function MeetingRecordPage({ params, searchParams }: PagePr
           <button form="meeting-form" className="btn-primary" type="submit">書き起こしを登録（上の記録もいっしょに保存）</button>
         </div>
       </section>
+      </>}
 
       <section className="mt-12 border-t hairline pt-8 max-w-[880px]">
         <h2 className="serif text-[17px]">面談メモ・資料<span className="text-[13px] text-ink-3 font-normal ml-2">複数登録できます</span></h2>

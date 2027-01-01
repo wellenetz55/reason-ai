@@ -5,6 +5,7 @@ import { ClearQuery } from "@/components/ClearQuery";
 import { FilePicker } from "@/components/FilePicker";
 import { IntakeFiles } from "@/components/IntakeFiles";
 import { DiagTabs } from "@/components/DiagTabs";
+import { RecordLoadFailed } from "@/components/LoadFailed";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadIntake, loadDiagTexts, Q_KEYS, TARGET_KIND_LABEL, VERDICT_LABEL } from "@/server/intake";
 import { saveIntake } from "./actions";
@@ -20,15 +21,16 @@ export default async function IntakePage({ params, searchParams }: PageProps<"/a
   const err = typeof sp?.error === "string" ? sp.error : null;
   const ok = typeof sp?.ok === "string" ? OK[sp.ok] ?? null : null;
   const { supabase } = await requireOperator();
-  const [{ data: c }, intake, texts, { data: urls }, memoRes] = await Promise.all([
+  const [{ data: c }, loaded, texts, { data: urls }, memoRes] = await Promise.all([
     supabase.from("companies").select("id, name, status").eq("id", companyId).single(),
-    loadIntake(companyId, true),
+    loadIntake(companyId, true, true).then((v) => ({ v, failed: false }), () => ({ v: null, failed: true })), // 読めなかったのか、まだ記録が無いのかを分ける
     loadDiagTexts(),
     supabase.from("company_documents").select("url, title").eq("company_id", companyId).not("url", "is", null).order("created_at"),
     createAdminClient().from("diagnosis_intake_files").select("*").eq("company_id", companyId).order("created_at"), // shareable（SQL 0048）が無くても読めるように * で読む
   ]);
   const memoFiles = (memoRes.data ?? []).map((f) => ({ id: f.id as string, name: f.name as string, storage_path: f.storage_path as string, size_bytes: f.size_bytes as number | null, created_at: f.created_at as string, chars: (f.text_content as string | null)?.length ?? 0, shareable: f.shareable === true }));
   if (!c) notFound();
+  const intake = loaded.v;
   const q = Object.fromEntries(Q_KEYS.map((k) => [k, texts[`diag_${k}`] ?? ""]));
   const intro = texts.diag_intro ?? "";
   const guide = texts.diag_guide ?? "";
@@ -46,6 +48,7 @@ export default async function IntakePage({ params, searchParams }: PageProps<"/a
       {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
       {ok && <p className="mt-4 text-sm text-navy">{ok}</p>}
 
+      {loaded.failed ? <RecordLoadFailed what="適合診断の記録" /> : <>
       <form id="intake-form" action={saveIntake} data-busy-timeout="300000" className="mt-8 space-y-10 max-w-[880px]">
         <input type="hidden" name="company_id" value={c.id} />
 
@@ -153,6 +156,7 @@ export default async function IntakePage({ params, searchParams }: PageProps<"/a
         <button form="intake-form" name="start_diagnosis" value="1" type="submit" className="btn-primary mt-5 text-[16px] px-8 py-3.5">保存して、適合診断を始める</button>
         <p className="text-[11px] text-ink-3 mt-2">書いてある欄は上書きしません。もう一度押すと、判定案を新しく出し直します。</p>
       </section>
+      </>}
     </div>
   );
 }

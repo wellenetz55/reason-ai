@@ -1,3 +1,4 @@
+import { RecordLoadFailed } from "@/components/LoadFailed";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import { ClearQuery } from "@/components/ClearQuery";
@@ -20,12 +21,13 @@ export default async function DiagnosisAdmin({ params, searchParams }: PageProps
   const err = typeof sp?.error === "string" ? sp.error : null;
   const notice = typeof sp?.notice === "string" ? sp.notice : null;
   const { supabase } = await requireOperator();
-  const [{ data: c }, { data: d }, { data: members }] = await Promise.all([
+  const [{ data: c }, { data: d, error: dErr }, { data: members }] = await Promise.all([
     supabase.from("companies").select("id, name, status").eq("id", companyId).single(),
     createAdminClient().from("diagnosis_results").select("*") /* 閲覧の記録の列はお客様のロールで読めないため（SQL 0044）、service role で読む */.eq("company_id", companyId).maybeSingle(),
     supabase.from("profiles").select("display_name").eq("company_id", companyId),
   ]);
   if (!c) notFound();
+  if (dErr) console.error("admin/diagnosis load", dErr.code);
   const [gate, intake] = await Promise.all([inviteGate(companyId, c.status), loadIntake(companyId).catch(() => null)]);
   const aiVerdict = intake?.verdict_note?.match(/^【AI判定案：([^】]+)】/)?.[1] ?? null;
   const seeds = ((d?.seeds ?? []) as Seed[]);
@@ -45,6 +47,7 @@ export default async function DiagnosisAdmin({ params, searchParams }: PageProps
       {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{err}</p>}
       {notice && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[40em]">{notice}</p>}
 
+      {dErr ? <RecordLoadFailed what="診断の結果" /> : <>
       <form action={saveDiagnosis} className="mt-8 space-y-10 max-w-[760px]">
         <input type="hidden" name="company_id" value={c.id} />
 
@@ -175,6 +178,7 @@ export default async function DiagnosisAdmin({ params, searchParams }: PageProps
         )}
         {d?.published_at && <p className="text-xs text-ink-3 mt-2 num">公開済み {fmtMeeting(d.published_at)}{d.chosen_date ? `　／　顧客が選んだキックオフ日 ${fmtMeeting(d.chosen_date)}` : ""}</p>}
       </section>
+      </>}
     </div>
   );
 }

@@ -18,12 +18,12 @@ export type MeetingRecord = {
 
 const COLS = "meeting_id, company_id, attendees, one_liner, notes, memo, pairs_text, pairs_imported_at, transcript_name, updated_at";
 
-export async function loadMeetingRecord(meetingId: string, withTranscript = false): Promise<{ record: MeetingRecord | null; missing: boolean }> {
+export async function loadMeetingRecord(meetingId: string, withTranscript = false): Promise<{ record: MeetingRecord | null; missing: boolean; failed: boolean }> {
   const { data, error } = await createAdminClient().from("meeting_records").select(withTranscript ? COLS + ", transcript" : COLS).eq("meeting_id", meetingId).maybeSingle();
-  if (error) return { record: null, missing: /meeting_records/.test(error.message) };
-  if (!data) return { record: null, missing: false };
+  if (error) { console.error("meeting.record", error.code); return { record: null, missing: /meeting_records/.test(error.message), failed: true }; }
+  if (!data) return { record: null, missing: false, failed: false };
   const row = data as unknown as Partial<MeetingRecord>;
-  return { record: { ...row, transcript: row.transcript ?? null } as MeetingRecord, missing: false };
+  return { record: { ...row, transcript: row.transcript ?? null } as MeetingRecord, missing: false, failed: false };
 }
 
 /**
