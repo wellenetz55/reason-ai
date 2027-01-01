@@ -111,12 +111,13 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
   const renderB = (def: (typeof PROFILE_ITEMS)[number]) => {
     const it = byKey.get(def.key);
     const answered = it?.status === "fixed" && it.value;
+    const waiting = !answered && !!it?.draft && it.source === "御社が書いた文"; // メンバーが答え、担当者の承認を待っている（「未回答」と出すと、書いた答えが入っていないように見える）
     const open = edits.isOpen(def.key);
     return (
       <li key={def.key} className="py-5">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <h3 className="serif text-[15px]">{def.label}</h3>
-          <span className="text-[11px] text-ink-3">{answered ? "回答済み" : "未回答"}</span>
+          <span className="text-[11px] text-ink-3">{answered ? "回答済み" : waiting ? "回答あり（承認待ち）" : "未回答"}</span>
         </div>
         <p className="text-sm text-ink-2 mt-1 max-w-[40em] leading-relaxed">{bq[def.key] || "（問いの文面はベレネッツが設定します）"}</p>
         {/* メンバーの回答（承認待ち）：回答済みの項目に出した書き直し、または未回答の項目への回答 */}
