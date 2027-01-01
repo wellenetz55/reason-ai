@@ -34,10 +34,12 @@ export const vagueSplit = (words: string[]) => new RegExp(`(${NOT_VAGUE}|${words
  */
 const KANJI_NUM = "〇一二三四五六七八九十百千万億数半";
 const CONCRETE = new RegExp(`[0-9０-９]|[A-Za-zＡ-Ｚａ-ｚ]{3,}|[％%㎡]|[${KANJI_NUM}](?:周|[カヵかケヶ箇]|余)?(?:年|回|件|名|社|分|時間|円|km|kg|m²)|元年|名古屋|大分(?:の|県|市)`);
+/** 「一社一社に」「1件1件を」は「それぞれ」の意味で、数ではない（「二十一社一社ずつ」のように、前に数が続くときと、「月1回」の形は数） */
+const EACH = new RegExp(`([${KANJI_NUM}0-9０-９月週年日]?)([一1１])(社|件|名|回|年|分|時間)\\2\\3`, "g");
 /** 「十分な説明」「不十分」の「十分」は数ではない（「三十分」「十分以内」は数） */
 const ENOUGH = new RegExp(`([${KANJI_NUM}]?)十分(?!以内|間(?!に合)|前(?!もって)|後|ほど|おき|ごと)`, "g");
 export function hasConcrete(text: string | null | undefined): boolean {
-  return !!text && CONCRETE.test(text.replace(ENOUGH, (m, n: string) => (n ? m : "・")));
+  return !!text && CONCRETE.test(text.replace(EACH, (m, n: string) => (n ? m : "・")).replace(ENOUGH, (m, n: string) => (n ? m : "・")));
 }
 
 /** AIの言い直し案に残る空欄（【要：実数】など）。材料に無い数字・名前をAIが作らず、御社に入れてもらう場所 */
