@@ -7,18 +7,18 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyOperators, notifyCustomer } from "@/server/notify";
 import { fmtMeeting } from "@/lib/meetings";
 
-/** 顧客が「申し込む」を押す → 申込日時を記録し、ベレネッツに知らせる（契約書・請求書はアプリ外で送る） */
-export async function applyProgram() {
+/** 顧客が「申し込む」を押す → 申込日時を記録し、ベレネッツに知らせる（契約書・請求書はアプリ外で送る）。受け付けたら ok を返し、画面側（ApplyForm）がホームを開き直す */
+export async function applyProgram(): Promise<{ ok: boolean; error?: string }> {
   const { company, user, profile, viewing } = await requireCustomer();
   if (viewing) redirect("/"); // ベレネッツの閲覧モードでは書き込まない
-  if (isMember(profile)) return; // 申し込みは担当者だけ
+  if (isMember(profile)) { revalidatePath("/diagnosis"); return { ok: false, error: "お申し込みは、御社の担当者（主担当）が行います。" }; } // 申し込みは担当者だけ（開いたままの画面から押したとき）
   const admin = createAdminClient();
   // 契約前で、結果が公開されていて、閲覧期限内のときだけ受け付ける
-  if (company.status !== "diagnosed") { revalidatePath("/diagnosis"); return; }
+  if (company.status !== "diagnosed") { revalidatePath("/diagnosis"); return { ok: false }; }
   const { data: dr, error: drErr } = await admin.from("diagnosis_results").select("published_at, expires_at").eq("company_id", company.id).maybeSingle();
   // 読めなかったとき：締め切り・非公開とは限らないので、黙って戻さず、申込の欄で知らせる（もう一度押せる）
   if (drErr) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply"); }
-  if (!dr?.published_at || (dr.expires_at && new Date(dr.expires_at) < new Date())) { revalidatePath("/diagnosis"); return; }
+  if (!dr?.published_at || (dr.expires_at && new Date(dr.expires_at) < new Date())) { revalidatePath("/diagnosis"); return { ok: false }; }
   // 判定が「適合」のときだけ受け付ける（公開後に判定を変えた場合の取りこぼしを止める）
   // ボタンは出たままになるので、黙って戻さず、受け付けられなかったことを申込の欄で知らせる
   if (!(await inviteGate(company.id, company.status)).ok) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply"); }
@@ -27,10 +27,10 @@ export async function applyProgram() {
   // 保存に失敗したときは、申込の欄を残したままにする（もう一度押せる）。押しても何も起きなかったように見えないよう、欄に知らせを出す
   if (applyErr) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply"); }
   if (!won?.length) {
-    // すでに申込済み（二度押し）：受付の表示があるホームへ
+    // すでに申込済み（二度押し）：受付の表示があるホームへ（画面側で開く）
     revalidatePath("/diagnosis");
     revalidatePath("/");
-    redirect("/");
+    return { ok: true };
   }
   await admin.from("alerts").insert({ company_id: company.id, kind: "escalation", payload: { type: "program_applied", by: user.id } });
   // 押した本人に受付メール
@@ -54,8 +54,8 @@ export async function applyProgram() {
   await notifyOperators({ subject: `${company.name} から申込がありました`, lines: [`${company.name} の担当者が、診断結果ページで「このプログラムに申し込む」を押しました。`, "申込書・契約書と請求書をメールでお送りください。契約・入金を確認したら、管理画面で「契約済」「入金済」を記録してください。"], path: `/admin/${company.id}` });
   revalidatePath("/diagnosis");
   revalidatePath("/");
-  // 申込後の結果ページは申込の欄が消えるだけになるので、「お申し込みを受け付けました」と進み具合が出るホームへ送る
-  redirect("/");
+  // 申込後の結果ページは申込の欄が消えるだけになるので、画面側で「お申し込みを受け付けました」と進み具合が出るホームを開く
+  return { ok: true };
 }
 
 const NOT_NOW = "いまはキックオフの日程を選べません。画面を読み込み直しても変わらない場合は、「ベレネッツに質問を残す」からお知らせください。";
