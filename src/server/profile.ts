@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { aiText, complete, parseJson, loadFixedText } from "@/server/ai/client";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { ensureDocTexts, extractCompanyDocs } from "@/server/extract";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
 import { MAX, q } from "@/lib/limits";
@@ -49,19 +50,24 @@ export async function loadBQuestions() {
 
 /** 資料から「御社の説明」の下書きを作る。partial：長さの上限のため、途中までしかAIに渡せなかった資料の名前 */
 export async function draftProfile(companyId: string, companyName: string): Promise<{ items: DraftItem[]; skipped: string[]; errors: string[]; partial: string[]; docCount: number; materialCount: number }> {
-  const [{ docs, skipped, errors }, intake, meetings] = await Promise.all([extractCompanyDocs(companyId), loadIntakeContext(companyId, companyName), loadMeetingContext(companyId)]);
+  const [{ docs, skipped, errors }, intake, meetings, { data: comps, error: compsErr }] = await Promise.all([extractCompanyDocs(companyId), loadIntakeContext(companyId, companyName), loadMeetingContext(companyId),
+    createAdminClient().from("competitors").select("name, product, website, is_reference").eq("company_id", companyId).order("created_at")]);
+  if (compsErr) { console.error("profile.draft competitors", compsErr.code); throw new Error("競合の一覧を読み込めませんでした。少し待って、もう一度お試しください"); }
   // 適合診断の聞き取りも資料の一つとして渡す。書き起こしの枠を先に取り、残りを会社資料で埋める（合計12万字）
   const head: { title: string; kind: string; text: string }[] = [];
   if (intake.notes) head.push({ title: "適合診断の面談記録（ベレネッツが聞き取った要点）", kind: "diagnosis_memo", text: intake.notes });
   if (intake.transcript) head.push({ title: "適合診断の書き起こし（ベレネッツとお客様の両方が話している。お客様の発言だけを材料にする）", kind: "diagnosis_memo", text: intake.transcript });
   if (intake.memos) head.push({ title: "適合診断の面談メモ・資料（ベレネッツが「お客様に見せてよい」としたもの。お客様の発言・事実だけを材料にする）", kind: "diagnosis_memo", text: intake.memos });
   if (meetings) head.unshift({ title: "面談の記録（キックオフ・確認セッションなど。新しい順。お客様の発言・事実だけを材料にする。適合診断より新しい情報として優先）", kind: "meeting_record", text: meetings });
+  const materialCount = head.length + docs.length; // 競合の一覧は数えない（競合の名前だけで、御社の説明の下書きを始めないため）
+  // 同じ画面の「競合他社」にお客様が入れた会社も渡す（渡さないと「競合として名前が出るところ」が空で返り、もう一度書いていただくことになるため）
+  if (materialCount && comps?.length) head.push({ title: "御社が登録した競合の一覧（「競合」はお客様が比べる相手で、「競合として名前が出るところ」の材料にする。「参考」はこうなりたい会社で、競合ではない。名前だけの一覧なので、これだけから相手の強み・弱みを推測しない）", kind: "competitors", text: comps.map((c) => `${c.is_reference ? "参考" : "競合"}：${c.name}${c.product ? `／${c.product}` : ""}${c.website ? `（${c.website}）` : ""}`).join("\n") });
   // 見出し・区切りの分（1件あたり題名＋40字）も見込んで、会社資料に使える長さを分け合う
   const over = (d: { title: string }) => d.title.length + 40;
   const limit = shareLimit(docs.map((d) => d.text.length), CORPUS_MAX - head.reduce((a, d) => a + d.text.length + over(d), 0) - docs.reduce((a, d) => a + over(d), 0));
   const partial = docs.filter((d) => d.cut || d.text.length > limit).map((d) => d.title);
   const all = [...head, ...docs.map((d) => ({ ...d, text: q(d.text, limit) }))];
-  if (all.length === 0) return { items: [], skipped, errors, partial, docCount: 0, materialCount: 0 };
+  if (materialCount === 0) return { items: [], skipped, errors, partial, docCount: 0, materialCount: 0 };
   const bq = await loadBQuestions();
   const corpus = all.map((d, i) => `### 資料${i + 1}: ${d.title}（${d.kind}）\n${d.text}`).join("\n\n").slice(0, CORPUS_MAX);
   const itemList = PROFILE_ITEMS.filter((i) => !i.fixed)
@@ -91,7 +97,7 @@ JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"会社案
     byKey.set(x.key, { key: x.key, draft: aiText(x.draft, MAX.profile), tag: ["fact", "verify", "hypothesis"].includes(x.tag) ? x.tag : "hypothesis", source: q(nameSources(aiText(x.source, 1000, "、"), head.map((d) => d.title), docs.map((d) => d.title)), 300) });
   }
   const items = [...byKey.values()];
-  return { items, skipped, errors, partial, docCount: docs.length, materialCount: all.length };
+  return { items, skipped, errors, partial, docCount: docs.length, materialCount };
 }
 
 /**
