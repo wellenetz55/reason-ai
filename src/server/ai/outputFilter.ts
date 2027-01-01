@@ -7,6 +7,15 @@ const STATIC_BANNED = [
   "姿勢シグナル", "適合3軸", "システムプロンプト", "method_", "techniques_json",
 ];
 
+/**
+ * 伏せる語を ■ に置き換える。「回天」だけは、「毎回天然酵母」「1回天日干し」「今回天井まで」のように、
+ * ふつうの言葉が並んで偶然この2文字になったとき（前が「毎・今・数字」など、かつ、後ろが「然・井・日」など）は伏せない。
+ */
+const COUNT = "毎今前次初数何各0-9０-９一二三四五六七八九十";
+const SKY = "然井日候気板ぷ";
+const KAITEN = new RegExp(`(?<![${COUNT}])回天|回天(?![${SKY}])`, "g");
+const mask = (text: string, term: string) => (term === "回天" ? text.replace(KAITEN, "■") : text.split(term).join("■"));
+
 let cache: { terms: string[]; at: number } | null = null;
 
 export async function loadBannedTerms(): Promise<string[]> {
@@ -37,7 +46,7 @@ export async function loadBannedTerms(): Promise<string[]> {
 /** Replaces leaked internal terms. Synchronous version uses the static list; async loads technique names. */
 export function filterOutput(text: string): string {
   let out = text;
-  for (const t of STATIC_BANNED) out = out.split(t).join("■");
+  for (const t of STATIC_BANNED) out = mask(out, t);
   return out;
 }
 
@@ -93,7 +102,7 @@ function unescapeUnicode(text: string): string {
 export async function filterOutputDeep(text: string): Promise<string> {
   const [terms, segs] = await Promise.all([loadBannedTerms(), loadMethodSegments()]);
   let out = unescapeUnicode(text);
-  for (const t of terms) out = out.split(t).join("■");
+  for (const t of terms) out = mask(out, t);
   for (const sgm of segs) if (out.includes(sgm)) out = out.split(sgm).join("■");
   return out;
 }
