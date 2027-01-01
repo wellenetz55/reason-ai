@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MARKET_AXES, MARK_LABEL, marketTotal, operatorScoreVisible } from "@/lib/litmus";
+import { MARKET_AXES, MARK_LABEL, marketTotal, nicheAnswered, operatorScoreVisible } from "@/lib/litmus";
 import { STAGES } from "@/lib/stages";
 import { FACETS } from "@/lib/facets";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
@@ -15,7 +15,8 @@ const KIND = { distrust: "不信（本当かな）", unnecessary: "不要（必�
 const TAG = { fact: "事実", verify: "要確認", hypothesis: "仮説" } as Record<string, string>;
 const STATUS = { active: "有効", merged: "統合済", dropped: "却下", held: "保留", separate: "別立て" } as Record<string, string>;
 const EV = { named_voice: "実名の声", public_voice: "公開レビュー", third_party: "第三者評価", own_fact: "自社の事実" } as Record<string, string>;
-const yn = (v: boolean | null | undefined) => (v === true ? "はい" : v === false ? "いいえ" : "");
+/** answered：御社が答えを保存したか。「わからない」は null で保存されるので、答えていない組の空欄と分ける */
+const yn = (v: boolean | null | undefined, answered: boolean) => (v === true ? "はい" : v === false ? "いいえ" : answered ? "わからない" : "");
 /** 読めなかったときは例外にする。空の一覧として続けると、書いた組や答えが抜けたシートを、正しいものとして渡してしまうため（route.ts が知らせる） */
 const read = <T,>(name: string, r: { data: T; error: { code?: string } | null }): T => {
   if (r.error) throw new Error(`export ${name} select failed: ${r.error.code}`);
@@ -150,7 +151,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
       { header: "大きさ", key: "mag", width: 30 }, { header: "手の入れ方", key: "adj", width: 30 }, { header: "御社の合計", key: "total", width: 8 },
       ...(op.size ? [{ header: "ベレネッツの合計", key: "op", width: 10 }] : []),
     ], [...ids].map((id) => { const n = (ln ?? []).find((x) => x.row_id === id); const s = m.get(id); return {
-      seq: byId.get(id)?.seq, raw: byId.get(id)?.value_final ?? byId.get(id)?.value_raw, q1: yn(n?.q1_pain_urgency), q2: yn(n?.q2_actively_seeking),
+      seq: byId.get(id)?.seq, raw: byId.get(id)?.value_final ?? byId.get(id)?.value_raw, q1: yn(n?.q1_pain_urgency, nicheAnswered(n)), q2: yn(n?.q2_actively_seeking, nicheAnswered(n)),
       ...Object.fromEntries(MARKET_AXES.map((a) => [a.key, mk(s?.[a.key])])),
       mag: s?.magnitude_text, adj: s?.zougenjofu, total: s ? marketTotal(s).total : "", op: op.get(id)?.total ?? "",
     }; }).sort((x, y) => (Number(x.seq) || 0) - (Number(y.seq) || 0)));
