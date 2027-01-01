@@ -11,6 +11,7 @@ import { loadProfileContext } from "@/server/profile";
 import type { KeepResult } from "@/components/KeepForm";
 import { EXPERIENCE_BY_AI } from "@/server/reviewedText";
 import { movedUnder } from "@/lib/editBase";
+import { valueBody } from "@/lib/subject";
 
 type Sb = Awaited<ReturnType<typeof requireStage>>["supabase"];
 async function nextSeq(supabase: Sb, companyId: string) {
@@ -153,6 +154,9 @@ async function doReviewRow(formData: FormData): Promise<ReviewResult> {
   return { ok: true };
 }
 
+/** 提供価値が同じ文かを見るための形：主語（御社は）・空白・「、。」と、全角半角の違いを除く（「.」は除かない。「1.5時間」と「15時間」を同じにしないため） */
+const sameValueKey = (s: string | null | undefined) => valueBody(s).normalize("NFKC").replace(/[\s、。]/g, "");
+
 export async function requestDraft(formData: FormData) {
   const { supabase, company, user } = await requireStage("diverge");
   const facetIn = String(formData.get("facet") || "functional");
@@ -182,7 +186,9 @@ export async function requestDraft(formData: FormData) {
   }));
   if (!drafts) { revalidatePath("/sheet/diverge"); return; }
   // AIが1組も返さなかったときは、黙って終わらせず画面に出す（押したのに何も起きない、を起こさない）
-  const usable = drafts.slice(0, 5).filter((d) => d.value.trim());
+  // すでにある組（AIに渡しきれなかった古い組・却下した組も含む）や、同じ返答の中で先に出た組と、提供価値が同じ文の案は足さない（同じ組が一覧に2つ並び、両方を承認すると20組・30組に二重に数えるため）
+  const seen = new Set((rows ?? []).map((r) => sameValueKey(r.value_raw)));
+  const usable = drafts.filter((d) => { const k = sameValueKey(cut(d.value.trim(), MAX.value)); return !!d.value.trim() && !seen.has(k) && !!seen.add(k); }).slice(0, 5);
   let added = 0;
   let first: number | null = null; // 足した最初の行の番号（画面のお知らせで場所を示す）
   for (const d of usable) {
