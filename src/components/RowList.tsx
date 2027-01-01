@@ -15,6 +15,7 @@ type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value?: string | null; target: string | null; one_liner: string | null;
   target_tag: string | null; facet: string | null; round: number; status: string; created_by: string; confirmed_at: string | null;
   sealed?: string | null; // 封をした確認セッション名（封の対象の組だけ）
+  statusSealed?: boolean; // 保留・却下のまま封をしたか（直しても戻らない）
 };
 
 export function RowList({ rows, facets }: { rows: Row[]; facets: { key: string; label: string }[] }) {
@@ -65,6 +66,8 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
   const editBlank = findBlank(text, exp);
   const isDraft = row.created_by === "ai";
   const held = row.status === "held" || row.status === "dropped";
+  const stays = held && !!row.statusSealed; // 文を直しても、保留・却下のまま（サーバ側の決まりと同じ）
+  const statusLabel = row.status === "dropped" ? "却下" : "保留";
   const confirmed = !!row.confirmed_at && !held;
   const tag = row.target_tag?.includes("仮説") ? "tag-hypo" : isDraft ? "tag-verify" : "tag-none";
 
@@ -86,9 +89,10 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               <p className="mt-1 text-[11px] text-ink-3">それぞれ500字まで</p>
               {editBlank && <p className="mt-2 text-[12px] text-warm leading-relaxed">「{editBlank}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
               {row.sealed && <SealReason />}
+              {stays && <p className="mt-2 text-[12px] text-ink-2 leading-relaxed">確認セッションで封をした時点で「{statusLabel}」だった組です。文は直せますが、「{statusLabel}」のまま残ります（使う組には戻りません）。</p>}
               {err && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{err}</p>}
               <div className="mt-2 flex gap-2">
-                <button className="btn-primary" type="submit"><span data-admin-only>直して確定</span><span data-member-only>直す（担当者の確定待ち）</span></button>
+                <button className="btn-primary" type="submit">{stays ? `文を直す（${statusLabel}のまま）` : <><span data-admin-only>直して確定</span><span data-member-only>直す（担当者の確定待ち）</span></>}</button>
                 <button className="btn-text" type="button" onClick={() => { setErr(null); setEditing(false); }}>やめる</button>
               </div>
             </form>
@@ -107,7 +111,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
             {row.target && <span className="min-w-0 break-words">{forWhom(row.target)}</span>}
             {isDraft && <span className="text-verify">AIの下書き</span>}
             {row.target_tag === "仮説（体験価値はAI下書き）" ? <span className="text-hypo">体験価値はAIの下書き</span> : row.target_tag?.includes("仮説") && <span className="text-hypo">仮説</span>}
-            {held && <span>{row.status === "dropped" ? "却下" : "保留"}</span>}
+            {held && <span>{statusLabel}</span>}
             {confirmed && <span className="text-navy font-medium">確定</span>}
             {row.sealed && <SealBadge label={row.sealed} />}
           </p>
