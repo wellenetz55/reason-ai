@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { GateCtx } from "@/lib/gates";
 import { hasHole } from "@/lib/counter";
+import { OWN_SOURCE } from "@/lib/profileItems";
 import { currentStep, week35Step } from "@/lib/stages";
 import { nicheAnswered, marketScored } from "@/lib/litmus";
 
@@ -39,6 +40,14 @@ export async function isStep0Ready(supabase: SupabaseClient, companyId: string):
   // 読めなかっただけのときは「空」と言い切らない（資料を入れ終えた会社の画面が「先に STEP 0 で…まだ何も入っていない」に変わり、押した操作も止まるため）
   if (docsErr || itemsErr) { console.error("isStep0Ready", docsErr?.code, itemsErr?.code); return true; }
   return false;
+}
+
+/** STEP 0 で、担当者の承認を待っている数。a＝「御社の説明」の下書き、b＝メンバーが答えた問い（AIの仮説だけの問いは数えない）。読めなかったときは 0（これまでの案内のまま） */
+export async function countWaitingItems(supabase: SupabaseClient, companyId: string): Promise<{ a: number; b: number }> {
+  const { data, error } = await supabase.from("profile_items").select("key, source").eq("company_id", companyId).eq("status", "draft");
+  if (error) console.error("countWaitingItems", error.code);
+  const list = data ?? [];
+  return { a: list.filter((i) => i.key.startsWith("a")).length, b: list.filter((i) => i.key.startsWith("b") && i.source === OWN_SOURCE).length };
 }
 
 /**

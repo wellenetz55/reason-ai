@@ -38,7 +38,7 @@ export function stepGate(key: string, c: GateCtx, /** STEP 2 の出口の面談�
   if (unread) return { next, ready: key === "diverge" && atLeast(c.status, "week3_5"), note: "進み具合を読み込めませんでした（保存した内容は消えていません）。少し待って、画面を読み込み直してください。" };
   switch (key) {
     case "step0":
-      if (!c.step0Ready) return { next, ready: false, note: "会社案内やWebサイトを1つ以上登録するか、御社の説明を1項目以上入れると、提供価値の書き出しに進めます。AIの下書きはここが土台になります。" };
+      if (!c.step0Ready) return { next, ready: false, note: "会社案内やWebサイトを1つ以上登録するか、御社の説明を1項目以上「承認」するか書き入れると、提供価値の書き出しに進めます（承認待ちの下書きや、メンバーの方の修正案・回答は、担当者が承認するまで数えません）。次の段階のAIの下書きは、ここが土台になります。" };
       return atLeast(c.status, "week1_2")
         ? { next, ready: true, note: "会社の説明を直し終えたら、提供価値の書き出しに進めます。" }
         : { next, ready: false, byOperator: true, note: "キックオフ面談のあと、ベレネッツが次のステップを開きます。" };

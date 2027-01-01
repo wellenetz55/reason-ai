@@ -5,7 +5,7 @@ import { STAGES, NOT_READY } from "@/lib/stages";
 import { ProgramStart } from "@/components/ProgramStart";
 import { isKickoffPassed, fmtMeeting } from "@/lib/meetings";
 import { loadKickoff } from "@/server/kickoff";
-import { isStep0Ready, loadNowStep, isMergeDone } from "@/server/gates";
+import { isStep0Ready, loadNowStep, isMergeDone, countWaitingItems } from "@/server/gates";
 import { loadPendingCandidates, loadMeetingNote, loadMeetingAfter } from "@/server/meetingNext";
 import { KickoffPicker } from "@/components/KickoffPicker";
 import { chooseMeeting, requestOtherDates } from "@/app/(app)/meetings/actions";
@@ -79,6 +79,16 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const step = step0Ready
     ? await loadNowStep(supabase, company.id, company.status, rows)
     : { key: "step0", title: "会社資料を上げる", body: "まず、会社案内やWebサイトを登録するか、御社の説明を入れてください。AIはここを土台に下書きを作るので、空のままでは次の段階（提供価値の書き出し）が開きません。" };
+  // 資料は無いが下書きはある（適合診断の記録から作ったとき）：足りないのは資料ではなく承認なので、そちらを案内する
+  const waitingItems = !step0Ready && company.status !== "grace" ? await countWaitingItems(supabase, company.id) : { a: 0, b: 0 };
+  if (waitingItems.a > 0 || waitingItems.b > 0) {
+    const what = waitingItems.a > 0 ? `STEP 0 の「御社の説明」に、確認待ちの下書きが${waitingItems.a}項目あります。` : `STEP 0 の「御社にお聞きしたいこと」に、メンバーの回答が${waitingItems.b}問、承認待ちです。`;
+    const how = isMember(profile) ? "承認は主担当の方が行います。1項目以上承認されると、次の段階へ進む準備が整います。"
+      : waitingItems.a > 0 ? "項目ごとに読んで、合っていれば「承認」、違うところは「直す」を選んでください。1項目以上承認するか直すと、次の段階へ進む準備が整います。"
+      : "読んで、よければ「この回答にする」を選んでください。1問以上選ぶと、次の段階へ進む準備が整います。";
+    step.title = waitingItems.a > 0 ? "御社の説明を確かめる" : isMember(profile) ? "御社への問いに答える" : "メンバーの回答を確かめる";
+    step.body = `${what}${how}会社案内やWebサイトも登録すると、AIの下書きの材料が増えます。`;
+  }
   // STEP 2・STEP 6 を終えて面談（確認セッション①・②）を待つ会社に、済んだ作業を「いま進めること」として出し続けない。
   // 日程が決まっている・候補日が届いている・予定の日時を過ぎた・実施済みのときは、そのとおりに出す（左メニューの日付、各 STEP の出口の案内と食い違わないように）
   const waitingFor = !step0Ready ? null

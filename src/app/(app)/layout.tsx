@@ -97,7 +97,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const stages = STAGES.map((s) => ({
     ...s,
     open: isStageOpen(s, company.status) && !(s.key === "merge" && mergeLocked) && (s.key === "step0" || step0Ready),
-    lockNote: s.key === "merge" && mergeLocked ? `STEP 1 で組があと${20 - pairs}組そろうと開きます` : s.key !== "step0" && !step0Ready && isStageOpen(s, company.status) ? "STEP 0 で会社の資料か説明を入れると開きます" : undefined,
+    lockNote: s.key === "merge" && mergeLocked ? `STEP 1 で組があと${20 - pairs}組そろうと開きます` : s.key !== "step0" && !step0Ready && isStageOpen(s, company.status) ? "STEP 0 で会社の資料を登録するか、説明を1項目以上承認すると開きます" : undefined,
     ready: !NOT_READY.has(s.key),
     now: s.key === nowKey,
   }));
