@@ -8,6 +8,7 @@ import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, updat
 import { MEETING_LABEL, ADVANCE_AFTER_MEETING, fmtMeeting, toLocalInput } from "@/lib/meetings";
 import { createHomework, updateHomework, withdrawHomework, reopenHomework } from "./homework-actions";
 import { ResultForm } from "@/components/ResultForm";
+import { becauseBody } from "@/lib/because";
 import { ClearQuery } from "@/components/ClearQuery";
 import { loadKickoff } from "@/server/kickoff";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -397,7 +398,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
               <span className="flex-1 min-w-0">
                 <span className={`serif block ${r.status === "dropped" ? "line-through" : ""}`}>{r.value_raw}</span>
                 {(r.experience_value ?? r.experience_value_v1) && <span className="block text-ink-2"><span className="text-[11px] text-ink-3 mr-1">だから</span>{r.experience_value ?? r.experience_value_v1}</span>}
-                {r.because_phrase && <span className="block text-ink-2"><span className="text-[11px] text-ink-3 mr-1">なぜなら</span>{r.because_phrase}</span>}
+                {r.because_phrase && <span className="block text-ink-2"><span className="text-[11px] text-ink-3 mr-1">なぜなら</span>{becauseBody(r.because_phrase)}</span>}
               </span>
               <span className="text-xs text-ink-3 shrink-0">{r.created_by === "ai" ? "AI下書き" : ""}{r.confirmed_at ? " 確定" : ""}{STATUS_NOTE[r.status] ?? ""}</span>
             </li>

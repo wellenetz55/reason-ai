@@ -4,7 +4,7 @@ import { useEdits } from "@/lib/useEdits";
 import { saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
 import { callAction } from "@/lib/callAction";
 import { ResultForm, LostText } from "@/components/ResultForm";
-import { BECAUSE_TYPES } from "@/lib/because";
+import { BECAUSE_TYPES, becauseBody } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { Blanks } from "@/components/Blanks";
 import { findBlank } from "@/lib/vague";
@@ -106,7 +106,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
                   <>
                     <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp != null ? <Blanks text={exp} /> : <span className="text-warm">（体験価値が空です）</span>}</p>
                     {hasB ? (
-                      <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span><Blanks text={r.because_phrase ?? ""} /></p>
+                      <p className="text-[15px] leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span><Blanks text={becauseBody(r.because_phrase)} /></p>
                     ) : (
                       <button type="button" data-edit onClick={() => edits.open(r.id)} className="mt-1 text-[14px] text-warm hover:underline underline-offset-4 text-left">なぜなら…？　← 根拠を書くと三連になります</button>
                     )}

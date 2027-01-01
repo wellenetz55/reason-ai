@@ -5,6 +5,7 @@ import { requireOperator } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
 import { MARKET_AXES, MARKS, MARK_LABEL, NICHE_QUESTIONS, marketTotal } from "@/lib/litmus";
 import { STATUS_LABEL } from "@/lib/stages";
+import { becauseBody } from "@/lib/because";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { saveOperatorScore, confirmRanking, autoRank } from "./actions";
 
@@ -131,7 +132,7 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
                 <div className="bg-paper-2 px-5 py-3">
                   <p className="serif text-[16px] leading-snug"><span className="num text-xs text-ink-3 mr-2">{r.seq}</span><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{r.value_raw}</p>
                   {exp && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp}</p>}
-                  {r.because_phrase && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span>{r.because_phrase}</p>}
+                  {r.because_phrase && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span>{becauseBody(r.because_phrase)}</p>}
                 </div>
                 <form action={saveOperatorScore} className="px-5 py-4 grid gap-6 lg:grid-cols-[1fr_1fr]">
                   <input type="hidden" name="company_id" value={c.id} />

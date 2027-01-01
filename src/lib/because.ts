@@ -32,5 +32,11 @@ export const BECAUSE_TYPES = [
   },
 ] as const;
 
+/** 見出し「なぜなら」のすぐ後ろに出すとき用：文が「なぜなら、」で始まっていれば外す（画面の例文のとおりに書くと「なぜなら なぜなら、…」と二重に出るため）。保存した文は変えない */
+export const becauseBody = (s: string | null | undefined): string => {
+  const t = s ?? "";
+  return t.replace(/^\s*なぜなら(?:ば(?!ら))?[\s、，,：:]*/, "") || t;
+};
+
 /** 「根拠なしの約束」の型（ふわっと診断でも使う） */
 export const PROMISE_ONLY = ["信頼できるパートナー", "最後までやり遂げ", "期待以上", "全力で", "真心", "責任を持って", "お客様のために", "大切にし", "寄り添", "誠心誠意"];

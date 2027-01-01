@@ -8,6 +8,7 @@ import { decodeCounter } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { BRAKE_KINDS, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 import { hasHole, HOLE_SPLIT } from "@/lib/counter";
+import { becauseBody } from "@/lib/because";
 import { GrowText } from "@/components/GrowText";
 
 export type CounterRow = { id: string; seq: number; value_raw: string | null; experience: string | null };
@@ -38,7 +39,7 @@ function HistoryPick({ b, act }: { b: CounterBrake; /** 「この答えに戻す
                                 {b.counter_history.map((h, i) => ({ e: decodeCounter(h), i })).reverse().map(({ e, i }) => (
                                   <li key={i} className="rounded-[var(--radius)] border hairline bg-paper-2 px-3 py-2">
                                     <p className="text-[13px] text-ink leading-snug"><span className="text-[11px] text-ink-3 mr-1.5">⑤</span>{e.c}</p>
-                                    {e.b && <p className="text-[12px] text-ink-2 leading-snug mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">⑥ なぜなら</span>{e.b}</p>}
+                                    {e.b && <p className="text-[12px] text-ink-2 leading-snug mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">⑥ なぜなら</span>{becauseBody(e.b)}</p>}
                                     <form action={act} className="mt-1.5">
                                       <input type="hidden" name="id" value={b.id} /><input type="hidden" name="entry" value={b.counter_history[i]} />
                                       <button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">この答えに戻す</button>
@@ -128,7 +129,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                       ) : b.counter_message ? (
                         <>
                           <p className="text-[14px] leading-snug"><span className="text-[11px] text-ink-3 mr-1.5">⑤</span><WithHoles text={b.counter_message} /></p>
-                          <p className="text-[13px] text-ink-2 leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">⑥ なぜなら</span>{b.because ? <WithHoles text={b.because} /> : <span className="text-warm">（根拠が空です）</span>}</p>
+                          <p className="text-[13px] text-ink-2 leading-snug mt-1"><span className="text-[11px] text-ink-3 mr-1.5">⑥ なぜなら</span>{b.because ? <WithHoles text={becauseBody(b.because)} /> : <span className="text-warm">（根拠が空です）</span>}</p>
                           <p className="text-[11px] mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
                             <span className={tagText[b.because_tag] ?? "text-hypo"}>{EVIDENCE_TAG_LABEL[b.because_tag] ?? b.because_tag}</span>
                             {hole && <span className="text-warm font-semibold">○ の穴があります（埋めると完成）</span>}
