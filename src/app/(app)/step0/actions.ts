@@ -30,6 +30,7 @@ async function usage(supabase: Awaited<ReturnType<typeof requireCustomer>>["supa
     texts: docs.filter((d) => !d.storage_path && !d.url).length,
   };
 }
+const BAD_URL = "URLの形式が正しくありません。URLを1つだけ、前後に説明を付けずに入れてください（例：https://www.example.co.jp）。";
 /** 上限を確かめられなかったとき（0件とみなして通すと、上限を超えて登録できてしまう） */
 const NO_COUNT = "いま登録されている数を確かめられなかったため、まだ登録していません。少し待って、もう一度お試しください。";
 export async function getUsage() {
@@ -143,7 +144,7 @@ export async function addUrl(formData: FormData): Promise<KeepResult> {
   const raw = String(formData.get("url") || "").trim();
   if (!raw) return fail("URLが空です。URLを入れてから「登録する」を押してください。");
   const url = normalizeWebUrl(raw);
-  if (!url) return fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
+  if (!url) return fail(`${BAD_URL}URLが2つ以上あるときは、1つずつ登録してください。`);
   const u = await usage(supabase, company.id);
   if (!u) return fail(NO_COUNT);
   if (u.urls >= LIMITS.urls) return fail("登録できるURLの数の上限に達しています。");
@@ -368,7 +369,7 @@ export async function addCompetitor(formData: FormData): Promise<KeepResult> {
   const isReference = formData.get("is_reference") === "1";
   if (!name) return fail("競合の会社名を入れてください。");
   const website = raw ? normalizeWebUrl(raw) : null;
-  if (raw && !website) return fail("URLの形式が正しくありません（例：https://www.example.co.jp）。");
+  if (raw && !website) return fail(BAD_URL);
   const { data: ex, error: exErr } = await supabase.from("competitors").select("id, is_reference, name").eq("company_id", company.id);
   if (exErr) { console.error("[step0.addCompetitor.read]", exErr.code); return fail(NO_COUNT); }
   if ((ex ?? []).some((c) => c.name.trim() === name)) return fail("同じ名前の競合がすでに登録されています。");
