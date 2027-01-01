@@ -38,7 +38,7 @@ export default async function Page() {
     if (n < 20 && !started) return <ClosedStage stageKey="merge" status={company.status} note={`STEP 1 で、提供価値と体験価値の組があと${20 - n}組そろうと開きます（いま${n}組）。`} />;
   }
   const [{ data: rows, error: rowsErr }, { data: diags, error: diagsErr }, ctx, meeting] = await Promise.all([
-    supabase.from("sheet_rows").select("id, seq, facet, target, value_raw, experience_value_v1, experience_value, status, created_at").eq("company_id", company.id).in("status", ["active", "dropped", "held"]).order("seq"),
+    supabase.from("sheet_rows").select("id, seq, facet, target, value_raw, experience_value_v1, experience_value, status, created_at, created_by, target_tag").eq("company_id", company.id).in("status", ["active", "dropped", "held"]).order("seq"),
     supabase.from("row_diagnoses").select("row_id, vague_score, issues, suggestion_value, suggestion_experience, resolved, checked_at, redraft_history, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     loadGateCtx(supabase, company.id, company.status),
     loadMeetingAfter(supabase, company.id, "merge"),

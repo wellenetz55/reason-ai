@@ -17,8 +17,11 @@ const VAGUE_LABEL: Record<number, string> = { 1: "少しふわっとしている
 /** 言い直し案の下の選択肢ボタン（罫線で囲って目立たせる） */
 const OPT = "rounded-[var(--radius)] border px-3 py-1.5 text-[13px] font-medium transition-colors";
 
-type Row = { id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value?: string | null; sealed?: string | null };
+type Row = { id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value?: string | null; sealed?: string | null; created_by?: string | null; target_tag?: string | null };
 type Diag = { row_id: string; vague_score: number; issues: string[]; suggestion_value: string | null; suggestion_experience: string | null; resolved: string | null; checked_at: string; redraft_history?: unknown[] | null; /** AIのレビューのあとで文が直された（指摘・点数・案は、直す前の文へのもの） */ edited?: boolean };
+
+/** AIが下書きし、御社がまだ承認・決定していない文か（all＝組ごと、exp＝体験価値だけ） */
+const aiDraft = (r: Row) => r.created_by === "ai" ? "all" : r.target_tag === "仮説（体験価値はAI下書き）" ? "exp" : null;
 
 /** いま見ている文。サーバで、別の画面で変わっていないかを確かめる（見ていない文を決めない・上書きしない） */
 const Base = ({ r }: { r: Row }) => <><input type="hidden" name="base_v" value={r.value_raw ?? ""} /><input type="hidden" name="base_e" value={r.experience_value_v1 ?? ""} /></>;
@@ -100,7 +103,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   const sameAsAi = (r: Row, d: Diag) => !!d.suggestion_value && same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience));
   // 「初期案のまま」は、はじめの文のまま決めた組にだけ出す。一度決めて（AIの案・御社の直し）から見直しで戻し、「いまの文のままにする」で決めた組
   //（点数0で、前の案が残っている）は、はじめの文ではないので、いまの文がAIの案と同じなら「AIの案で決定」、違えば「いまの文のまま決定」と出す
-  const decidedLabel = (r: Row, d: Diag) => d.resolved === "kept" ? (d.vague_score === 0 && d.suggestion_value ? (sameAsAi(r, d) ? "AIの案で決定" : "いまの文のまま決定") : "初期案（自社入力）のまま")
+  const decidedLabel = (r: Row, d: Diag) => d.resolved === "kept" ? (d.vague_score === 0 && d.suggestion_value ? (sameAsAi(r, d) ? "AIの案で決定" : "いまの文のまま決定") : "初期案のまま")
     : sameAsAi(r, d) ? "AIの案で決定" : "御社で直して決定";
   const decidedBlock = decided.length > 0 && (
     <details className="mt-10 rounded-[var(--radius)] border-2 border-navy overflow-hidden">
@@ -183,7 +186,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   return (
     <>
     <p className="mt-4 text-[12px] text-ink-3">まだ決めていない組（{flaggedList.length}）── 印がついた理由と、AIの言い直し案。</p>
-    <p data-admin-only className="mt-2 text-[12px] text-ink-3 leading-relaxed max-w-[52em]">各組のボタン：「この案で決定する」（AIの言い直し案が出ている組に出ます）は、AIの案に置き換えて決めます。「初期案（自社入力）のままにする」は、いまの文のまま決めます。「一部自社で直す」は、御社が書き直して決めます。この3つで決めた組は、下の「決めた組」に移り、そこから見直せます。「保留にする」は、いったん脇に置きます（この画面からは外れ、STEP 1 の一覧に「保留」として残ります）。「却下する」は、使わないと決めた組です（組の数から外れ、下の「却下した組」に移ります。そこから戻せます）。確認セッションで封をした組には、「保留にする」「却下する」は出ません。</p>
+    <p data-admin-only className="mt-2 text-[12px] text-ink-3 leading-relaxed max-w-[52em]">各組のボタン：「この案で決定する」（AIの言い直し案が出ている組に出ます）は、AIの案に置き換えて決めます。「初期案（自社入力）のままにする」「いまの文のままにする」は、いまの文のまま決めます。「一部自社で直す」は、御社が書き直して決めます。この3つで決めた組は、下の「決めた組」に移り、そこから見直せます。「保留にする」は、いったん脇に置きます（この画面からは外れ、STEP 1 の一覧に「保留」として残ります）。「却下する」は、使わないと決めた組です（組の数から外れ、下の「却下した組」に移ります。そこから戻せます）。確認セッションで封をした組には、「保留にする」「却下する」は出ません。</p>
     <p data-member-only className="mt-2 rounded-[var(--radius)] border hairline bg-paper px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">決定・保留・却下と、決めた組の見直しは、御社の担当者（主担当）が行います。メンバーの方は、内容を確かめて、AIに別の言い直し案を頼めます。</p>
     <ol className="mt-2 divide-y divide-hair">
       {flaggedList.map(({ r, d, dict, concrete, score, stale, edited }) => (
@@ -196,6 +199,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
               <p className="text-[12px] mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
                 {dict.length > 0 && <span className="text-warm font-semibold">どの会社でも言える語：{[...new Set(dict)].join("・")}</span>}
                 {!concrete && <span className="text-warm font-semibold">数字・固有名詞がない</span>}
+                {aiDraft(r) && <span className="text-verify">{aiDraft(r) === "all" ? "AIの下書き" : "体験価値はAIの下書き"}（STEP 1 で、まだ承認していない組です。ここで決めると、御社の組になります）</span>}
                 {stale && <span className="text-ink-2">一度決めたあと、見直すために戻した組です。下は、決める前にAIが出した案です。</span>}
                 {edited && <span className="text-ink-2">AIのレビューのあとで、この組の文が直されています。{score >= 1 ? "AIの指摘は直す前の文へのものなので、出していません。" : ""}{d?.suggestion_value ? "下は、直す前の文にAIが出した案です。" : ""}</span>}
                 {d && d.resolved !== "accepted" && !stale && !edited && (Array.isArray(d.issues) ? d.issues : []).map((i, k) => <span key={k} className="text-warm font-semibold">AI：{i}</span>)}
@@ -249,7 +253,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                     )}
                     <div className="mt-3 flex flex-wrap gap-2">
                       {d?.suggestion_value && <ResultForm done={DONE.accept(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><Base r={r} /><input type="hidden" name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={d.suggestion_value} /><input type="hidden" name="after_experience" data-sealed data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={d.suggestion_experience ?? r.experience_value_v1 ?? ""} />{r.sealed && <SealReason />}<button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">この案で決定する</button></ResultForm>}
-                      <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink hover:bg-paper-2"} type="submit">{stale || edited ? "いまの文のままにする" : "初期案（自社入力）のままにする"}</button></ResultForm>
+                      <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink hover:bg-paper-2"} type="submit">{stale || edited || aiDraft(r) ? "いまの文のままにする" : "初期案（自社入力）のままにする"}</button></ResultForm>
                       <form action={async (fd) => { setAsked(r.id); showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftDiagnosis(fd)); if (!res.ok && res.error && window.location.pathname === from) showResultNotice(res.error); }} data-busy-timeout="300000"><input type="hidden" name="row_id" value={r.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}</button></form>
                       <button type="button" data-admin-only data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => edits.open(r.id)}>一部自社で直す</button>
                       {!r.sealed && <ResultForm done={DONE.hold(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">保留にする</button></ResultForm>}

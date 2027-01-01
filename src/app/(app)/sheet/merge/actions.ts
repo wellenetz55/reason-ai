@@ -139,7 +139,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
   if (isMember(profile)) return fail("決定・保留・却下は担当者が行います。"); // 決定・却下・保留・戻すは担当者だけ
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // accept | keep | hold | drop
-  const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, created_at, created_by, target_tag").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   const { data: d0, error: d0Err } = await supabase.from("row_diagnoses").select("*").eq("row_id", rowId).maybeSingle();
   if (!row) return fail(NOT_FOUND);
   // レビューの記録を読めなかったときは進めない（記録が無い組として扱い、AIの案や、別の画面で先に決めた内容を上書きしてしまうため）
@@ -209,6 +209,13 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
     await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "value_raw", action: "hold", before_text: row.value_raw, after_text: row.value_raw, reviewer_id: user.id });
     await setResolved({ resolved: "held" });
   } else {
+    // いまの文のまま決めるのも、御社がその文を見て受け入れること（STEP 1 の「承認」と同じ）。AIが下書きした組は御社の組にし、印も外す。
+    // 外さないと、決めた組なのに STEP 1 で「AIの下書き」「承認してください」と出続け、20組・30組の数にも入らない
+    const aiExp = row.target_tag === "仮説（体験価値はAI下書き）";
+    if (row.created_by === "ai" || aiExp) {
+      const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ created_by: "customer", ...(aiExp ? { target_tag: null } : {}) }).eq("id", rowId).select("id");
+      if (saveErr || !saved?.length) return fail(NOT_SAVED);
+    }
     if (!(await setResolved({ resolved: "kept" }))) return fail(NOT_SAVED);
   }
   revalidatePath("/sheet/merge");
