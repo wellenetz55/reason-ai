@@ -289,7 +289,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
 
 
 
-      <section className="mt-10">
+      <section id="members" className="mt-10 scroll-mt-6">
         <h2 className="text-sm text-ink-2">担当者</h2>
         <p className="text-xs text-ink-3 mt-1">この会社でサインインできる人です。追加すると招待メール（日本語）が届きます。最初の1人が主担当になります。</p>
         {(members ?? []).length > 0 && (
@@ -325,7 +325,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
         {memberOk && <p className="text-xs text-navy mt-2">招待メールを送りました。</p>}
       </section>
 
-      <section className="mt-10">
+      <section id="signin-link" className="mt-10 scroll-mt-6">
         <h2 className="text-sm text-ink-2">サインインリンクを発行</h2>
         <p className="text-xs text-ink-3 mt-1">メールが届かない担当者に、ベレネッツから直接リンクを渡すためのものです。リンクは1回限り・5分有効（Supabaseの設定に連動）。チャットやメールで本人にだけ送ってください。</p>
         <form action={issueSignInLink} className="mt-2 flex gap-3 items-center">
