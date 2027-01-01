@@ -11,7 +11,7 @@ import { KickoffPicker } from "@/components/KickoffPicker";
 import { chooseMeeting, requestOtherDates } from "@/app/(app)/meetings/actions";
 import { chooseKickoff } from "@/app/(app)/diagnosis/actions";
 import { ClearQuery } from "@/components/ClearQuery";
-import { PROFILE_ITEMS } from "@/lib/profileItems";
+import { PROFILE_ITEMS, itemNow } from "@/lib/profileItems";
 
 const HOME_QUERY_KEYS = ["meeting", "kind"];
 
@@ -111,7 +111,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   }
   // キックオフ前（onboarding）は、STEP 0 の進み具合で案内を変える（資料を上げ終えた会社に、済んだことを次の一歩として出し続けない）
   if (step0Ready && company.status === "onboarding") {
-    const { data: pi, error: piErr } = await supabase.from("profile_items").select("key, status, source").eq("company_id", company.id);
+    const { data: pi, error: piErr } = await supabase.from("profile_items").select("key, draft, value, status, source").eq("company_id", company.id);
     if (!piErr) {
       // a〜 はAIが下書きする項目（直す／承認／保留）、b〜 は御社が答える問い（承認は無く、答えると fixed になる）
       const a = (pi ?? []).filter((i) => i.key.startsWith("a"));
@@ -121,6 +121,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       const bState = (k: string) => { const it = (pi ?? []).find((i) => i.key === k); return it?.status === "fixed" ? "done" : it?.status === "draft" && it.source === "御社が書いた文" ? "waiting" : "left"; };
       const bLeft = bDefs.filter((d) => bState(d.key) === "left").length;
       const bWaiting = bDefs.filter((d) => bState(d.key) === "waiting").length;
+      // 承認・回答済みの項目に、メンバーが出した修正案（STEP 0 の画面に「担当者の承認待ち」と出ているもの）
+      const fixes = PROFILE_ITEMS.filter((d) => !d.fixed && itemNow(d, (pi ?? []).find((i) => i.key === d.key)).pending).length;
       const seen = (pi ?? []).some((i) => ["approved", "fixed", "held"].includes(i.status));
       // AIが一度でも下書きを作ったか（STEP 0 の画面と同じ見方：空の行があるか、御社が書いた文でない行があるか）
       const drafted = (pi ?? []).some((i) => i.status === "empty" || i.source !== "御社が書いた文");
@@ -134,6 +136,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       } else if (waiting > 0) {
         step.title = "御社の説明を確かめる";
         step.body = `STEP 0 の「御社の説明」に、確認待ちの下書きが${waiting}項目あります。項目ごとに読んで、${isMember(profile) ? "違うところは「直す」から修正案を出せます（承認は主担当の方が行います）。" : "合っていれば「承認」、違うところは「直す」を選んでください。"}`;
+      } else if (fixes > 0 && !isMember(profile)) {
+        step.title = "メンバーの修正案を確かめる";
+        step.body = `STEP 0 の「御社の説明」に、メンバーの修正案・回答が${fixes + bWaiting}項目、承認待ちです。使うときは「この案に直す」（問いへの答えは「この回答にする」）、いまの文を残すときは「見送る」を選んでください。`;
       } else if (seen && bLeft > 0) {
         step.title = "御社への問いに答える";
         step.body = `STEP 0 の「御社にお聞きしたいこと」に、まだ答えていない問いが${bLeft}問あります。分かる範囲で、御社の言葉で答えてください。キックオフ面談のあと、ベレネッツが次のステップ（STEP 1）を開きます。`;
@@ -142,8 +147,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         step.body = `STEP 0 の「御社にお聞きしたいこと」に、メンバーの回答が${bWaiting}問、承認待ちです。読んで、よければ「この回答にする」を選んでください。`;
       } else if (seen) {
         step.title = "御社の説明を見直す";
-        step.body = "御社の説明に、確認待ちの下書きはありません。キックオフ面談のあと、ベレネッツが次のステップ（STEP 1）を開きます。それまでは、資料の追加や説明の見直しができます。";
+        // メンバーには、自分たちの修正案・回答が承認待ちで残っていることを伝える（「確認待ちはありません」と出さない）
+        const mine = fixes + bWaiting;
+        step.body = (mine > 0 ? `メンバーの修正案・回答が${mine}項目、担当者（主担当）の承認待ちです。` : "御社の説明に、確認待ちの下書きはありません。") + "キックオフ面談のあと、ベレネッツが次のステップ（STEP 1）を開きます。それまでは、資料の追加や説明の見直しができます。";
       }
+      // ほかの案内を先に出すときも、修正案が待っていることは添える
+      if (fixes + bWaiting > 0 && !isMember(profile) && (!drafted || waiting > 0)) step.body += `ほかに、メンバーの修正案・回答が${fixes + bWaiting}項目、承認待ちです。`;
     }
   }
   const stage = STAGES.find((s) => s.key === step.key);
