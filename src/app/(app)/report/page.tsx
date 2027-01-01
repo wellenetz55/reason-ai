@@ -3,12 +3,15 @@ import { sendErrorReport } from "./actions";
 import { ClientEnv } from "@/components/ClientEnv";
 import { ScreenshotInput } from "@/components/ScreenshotInput";
 import { KeepForm } from "@/components/KeepForm";
+import { LoadFailedNote } from "@/components/LoadFailed";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default async function ReportPage() {
   const { supabase, company } = await requireCustomer();
-  const { data: reports } = await supabase.from("error_reports").select("id, body, page, created_at, resolved_at, resolved_note, screenshot_path").eq("company_id", company.id).order("created_at", { ascending: false }).limit(20);
+  const { data: reports, error } = await supabase.from("error_reports").select("id, body, page, created_at, resolved_at, resolved_note, screenshot_path").eq("company_id", company.id).order("created_at", { ascending: false }).limit(20);
+  // 読めなかっただけのときに、送ったレポートが消えたように見せない
+  if (error) console.error("report load", error.code);
   return (
     <div>
       <h1 className="serif text-[28px] leading-tight">エラーレポート</h1>
@@ -28,6 +31,7 @@ export default async function ReportPage() {
         <button className="btn-primary" type="submit">ベレネッツに送る</button>
       </KeepForm>
 
+      {error && <LoadFailedNote className="mt-12" what="レポート" />}
       {reports?.length ? (
         <section className="mt-12 max-w-[40em]">
           <h2 className="text-sm text-ink-2">送信したレポート</h2>
