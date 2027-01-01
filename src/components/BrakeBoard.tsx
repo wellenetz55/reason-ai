@@ -46,13 +46,17 @@ function Fields({ words, source, tag, rev = 0, opened, now }: { words?: string; 
       {base && <><input type="hidden" name="base" value={base.words} /><input type="hidden" name="base_mark" value={brakeMark(base.source, base.tag)} /></>}
       <LostText rev={rev} text={`お客様の心の声：${w}`} />
       <GrowText multiline name="words" data-sealed data-seal-base={words ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} required maxLength={400} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "お客様の心の声を入力してください（空白だけでは保存できません）")} placeholder="お客様の心の声（例：本当にうちの規模でも同じ結果が出るのか）" className="w-full border-b hairline py-1 text-[14px] bg-transparent" />
-      <div className="flex flex-wrap gap-3 items-center text-[12px] mt-2">
-        <select key={`s${rev}`} name="source" defaultValue={s} onChange={(e) => setS(e.target.value)} className="border-b hairline py-1 bg-transparent">
-          {BRAKE_SOURCES.filter((x) => x.key !== "ai").map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-        </select>
-        <select key={`t${rev}`} name="tag" defaultValue={t} onChange={(e) => setT(e.target.value)} className="border-b hairline py-1 bg-transparent">
-          <option value="fact">事実（実際に言われた）</option><option value="verify">要確認</option><option value="hypothesis">仮説</option>
-        </select>
+      <div className="flex flex-wrap gap-3 items-end text-[12px] mt-2">
+        <label className="block max-w-full"><span className="block text-[11px] text-ink-3">どこから出た言葉か</span>
+          <select key={`s${rev}`} name="source" defaultValue={s} onChange={(e) => setS(e.target.value)} className="max-w-full border-b hairline py-1 bg-transparent">
+            {BRAKE_SOURCES.filter((x) => x.key !== "ai").map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+          </select>
+        </label>
+        <label className="block max-w-full"><span className="block text-[11px] text-ink-3">根拠タグ（確かさ）</span>
+          <select key={`t${rev}`} name="tag" defaultValue={t} onChange={(e) => setT(e.target.value)} className="max-w-full border-b hairline py-1 bg-transparent">
+            <option value="fact">事実（実際に言われた）</option><option value="verify">要確認</option><option value="hypothesis">仮説</option>
+          </select>
+        </label>
         <span className="text-ink-3">400字まで</span>
       </div>
     </>
