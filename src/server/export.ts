@@ -15,6 +15,11 @@ const TAG = { fact: "事実", verify: "要確認", hypothesis: "仮説" } as Rec
 const STATUS = { active: "有効", merged: "統合済", dropped: "却下", held: "保留", separate: "別立て" } as Record<string, string>;
 const EV = { named_voice: "実名の声", public_voice: "公開レビュー", third_party: "第三者評価", own_fact: "自社の事実" } as Record<string, string>;
 const yn = (v: boolean | null | undefined) => (v === true ? "はい" : v === false ? "いいえ" : "");
+/** 読めなかったときは例外にする。空の一覧として続けると、書いた組や答えが抜けたシートを、正しいものとして渡してしまうため（route.ts が知らせる） */
+const read = <T,>(name: string, r: { data: T; error: { code?: string } | null }): T => {
+  if (r.error) throw new Error(`export ${name} select failed: ${r.error.code}`);
+  return r.data;
+};
 const facetLabel = (k: string | null) => FACETS.find((f) => f.key === k)?.label ?? k ?? "";
 
 export async function buildExport(supabase: SupabaseClient, companyId: string, companyName: string, status: string, upToKey: string) {
@@ -51,11 +56,12 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
 
   // STEP 0 会社（御社の説明: 承認・直した項目を優先。B の回答も）
   if (has("step0")) {
-    const [{ data: items }, { data: sum }, { data: comps }] = await Promise.all([
+    const [itemsRes, sumRes, compsRes] = await Promise.all([
       supabase.from("profile_items").select("key, draft, value, status, tag, source").eq("company_id", companyId),
       supabase.from("company_profile_summary").select("q1_before, q1_after").eq("company_id", companyId).maybeSingle(),
       supabase.from("competitors").select("name, website, is_reference").eq("company_id", companyId),
     ]);
+    const items = read("profile_items", itemsRes), sum = read("company_profile_summary", sumRes), comps = read("competitors", compsRes);
     const STATUS_I: Record<string, string> = { empty: "未記入", draft: "AIの下書き", approved: "承認済み", fixed: "直して確定", held: "保留" };
     const byKey = new Map((items ?? []).map((i) => [i.key, i]));
     const rows = PROFILE_ITEMS.map((d) => {
@@ -68,7 +74,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
   }
 
   // STEP 1〜2 提供価値
-  const { data: rows } = await supabase.from("sheet_rows").select("*").eq("company_id", companyId).order("seq");
+  const rows = read("sheet_rows", await supabase.from("sheet_rows").select("*").eq("company_id", companyId).order("seq"));
   const byId = new Map((rows ?? []).map((r) => [r.id, r]));
   if (has("diverge")) {
     const cols = [
@@ -97,7 +103,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
 
   // STEP 3〜4 ブレーキ
   if (has("brakes")) {
-    const { data: brakes } = await supabase.from("brakes").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "active");
+    const brakes = read("brakes", await supabase.from("brakes").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "active"));
     const cols = [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, { header: "種類", key: "kind", width: 18 }, { header: "お客様の言葉（ブレーキ）", key: "words", width: 40 }, { header: "ブレーキの確かさ", key: "wtag", width: 10 }];
     if (has("counter")) cols.push({ header: "先回りの答え", key: "counter", width: 44 }, { header: "なぜなら", key: "because", width: 36 }, { header: "答えの確かさ", key: "tag", width: 10 });
     if (brakes?.length) addSheet(has("counter") ? "3-4 ブレーキ" : "3 ブレーキ", cols, (brakes ?? []).map((b) => ({
@@ -125,10 +131,11 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
 
   // STEP 6 選ばれる理由を見極める
   if (has("litmus")) {
-    const [{ data: ln }, { data: lm }] = await Promise.all([
+    const [lnRes, lmRes] = await Promise.all([
       supabase.from("litmus_niche").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
       supabase.from("litmus_market").select("row_id, scored_by, common_sense, investment, strength_asset, feasibility, beat_competitor, internal_passion, brand_purpose_fit, magnitude_text, magnitude_score, zougenjofu, total, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
     ]);
+    const ln = read("litmus_niche", lnRes), lm = read("litmus_market", lmRes);
     // 御社の自己評価（scored_by=customer）を出す。AIの仮判定は出さない。ベレネッツの点数は見える状態（確認セッション②のあと）のときだけ合計を添える
     const m = new Map((lm ?? []).filter((x) => x.scored_by === "customer").map((x) => [x.row_id, x]));
     const op = new Map((lm ?? []).filter((x) => x.scored_by === "operator").map((x) => [x.row_id, x]));
@@ -149,14 +156,14 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
 
   // STEP 7 証拠
   if (has("evidence")) {
-    const { data: ev } = await supabase.from("evidences").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "adopted"); // AIの候補（未採用）は出さない
+    const ev = read("evidences", await supabase.from("evidences").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "adopted")); // AIの候補（未採用）は出さない
     if (ev?.length) addSheet("7 証拠", [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, { header: "何の証拠か", key: "what", width: 24 }, { header: "内容", key: "content", width: 50 }, { header: "種類", key: "kind", width: 14 }, { header: "出どころ", key: "source", width: 24 }, { header: "強さ", key: "strength", width: 8 }],
       (ev ?? []).map((e) => ({ seq: byId.get(e.row_id)?.seq, raw: byId.get(e.row_id)?.value_final ?? byId.get(e.row_id)?.value_raw, what: e.what, content: e.content, kind: EV[e.kind] ?? e.kind, source: e.source, strength: e.strength })));
   }
 
   // FINAL 展開（顧客向けビューのみ。techniques_json は含めない）
   if (has("deploy")) {
-    const { data: dep } = await supabase.from("deployments_customer").select("*").eq("company_id", companyId);
+    const dep = read("deployments_customer", await supabase.from("deployments_customer").select("*").eq("company_id", companyId));
     if (dep?.length) addSheet("F 展開", Object.keys(dep[0]).filter((k) => !["id", "company_id"].includes(k)).map((k) => ({ header: k, key: k, width: 30 })), dep as Record<string, unknown>[]);
   }
 
