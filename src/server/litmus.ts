@@ -1,5 +1,5 @@
 import "server-only";
-import { q } from "@/lib/limits";
+import { cut, q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
 import { contextText } from "@/server/ai/context";
 import { MARKET_AXES, NICHE_QUESTIONS } from "@/lib/litmus";
@@ -43,6 +43,6 @@ JSONのみで返す: [{"id":"...","q1":true,"q2":null,"note":"...","marks":{"inv
         const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
         if (keys.has(k) && [0, 1, 2, 3].includes(n)) marks[k] = n;
       }
-      return { id: d.id, q1: tri(d.q1), q2: tri(d.q2), note: String(d.note ?? "").slice(0, 200), marks };
+      return { id: d.id, q1: tri(d.q1), q2: tri(d.q2), note: cut(String(d.note ?? ""), 200), marks };
     });
 }

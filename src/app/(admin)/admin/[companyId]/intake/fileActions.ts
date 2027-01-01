@@ -56,7 +56,7 @@ export async function finishIntakeFile(meta: { companyId: string; path: string; 
   const ex = await fileToText(Buffer.from(await blob.arrayBuffer()), meta.name, meta.type || blob.type);
   const text = ex.text ? q(ex.text, MAX_TEXT) : null;
   const { data, error } = await admin.from(w.table).insert({
-    company_id: meta.companyId, ...(meta.meetingId ? { meeting_id: meta.meetingId } : {}), name: meta.name.slice(0, 200), storage_path: meta.path, mime_type: meta.type || blob.type || null, size_bytes: blob.size, text_content: text, created_by: user.id,
+    company_id: meta.companyId, ...(meta.meetingId ? { meeting_id: meta.meetingId } : {}), name: q(meta.name, 200), storage_path: meta.path, mime_type: meta.type || blob.type || null, size_bytes: blob.size, text_content: text, created_by: user.id,
   }).select("id, name, storage_path, size_bytes, created_at").single();
   if (error || !data) { await admin.storage.from("company-docs").remove([meta.path]); return { ok: false, error: `${meta.name}：記録できませんでした（${missing(error?.message ?? "")}）` }; }
   return { ok: true, file: { ...data, chars: text?.length ?? 0, shareable: false }, note: ex.error ? `${meta.name}：${ex.error}（ファイルは保管しました）` : undefined };

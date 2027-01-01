@@ -1,5 +1,5 @@
 import "server-only";
-import { q } from "@/lib/limits";
+import { cut, q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
 import { fitText } from "@/server/ai/context";
 import { EVIDENCE_KINDS, KIND_SET } from "@/lib/evidence";
@@ -59,7 +59,7 @@ JSONのみで返す: [{"row_id":"...","claim_ref":"row","what":"...","content":"
   const hay = sections.map(([k, v]) => [k, squash(v)] as const);
   const rowIds = new Map(opts.rows.map((r) => [r.id, new Set(r.claims.map((c) => c.ref))]));
   const claimTexts = new Map(opts.rows.map((r) => [r.id, r.claims.map((c) => squash(c.text)).filter(Boolean)] as const));
-  const str = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+  const str = (v: unknown, n: number) => (typeof v === "string" ? cut(v.trim(), n) : "");
   return parsed
     .filter((d) => d && typeof d === "object" && rowIds.has(String(d.row_id)))
     .map((d) => ({
@@ -80,6 +80,6 @@ JSONのみで返す: [{"row_id":"...","claim_ref":"row","what":"...","content":"
       // その組のどの主張とも重なる引用は捨てる（AIが指した主張以外の文を引いていても、自分で自分を裏づけることになる）
       if ((claimTexts.get(d.row_id) ?? []).some((c) => c.includes(sq) || sq.includes(c))) return [];
       const detail = d.source && !d.source.includes(hit[0]) ? `／${d.source}` : "";
-      return [{ ...d, source: `${hit[0]}${detail}`.slice(0, 200) }];
+      return [{ ...d, source: cut(`${hit[0]}${detail}`, 200) }];
     });
 }

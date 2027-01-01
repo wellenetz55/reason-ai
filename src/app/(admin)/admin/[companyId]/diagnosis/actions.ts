@@ -55,7 +55,7 @@ export async function saveDiagnosis(formData: FormData) {
   }
   const { error: se } = await createAdminClient().from("diagnosis_results").upsert({ // 列の権限（SQL 0044）に左右されないよう service role で書く（ベレネッツの確認は済み）
     company_id: companyId,
-    summary: s(formData, "summary").slice(0, 2000) || null,
+    summary: cut(s(formData, "summary"), 2000) || null,
     one_liner_before: strip(s(formData, "one_liner_before"), []) || null,
     seeds, brakes, fit_reasons: fit, competitor, candidate_dates: dates,
     operator_note: s(formData, "operator_note") || null,

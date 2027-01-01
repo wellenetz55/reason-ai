@@ -1,5 +1,5 @@
 import "server-only";
-import { q } from "@/lib/limits";
+import { MAX, cut, q } from "@/lib/limits";
 import { complete, parseJson } from "@/server/ai/client";
 import { contextText } from "@/server/ai/context";
 import { BRAKE_KINDS } from "@/lib/brakes";
@@ -35,5 +35,5 @@ JSONのみで返す: [{"id":"...","counter":"...","because":"...","tag":"verify"
   if (!Array.isArray(parsed)) throw new Error("counter_draft: AIの返答を読み取れませんでした");
   return parsed
     .filter((d) => d && typeof d.id === "string" && typeof d.counter === "string" && d.counter.trim())
-    .map((d) => ({ id: d.id, counter: d.counter.trim().slice(0, 500), because: String(d.because ?? "").trim().slice(0, 500), tag: TAGS.has(d.tag) ? d.tag : "hypothesis" }));
+    .map((d) => ({ id: d.id, counter: cut(d.counter.trim(), MAX.value), because: cut(String(d.because ?? "").trim(), MAX.value), tag: TAGS.has(d.tag) ? d.tag : "hypothesis" }));
 }

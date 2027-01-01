@@ -1,6 +1,7 @@
 import "server-only";
 import { complete, parseJson } from "@/server/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { cut } from "@/lib/limits";
 import { joinDocs } from "@/server/ai/context";
 import { loadIntakeContext, loadDiagTexts, targetRule } from "@/server/intake";
 import { extractCompanyDocs } from "@/server/extract";
@@ -89,14 +90,14 @@ JSONのみで返す:
   if (r?.published_at) return { verdict: VERDICT_JA[d.verdict], filled, note: "結果は公開済みのため、下書きは入れていません（判定案だけ記録に書きました）" };
   const patch: Record<string, unknown> = { company_id: companyId, updated_at: new Date().toISOString() };
   const clean = (v: unknown) => String(v ?? "").trim();
-  if (!r?.summary && clean(d.summary) && d.verdict !== "unfit") { patch.summary = clean(d.summary).slice(0, 2000); filled.push("エグゼクティブサマリー"); }
-  if (!r?.risk_line && clean(d.risk_line) && d.verdict !== "unfit") { patch.risk_line = clean(d.risk_line).slice(0, 400); filled.push("放っておくとどうなるか"); }
-  if (!r?.one_liner_before && clean(d.one_liner_before)) { patch.one_liner_before = clean(d.one_liner_before).slice(0, 200); filled.push("御社を一言で"); }
-  const seeds = (d.seeds ?? []).map((x) => ({ feature: clean(x.feature).slice(0, 200), experience: clean(x.experience).slice(0, 200), tag: ["fact", "verify", "hypothesis"].includes(x.tag) ? x.tag : "hypothesis" })).filter((x) => x.feature).slice(0, 3);
+  if (!r?.summary && clean(d.summary) && d.verdict !== "unfit") { patch.summary = cut(clean(d.summary), 2000); filled.push("エグゼクティブサマリー"); }
+  if (!r?.risk_line && clean(d.risk_line) && d.verdict !== "unfit") { patch.risk_line = cut(clean(d.risk_line), 400); filled.push("放っておくとどうなるか"); }
+  if (!r?.one_liner_before && clean(d.one_liner_before)) { patch.one_liner_before = cut(clean(d.one_liner_before), 200); filled.push("御社を一言で"); }
+  const seeds = (d.seeds ?? []).map((x) => ({ feature: cut(clean(x.feature), 200), experience: cut(clean(x.experience), 200), tag: ["fact", "verify", "hypothesis"].includes(x.tag) ? x.tag : "hypothesis" })).filter((x) => x.feature).slice(0, 3);
   if (!(Array.isArray(r?.seeds) && r.seeds.length) && seeds.length) { patch.seeds = seeds; filled.push(`選ばれる理由の候補 ${seeds.length}`); }
-  const brakes = (d.brakes ?? []).map((x) => ({ kind: BRAKE_LABEL[x.kind] ? x.kind : "distrust", words: clean(x.words).slice(0, 200) })).filter((x) => x.words).slice(0, 2);
+  const brakes = (d.brakes ?? []).map((x) => ({ kind: BRAKE_LABEL[x.kind] ? x.kind : "distrust", words: cut(clean(x.words), 200) })).filter((x) => x.words).slice(0, 2);
   if (!(Array.isArray(r?.brakes) && r.brakes.length) && brakes.length) { patch.brakes = brakes; filled.push(`ブレーキ ${brakes.length}`); }
-  const fit = (d.fit_reasons ?? []).map((x) => ({ condition: FIT_CONDITIONS[Number(x.condition_no) - 1] ?? "", quote: clean(x.quote).slice(0, 300) })).filter((x) => x.condition).slice(0, 3);
+  const fit = (d.fit_reasons ?? []).map((x) => ({ condition: FIT_CONDITIONS[Number(x.condition_no) - 1] ?? "", quote: cut(clean(x.quote), 300) })).filter((x) => x.condition).slice(0, 3);
   if (!(Array.isArray(r?.fit_reasons) && r.fit_reasons.length) && fit.length && d.verdict !== "unfit") { patch.fit_reasons = fit; filled.push(`適合の理由 ${fit.length}`); }
   if (filled.length) {
     const { error } = await admin.from("diagnosis_results").upsert(patch, { onConflict: "company_id" });
