@@ -74,6 +74,8 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   const edits = useEdits<Now>(); // 開いている「一部自社で直す」の欄と、できなかった理由（組ごと）
   // 「この組だけAIに頼む」を最後に押した組。失敗したとき、その組のすぐ下に知らせる
   const [asked, setAsked] = useState<string | null>(null);
+  // 「この組だけAIに頼む」を押したときの、その組の並びの位置を決める点数。AIの新しい点数で並べ替えると、押した組が画面の外へ動き、案が出たことに気づけないため、押す前の場所に置いておく
+  const [place, setPlace] = useState<Record<string, number>>({});
   const dmap = new Map(diags.map((d) => [d.row_id, d]));
   const undecidedId = (id: string) => rows.some((r) => r.id === id) && dmap.get(id)?.resolved == null;
   edits.prune(undecidedId);
@@ -94,7 +96,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
     return { r, d, dict, concrete, score, aiOk, stale, edited, show: undecided && (edits.isOpen(r.id) || ((dict.length > 0 || score >= 1 || !concrete || stale) && !aiOk)), okShow: !edits.isOpen(r.id) && aiOk && (dict.length > 0 || !concrete) };
   });
   const aiOkRows = flagged.filter((x) => x.okShow);
-  const flaggedList = flagged.filter((x) => x.show).sort((a, b) => b.score - a.score || b.dict.length - a.dict.length);
+  const flaggedList = flagged.filter((x) => x.show).sort((a, b) => (place[b.r.id] ?? b.score) - (place[a.r.id] ?? a.score) || b.dict.length - a.dict.length);
 
   // 決めた組（この案で決定／初期案のまま）。一覧からは消えるが、行はシートに残っている。ここで見直せる
   const decided = rows.map((r) => ({ r, d: dmap.get(r.id) })).filter((x) => x.d && (x.d.resolved === "accepted" || x.d.resolved === "kept"));
@@ -254,7 +256,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                     <div className="mt-3 flex flex-wrap gap-2">
                       {d?.suggestion_value && <ResultForm done={DONE.accept(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><Base r={r} /><input type="hidden" name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={d.suggestion_value} /><input type="hidden" name="after_experience" data-sealed data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={d.suggestion_experience ?? r.experience_value_v1 ?? ""} />{r.sealed && <SealReason />}<button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">この案で決定する</button></ResultForm>}
                       <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink hover:bg-paper-2"} type="submit">{stale || edited || aiDraft(r) ? "いまの文のままにする" : "初期案（自社入力）のままにする"}</button></ResultForm>
-                      <form action={async (fd) => { setAsked(r.id); showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftDiagnosis(fd)); if (!res.ok && res.error && window.location.pathname === from) showResultNotice(res.error); }} data-busy-timeout="300000"><input type="hidden" name="row_id" value={r.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}</button></form>
+                      <form action={async (fd) => { setAsked(r.id); setPlace((x) => ({ ...x, [r.id]: x[r.id] ?? score })); showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftDiagnosis(fd)); if (window.location.pathname !== from) return; if (!res.ok) { if (res.error) showResultNotice(res.error); } else if ("fresh" in res && res.fresh) showDoneNotice(`No.${r.seq} に、AIの新しい言い直し案が入りました。`); }} data-busy-timeout="300000"><input type="hidden" name="row_id" value={r.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">{d?.suggestion_value ? "この組だけAIで別案を出す" : "この組だけAIに言い直し案を頼む"}</button></form>
                       <button type="button" data-admin-only data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => edits.open(r.id)}>一部自社で直す</button>
                       {!r.sealed && <ResultForm done={DONE.hold(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-2 hover:bg-paper-2"} type="submit">保留にする</button></ResultForm>}
                       {!r.sealed && <ResultForm done={DONE.drop(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="drop" /><Base r={r} /><button className={OPT + " border-ink-3 bg-paper text-ink-3 hover:bg-paper-2 hover:text-ink"} type="submit" title="インパクトに欠ける・使わない組を外します。シートには残り、あとで戻せます">却下する</button></ResultForm>}

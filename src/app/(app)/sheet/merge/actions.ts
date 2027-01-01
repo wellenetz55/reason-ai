@@ -124,7 +124,8 @@ export async function runVagueCheck() {
 }
 
 /** moved：組が別の状態に変わり、押した場所（編集欄）が一覧から消えるとき。now：開いているあいだに文が変わっていて保存しなかったとき、いま保存されている文 */
-type Result = { ok: boolean; error?: string; moved?: boolean; now?: { v: string; e: string } };
+/** fresh：「この組だけAIに頼む」で、新しい案が入ったとき */
+type Result = { ok: boolean; error?: string; moved?: boolean; fresh?: boolean; now?: { v: string; e: string } };
 const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
 const NOT_FOUND = "この組が見つかりませんでした。画面を読み込み直してください。";
 /** できなかった操作の終わり方：画面を描き直し（送信中の表示を残さない）、理由を返す */
@@ -265,15 +266,16 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
     resolved: null, checked_at: readAt, redraft_history: prev,
   };
   // AIを待つ間に別の画面でこの組を決めていたら、決定を「未決」に戻さない
-  const { error: saveErr } = d
-    ? await supabase.from("row_diagnoses").update(rec).eq("row_id", row.id).is("resolved", null)
-    : await supabase.from("row_diagnoses").upsert(rec, { onConflict: "row_id" });
+  const { data: saved, error: saveErr } = d
+    ? await supabase.from("row_diagnoses").update(rec).eq("row_id", row.id).is("resolved", null).select("row_id")
+    : await supabase.from("row_diagnoses").upsert(rec, { onConflict: "row_id" }).select("row_id");
   // 保存できなかったときは、案を出したことにしない（操作の記録も残さない）
   if (saveErr) return failed(NOT_SAVED);
+  if (!saved?.length) return failed("AIを待つ間に、この組は別の画面で先に決められていました。AIの案は入れていません。");
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.redraft", payload: { row_id: row.id } });
   if (!isNew) return failed(`${noNew}\nこの組の文は変えていません。`);
   revalidatePath("/sheet/merge");
-  return { ok: true };
+  return { ok: true, fresh: true };
 }
 
 /** 決めた組をもう一度ふわっと診断の一覧に戻す（決定した言葉はそのまま。保留にしていた行は戻さない） */
