@@ -4,7 +4,8 @@ import { loginErrorUrl } from "@/lib/loginErrors";
 
 const FAIL = (origin: string, detail?: string) => {
   if (detail) console.warn("[auth/callback]", detail);
-  return NextResponse.redirect(`${origin}${loginErrorUrl("expired")}`);
+  // 303：サインイン画面をふつうに開かせる。既定の 307 だと、ボタンを押した送信（POST）のままサインイン画面が開き、読み込み直すと「フォームを再送信しますか」と出る
+  return NextResponse.redirect(`${origin}${loginErrorUrl("expired")}`, { status: 303 });
 };
 
 /**
