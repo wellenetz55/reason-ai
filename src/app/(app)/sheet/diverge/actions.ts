@@ -223,9 +223,10 @@ export async function requestExperienceDrafts() {
   for (const d of usable) {
     // AIを待つ間にお客様が体験価値を書いていたら上書きしない。
     // 体験価値が空のまま確定していた行は、確定を外す（AIが書いた体験価値を御社が見て、もう一度「確定」を押すまで組に数えないため）
-    const { data: upd, error } = await supabase.from("sheet_rows").update({ experience_value_v1: cut(d.experience.trim(), MAX.value), target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.").select("id");
+    // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
+    const { count: upd, error } = await supabase.from("sheet_rows").update({ experience_value_v1: cut(d.experience.trim(), MAX.value), target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }, { count: "exact" }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.");
     if (error) failed = true;
-    else if (upd?.length) done++;
+    else if (upd) done++;
   }
   if (done) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: done, kind: "experience" } });
   else if (!usable.length || failed) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: usable.length ? "error" : "empty" } });

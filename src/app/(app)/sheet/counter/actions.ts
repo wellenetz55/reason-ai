@@ -63,10 +63,11 @@ export async function requestCounterDrafts() {
   for (const d of drafts) {
     if (!ids.has(d.id)) continue;
     // AIを待つ間にお客様が書いた答えは上書きしない（空のままのものだけに入れる）
-    const { data: upd } = await supabase.from("brakes")
-      .update({ counter_message: d.counter, because: d.because || null, because_tag: d.tag, counter_by: "ai", counter_approved_at: null })
-      .eq("id", d.id).or("counter_message.is.null,counter_message.eq.").select("id");
-    if (upd?.length) n++;
+    // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
+    const { count: upd } = await supabase.from("brakes")
+      .update({ counter_message: d.counter, because: d.because || null, because_tag: d.tag, counter_by: "ai", counter_approved_at: null }, { count: "exact" })
+      .eq("id", d.id).or("counter_message.is.null,counter_message.eq.");
+    if (upd) n++;
   }
   const got = new Set(drafts.map((d) => d.id));
   const skippedNow = targets.map((t) => t.id).filter((id) => !got.has(id));
