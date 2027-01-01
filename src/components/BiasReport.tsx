@@ -7,12 +7,14 @@ type Row = { facet: string | null; target: string | null; value_raw: string | nu
  * 偏り診断（AI不要）。7つの面・機能/情緒・誰向け・重複を集計し、一文で指摘する。
  * 情緒側の判定は「面が情緒的側面」または体験価値に気持ちの語があるか、の簡易ルール。
  */
-export function BiasReport({ rows }: { rows: Row[] }) {
+export function BiasReport({ rows, setAside = [] }: { rows: Row[]; /** 保留・却下にした組（数には入れない） */ setAside?: { facet: string | null }[] }) {
   const n = rows.length;
   if (n === 0) return null;
   const byFacet = FACETS.map((f) => ({ ...f, n: rows.filter((r) => r.facet === f.key).length }));
   const top = [...byFacet].sort((a, b) => b.n - a.n)[0];
   const empty = byFacet.filter((f) => f.n === 0);
+  // 保留の組しか無い面は、STEP 1 では組があると数える（却下の組も、STEP 1 の一覧には出る）。「まだ0組」だけだと、書いた組が消えたように見える
+  const asideOnly = empty.filter((f) => setAside.some((r) => r.facet === f.key));
   const thin = byFacet.filter((f) => f.n > 0 && f.n / n < 0.08);
   const emo = rows.filter((r) => r.facet === "emotional" || /安心|嬉し|誇り|楽し|ほっと|解放|自信|ワクワク|気持ち|不安が|ストレス|負担が/.test(r.experience_value_v1 ?? "")).length;
   const targets = new Map<string, number>();
@@ -27,7 +29,7 @@ export function BiasReport({ rows }: { rows: Row[] }) {
   const lines: { text: string; href?: string; linkLabel?: string; /** どうすればよいか（編集できるときだけ出す） */ how?: string; warn: boolean }[] = [];
   if (top.n / n >= 0.5) lines.push({ text: `「${top.label}」に${Math.round((top.n / n) * 100)}%が集中しています。`, warn: true });
   else lines.push({ text: `面の偏りは大きくありません（最多は「${top.label}」${Math.round((top.n / n) * 100)}%）。`, warn: false });
-  if (empty.length) lines.push({ text: `まだ0組の面：${empty.map((f) => f.label).join("・")}。`, href: `/sheet/diverge?facet=${empty[0].key}`, linkLabel: `「${empty[0].label}」の問いを開く`, warn: true }); // 名前を挙げた面（先頭）の問いを開く
+  if (empty.length) lines.push({ text: `使っている組が0の面：${empty.map((f) => f.label).join("・")}。`, href: `/sheet/diverge?facet=${empty[0].key}`, linkLabel: `「${empty[0].label}」の問いを開く`, warn: true }); // 名前を挙げた面（先頭）の問いを開く
   if (thin.length) lines.push({ text: `薄い面：${thin.map((f) => `${f.label}（${f.n}）`).join("・")}。`, href: `/sheet/diverge?facet=${thin[0].key}`, linkLabel: `「${thin[0].label}」の問いを開く`, warn: true });
   lines.push({ text: `機能寄り ${n - emo}組／情緒寄り ${emo}組。${emo / n < 0.25 ? "お客様の気持ちの変化を書いた組が少なめです。" : ""}`, warn: emo / n < 0.25 });
   if (noTarget / n > 0.6) lines.push({ text: `「誰向け」が空の組が${noTarget}組。相手を決めると言葉が具体的になります。`, how: "これから組を足すときに、STEP 1 の「誰向け（任意）」の欄へ書いてください。", warn: true });
@@ -36,6 +38,7 @@ export function BiasReport({ rows }: { rows: Row[] }) {
   return (
     <section>
       <h2 className="serif text-[20px]">偏り診断</h2>
+      {setAside.length > 0 && <p className="text-[12px] text-ink-3 mt-1 max-w-[40em]">いま使っている <span className="num">{n}</span> 組で数えています。保留・却下にした <span className="num">{setAside.length}</span> 組は入れていません{asideOnly.length > 0 ? `（${asideOnly.map((f) => `「${f.label}」`).join("・")}には、保留・却下の組だけがあります）` : ""}。</p>}
       <div className="mt-3 flex gap-3 items-end">
         {byFacet.map((f) => (
           <div key={f.key} className="flex flex-col items-center w-12" title={`${f.label} ${f.n}組`}>

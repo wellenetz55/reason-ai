@@ -93,7 +93,7 @@ export default async function Page() {
       <div className="mt-3"><ExportButton stageKey="merge" /></div>
 
       <div className="mt-12 space-y-14 max-w-[920px]">
-        <BiasReport rows={active} />
+        <BiasReport rows={active} setAside={(rows ?? []).filter((r) => r.status !== "active")} />
 
         <section>
           <div className="flex flex-wrap items-end justify-between gap-4">
