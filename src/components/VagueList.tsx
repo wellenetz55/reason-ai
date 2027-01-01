@@ -68,6 +68,8 @@ function EditFields({ r, initial, rev, now }: { r: Row; /** 開いたときに�
       <GrowText multiline name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={draft.v} onChange={(e) => setDraft((x) => ({ ...x, v: e.target.value }))} rows={2} required maxLength={500} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "提供価値を書いてください（空のままでは決定できません）")} className="w-full border-b hairline py-1 text-sm bg-transparent" />
       <p className="text-[11px] text-ink-3 mt-2">だから、お客様は</p>
       <GrowText multiline name="after_experience" data-sealed data-seal-empty-keeps data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={draft.e} onChange={(e) => setDraft((x) => ({ ...x, e: e.target.value }))} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" placeholder="…と感じることができる" />
+      {/* 体験価値を空にして決めても、サーバは元の文を残す（空にはならない）。押す前に知らせる */}
+      {!draft.e.trim() && <p className="text-[12px] text-warm mt-1 leading-relaxed">{r.experience_value_v1?.trim() ? `空のまま決定しても、体験価値は消えません。いまの文（${experienceBody(r.experience_value_v1)}）がそのまま残ります。` : "この欄が空のままでは、組の数に入りません。"}</p>}
       {findBlank(draft.v, draft.e) && <p className="text-[12px] text-warm mt-1 leading-relaxed">「{findBlank(draft.v, draft.e)}」の空欄が残っています。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
       <p className="text-[11px] text-ink-3 mt-1">それぞれ500字まで</p>
     </>

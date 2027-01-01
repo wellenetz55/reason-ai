@@ -58,6 +58,8 @@ function EditFields({ r, rev, now }: { r: Row; /** 保存に失敗するたび�
       <input type="hidden" name="base_mark" value={markOf(base.tag, base.type, base.only)} />
       <label className="block"><span className="text-[11px] text-ink-3">だから、お客様は</span>
         <GrowText multiline name="experience" data-sealed data-seal-base={r.experience_value ?? ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
+      {/* この欄を空で保存すると、一覧・Excel・AIへの材料には STEP 1・2 の文が使われる。押す前に知らせる */}
+      {!exp.trim() && !!r.experience_value_v1?.trim() && <p className="text-[12px] text-warm leading-relaxed">この欄を空のまま保存すると、STEP 1・2 の文（{experienceBody(r.experience_value_v1)}）が使われます。</p>}
       <label className="block"><span className="text-[11px] text-ink-3">なぜなら</span>
         <GrowText multiline name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} maxLength={500} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
       <p className="text-[11px] text-ink-3">それぞれ500字まで</p>
