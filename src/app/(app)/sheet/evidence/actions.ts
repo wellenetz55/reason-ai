@@ -77,6 +77,7 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
   if (isMember(profile)) return failed("採用・見送り・取り下げは担当者が行います。");
   const id = String(formData.get("id") ?? "");
   const action = String(formData.get("action") ?? ""); // accept | drop
+  let unsure = false; // 取り下げはできたが、証拠が残っているかを確かめられず、「事実」の印を見直せなかったか
   let lowered = false; // 取り下げで「事実」の印が「要確認」に戻ったか
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残り、別のタブで先に見送った候補も消えない）
   if (!UUID.test(id)) return failed(CHANGED);
@@ -103,21 +104,24 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
     if (ev.status === "adopted" && ref && ev.claim_ref) {
       // いまの主張の文につけた証拠が残っていれば戻さない（書き直す前の文の証拠を取り下げただけのときは「事実」のまま）
       const cur = (await claimsOf(supabase, company.id, ev.row_id)).find((c) => c.ref === ref);
-      const { count } = cur ? await supabase.from("evidences").select("id", { count: "exact", head: true }).eq("row_id", ev.row_id).eq("claim_ref", claimKey(cur.ref, cur.text)).eq("status", "adopted") : { count: 0 };
+      const { count, error: countErr, status: countStatus } = cur ? await supabase.from("evidences").select("id", { count: "exact", head: true }).eq("row_id", ev.row_id).eq("claim_ref", claimKey(cur.ref, cur.text)).eq("status", "adopted") : { count: 0, error: null, status: 200 };
+      const countFailed = !!countErr || count === null;
+      if (countFailed) console.error("evidence.drop count", countStatus); // 数を読めなかったときは「証拠が無くなった」とみなさず、印を下げない
       // 封をした「事実」は、証拠を取り下げても下げない（下げると仮封になり、理由なしで書き換えられてしまうため）
       const sealedFact = cur ? await isSealed(supabase, company.id, ref === "row" ? "sheet_rows.because_tag" : "brakes.because_tag", null, "fact").catch(() => true) : false; // 封を読めなかったときは、封ありとして下げない（証拠はもう消してあるので、ここでは止めない）
-      if (cur && !count && ev.claim_ref === claimKey(cur.ref, cur.text) && !sealedFact) {
+      if (cur && !countFailed && !count && ev.claim_ref === claimKey(cur.ref, cur.text) && !sealedFact) {
         const { data: low } = ref === "row"
           ? await supabase.from("sheet_rows").update({ because_tag: "verify" }).eq("id", ev.row_id).eq("company_id", company.id).eq("because_tag", "fact").select("id")
           : await supabase.from("brakes").update({ because_tag: "verify" }).eq("id", ref.slice(6)).eq("row_id", ev.row_id).eq("because_tag", "fact").select("id");
         lowered = !!low?.length;
       }
+      unsure = !!cur && countFailed && ev.claim_ref === claimKey(cur.ref, cur.text) && cur.tag === "fact" && !sealedFact;
     }
     if (!dropped) return failed(NOT_SAVED);
   } else return failed(CHANGED);
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: `evidence.${action}` });
   back();
-  return { ok: true, ...(lowered ? { done: "証拠を取り下げました。裏づける証拠が無くなったため、その「なぜなら」の印を「事実」から「要確認」に戻しました。" } : {}) };
+  return { ok: true, ...(lowered ? { done: "証拠を取り下げました。裏づける証拠が無くなったため、その「なぜなら」の印を「事実」から「要確認」に戻しました。" } : unsure ? { done: `証拠を取り下げました。印は「事実」のままです（残りの証拠を確かめられませんでした）。証拠がもう無いときは、${claimRefOf(ev.claim_ref) === "row" ? "STEP 5" : "STEP 4"} の「直す」で印を変えてください。` } : {}) };
 }
 
 const CLAIM_CHANGED = "この「なぜなら」か、ついている証拠が、別の画面で先に変わっていました。いま出ている内容を確かめてから、もう一度お選びください。";
@@ -132,7 +136,8 @@ export async function markClaimFact(formData: FormData): Promise<Result> {
   // いまの主張の文につけた証拠だけを数える（書き直す前の文につけた証拠では「事実」にしない）
   const claim = (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref);
   if (!claim) return failed(CLAIM_CHANGED);
-  const { count } = await supabase.from("evidences").select("id", { count: "exact", head: true }).eq("row_id", rowId).eq("claim_ref", claimKey(claim.ref, claim.text)).eq("status", "adopted");
+  const { count, error: countErr, status: countStatus } = await supabase.from("evidences").select("id", { count: "exact", head: true }).eq("row_id", rowId).eq("claim_ref", claimKey(claim.ref, claim.text)).eq("status", "adopted");
+  if (countErr || count === null) { console.error("evidence.fact count", countStatus); return failed(NOT_SAVED); }
   if (!count) return failed(CLAIM_CHANGED);
   if (ref === "row") {
     const { data: r } = await supabase.from("sheet_rows").select("because_tag, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
