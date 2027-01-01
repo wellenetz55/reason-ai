@@ -121,7 +121,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {decided.map(({ r, d }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {r.experience_value_v1}</span>}{aiDraft(r) === "exp" && <span className="block text-[12px] text-verify mt-0.5">体験価値は、まだ確定していないAIの下書きです。<span data-edit>STEP 1 の一覧で、<span data-admin-only>この組を「確定」するか、直して確定すると、御社の組として数に入ります。</span><span data-member-only>御社の担当者（主担当）が「確定」すると、組の数に入ります。</span></span></span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
             <span className="text-[11px] text-ink-3 whitespace-nowrap">{decidedLabel(r, d!)}</span>
             <ResultForm adminOnly done={DONE.reopen(r.seq)} action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">もう一度見直す</button></ResultForm>
           </li>
@@ -203,7 +203,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                 {!concrete && <span className="text-warm font-semibold">数字・固有名詞がない</span>}
                 {aiDraft(r) && <span className="text-verify">{aiDraft(r) === "all" ? "AIの下書き" : "体験価値はAIの下書き"}（STEP 1 で、まだ承認していない組です。ここで決めると、御社の組になります）</span>}
                 {stale && <span className="text-ink-2">一度決めたあと、見直すために戻した組です。下は、決める前にAIが出した案です。</span>}
-                {edited && <span className="text-ink-2">AIのレビューのあとで、この組の文が直されています。{score >= 1 ? "AIの指摘は直す前の文へのものなので、出していません。" : ""}{d?.suggestion_value ? "下は、直す前の文にAIが出した案です。" : ""}</span>}
+                {edited && <span className="text-ink-2">AIのレビューのあとで、この組の文が変わっています。{score >= 1 ? "AIの指摘は変わる前の文へのものなので、出していません。" : ""}{d?.suggestion_value ? "下は、変わる前の文にAIが出した案です。" : ""}</span>}
                 {d && d.resolved !== "accepted" && !stale && !edited && (Array.isArray(d.issues) ? d.issues : []).map((i, k) => <span key={k} className="text-warm font-semibold">AI：{i}</span>)}
                 {score > 0 && !edited && (
                   <span className="inline-flex items-center gap-1.5 text-hypo" title="AIの見立て：1＝少しふわっと／2＝ふわっと／3＝どの会社でも言える">
@@ -226,13 +226,13 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                   <div className={`mt-3 rounded-[var(--radius)] px-4 py-3 ${d?.suggestion_value ? "bg-navy-soft" : "bg-paper-2"}`}>
                     {d?.suggestion_value ? (
                       <>
-                        <p className="text-[11px] text-navy">{stale ? (same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience)) ? "前に出たAIの言い直し案（いまの文と同じです）" : "前に出たAIの言い直し案（いまの文とは違います。「この案で決定する」を押すと、いまの文がこの案に置き換わります）") : edited ? "直す前の文にAIが出した言い直し案（「この案で決定する」を押すと、いまの文がこの案に置き換わります）" : "AIの言い直し案"}</p>
+                        <p className="text-[11px] text-navy">{stale ? (same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience)) ? "前に出たAIの言い直し案（いまの文と同じです）" : "前に出たAIの言い直し案（いまの文とは違います。「この案で決定する」を押すと、いまの文がこの案に置き換わります）") : edited ? "変わる前の文にAIが出した言い直し案（「この案で決定する」を押すと、いまの文がこの案に置き換わります）" : "AIの言い直し案"}</p>
                         <p className="text-sm mt-1"><Blanks text={d.suggestion_value} /></p>
                         {d.suggestion_experience && <p className="text-sm text-ink-2 mt-0.5">だから、お客様は <Blanks text={d.suggestion_experience} /></p>}
                         {findBlank(d.suggestion_value, d.suggestion_experience) && <p className="mt-2 text-[12px] text-ink-2 leading-relaxed">「{findBlank(d.suggestion_value, d.suggestion_experience)}」は、AIが分からなかったところを、御社に入れていただく空欄です（数字や名前など）。<span data-admin-only data-edit>「この案で決定する」を押すと、空欄のまま決まります。{(stale || edited) && !(same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience))) ? "「一部自社で直す」を押すと、この案ではなく、いまの文が入ります。案の言葉を使うときは、先に写しておき、空欄を御社の数字や言葉にして書いてください。" : "「一部自社で直す」を押して、御社の数字や言葉に書き換えてから決めるのがおすすめです。"}</span></p>}
                       </>
                     ) : (
-                      <p className="text-[12px] text-ink-2">{edited ? "AIは、直したあとの文をまだ見ていません" : d ? "AIは言い直し案を出していません（印の理由を見て、御社で直すか、AIに案を頼めます）" : "まだAIのレビュー前です。いまの印は、言葉の特徴から自動で付けたものです。上のボタンでAIにレビューを頼むと、AIの見立てと、ふわっとしている組には言い直し案が出ます"}</p>
+                      <p className="text-[12px] text-ink-2">{edited ? "AIは、変わったあとの文をまだ見ていません" : d ? "AIは言い直し案を出していません（印の理由を見て、御社で直すか、AIに案を頼めます）" : "まだAIのレビュー前です。いまの印は、言葉の特徴から自動で付けたものです。上のボタンでAIにレビューを頼むと、AIの見立てと、ふわっとしている組には言い直し案が出ます"}</p>
                     )}
                     {(d?.redraft_history?.length ?? 0) > 0 && (
                       <details className="mt-3 text-[12px]">

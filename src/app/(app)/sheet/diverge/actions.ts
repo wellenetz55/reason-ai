@@ -9,6 +9,7 @@ import { draftRows, draftExperiences, FACETS, type FacetKey } from "@/server/she
 import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
 import type { KeepResult } from "@/components/KeepForm";
+import { EXPERIENCE_BY_AI } from "@/server/reviewedText";
 import { movedUnder } from "@/lib/editBase";
 
 type Sb = Awaited<ReturnType<typeof requireStage>>["supabase"];
@@ -220,15 +221,23 @@ export async function requestExperienceDrafts() {
   // お知らせの行数は、実際に下書きが入った行だけを数える（AIを待つ間に御社が書いた行、AIが同じ行を2度返した分、保存できなかった行は数えない）
   let done = 0;
   let failed = false;
+  const filled: { row_id: string; column_key: string; action: string; before_text: null; after_text: string; reviewer_id: string }[] = [];
   for (const d of usable) {
+    const experience = cut(d.experience.trim(), MAX.value);
     // AIを待つ間にお客様が体験価値を書いていたら上書きしない。
     // 体験価値が空のまま確定していた行は、確定を外す（AIが書いた体験価値を御社が見て、もう一度「確定」を押すまで組に数えないため）
     // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
-    const { count: upd, error } = await supabase.from("sheet_rows").update({ experience_value_v1: cut(d.experience.trim(), MAX.value), target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }, { count: "exact" }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.");
+    const { count: upd, error } = await supabase.from("sheet_rows").update({ experience_value_v1: experience, target_tag: "仮説（体験価値はAI下書き）", confirmed_at: null }, { count: "exact" }).eq("id", d.id).eq("company_id", company.id).or("experience_value_v1.is.null,experience_value_v1.eq.");
     if (error) failed = true;
-    else if (upd) done++;
+    else if (upd) { done++; filled.push({ row_id: d.id, column_key: EXPERIENCE_BY_AI, action: "fix", before_text: null, after_text: experience, reviewer_id: user.id }); }
+  }
+  // STEP 2 のAIのレビューのあとで付いたとき、体験価値が空だったときの指摘・案が、いまの文へのものとして残らないように、文が変わったことを残す（editedAfterReview が見る）
+  if (filled.length) {
+    const { error } = await supabase.from("sheet_row_reviews").insert(filled);
+    if (error) console.error("row.draft review", error.code);
   }
   if (done) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft", payload: { n: done, kind: "experience" } });
   else if (!usable.length || failed) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.draft.error", payload: { msg: usable.length ? "error" : "empty" } });
+  if (done) revalidatePath("/sheet/merge");
   revalidatePath("/sheet/diverge");
 }

@@ -1,3 +1,4 @@
+import { EXPERIENCE_BY_AI } from "@/server/reviewedText";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { startView } from "@/app/(admin)/admin/view-actions";
@@ -34,7 +35,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
   const [{ data: c }, { data: rows }, { data: reviews }, { data: hw }, { data: qs }, { data: progress }, { data: meetings }, { data: errs }] = await Promise.all([
     supabase.from("companies").select("*").eq("id", companyId).single(),
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value_v1, experience_value, because_phrase, status, created_by, target_tag, confirmed_at").eq("company_id", companyId).order("seq"),
-    supabase.from("sheet_row_reviews").select("action, dwell_ms, before_text, after_text, created_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).order("created_at", { ascending: false }).limit(200),
+    supabase.from("sheet_row_reviews").select("action, dwell_ms, before_text, after_text, created_at, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).neq("column_key", EXPERIENCE_BY_AI).order("created_at", { ascending: false }).limit(200),
     supabase.from("homeworks").select("id, title, why, ask_whom_hint, due_at, status, priority, answer, pass_reason, asked_whom, answered_at, created_at").eq("company_id", companyId).order("created_at", { ascending: false }),
     supabase.from("questions_to_operator").select("*").eq("company_id", companyId).order("created_at", { ascending: false }),
     supabase.from("v_divergence_progress").select("*").eq("company_id", companyId).maybeSingle(),

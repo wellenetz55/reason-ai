@@ -23,7 +23,7 @@
 | テーブル | 主な列 | 備考 |
 | --- | --- | --- |
 | `sheet_rows` | id, company_id, seq(整理番号), target(①), target_tag, facet(enum: functional/emotional/by_target/by_trigger/competitor_gap/voice/history), round(周回 1..n), value_raw(②洗い出し), value_merged(統合案), value_final(最終案), similar_group_id, desire(③ 6大欲求 主/副), experience_value_v1(第1塗りの体験価値), trust_axis(T/R/U/S/T), experience_value(⑦), hook(⑧), because_phrase(⑨), one_liner(一言で・中学生版), status(enum: active/merged/dropped/held/separate), dropped_reason, rank, is_primary(1位), is_sub_line(別線), created_by(customer/ai), created_at, updated_at | グレー=dropped/merged。削除は物理的にしない |
-| `sheet_row_reviews` | id, row_id, column_key, action(enum: fix/approve/hold), before_text, after_text, reviewer_id, dwell_ms(その行の滞在時間), created_at | 姿勢シグナルの元データ |
+| `sheet_row_reviews` | id, row_id, column_key, action(enum: fix/approve/hold), before_text, after_text, reviewer_id, dwell_ms(その行の滞在時間), created_at | 姿勢シグナルの元データ。`column_key=experience_value_v1_ai` は、空の体験価値にAIの下書きを付けた記録（お客様の修正の数に入れない） |
 | `brakes` | id, row_id, kind(enum: distrust/unnecessary/unfit/nourgent), customer_words(④), source_tag, counter_message(⑤), because(⑥), evidence_tag(enum: fact/verify/hypothesis), status(active/dropped), created_at | 1行×4不（複数可） |
 | `evidences` | id, row_id, what(何を裏づけるか), content, kind(enum: named_voice/public_voice/third_party/own_fact), source, strength(strong/mid/weak), created_at | ⑩ |
 | `competitor_comparisons` | id, row_id, competitor_id, verdict(enum: superior/equal/inferior/unknown), reason, to_verify | |
