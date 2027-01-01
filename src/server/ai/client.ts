@@ -6,7 +6,10 @@ import { loadPrinciples } from "./principles";
 import { cut } from "@/lib/limits";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
+// 提供の終わったモデルを既定にしない（呼ぶと404になり、AIの下書きが1つも作れない）。claude-sonnet-4-5 は 2026-11-30 に終了した
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-6";
+/** いまのモデルは、答える前に考えた分も返答の上限に数えうる。呼ぶ側の上限は「答えの長さ」なので、考える分の余白を足す（足さないと答えが途中で切れる） */
+const THINKING_ROOM = 8000;
 
 /** Loads the active system prompt for a key from method_prompts (server only). */
 export async function loadPrompt(key: string): Promise<string> {
@@ -46,10 +49,11 @@ export async function complete(opts: {
   const system = [BASE_RULES, featurePrompt, principles, opts.system ?? ""].filter(Boolean).join("\n\n");
   const res = await anthropic.messages.create({
     model: MODEL,
-    max_tokens: opts.maxTokens ?? 2000,
+    max_tokens: (opts.maxTokens ?? 2000) + THINKING_ROOM,
     system,
     messages: [{ role: "user", content: opts.user }],
   });
+  if (res.stop_reason === "max_tokens") console.error("ai.complete cut off at max_tokens", opts.promptKey ?? "");
   const text = res.content.map((c) => (c.type === "text" ? c.text : "")).join("");
   return filterOutputDeep(text);
 }
