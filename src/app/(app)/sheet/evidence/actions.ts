@@ -108,7 +108,11 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
       const countFailed = !!countErr || count === null;
       if (countFailed) console.error("evidence.drop count", countStatus); // 数を読めなかったときは「証拠が無くなった」とみなさず、印を下げない
       // 封をした「事実」は、証拠を取り下げても下げない（下げると仮封になり、理由なしで書き換えられてしまうため）
-      const sealedFact = cur ? await isSealed(supabase, company.id, ref === "row" ? "sheet_rows.because_tag" : "brakes.because_tag", null, "fact").catch(() => true) : false; // 封を読めなかったときは、封ありとして下げない（証拠はもう消してあるので、ここでは止めない）
+      // 封のあとに足した組・ブレーキは封の対象ではないので、作った日時も渡す（読めなかったときは null＝封の対象として下げない）
+      const { data: made } = !cur ? { data: null } : ref === "row"
+        ? await supabase.from("sheet_rows").select("created_at").eq("id", ev.row_id).eq("company_id", company.id).maybeSingle()
+        : await supabase.from("brakes").select("created_at").eq("id", ref.slice(6)).eq("row_id", ev.row_id).maybeSingle();
+      const sealedFact = cur ? await isSealed(supabase, company.id, ref === "row" ? "sheet_rows.because_tag" : "brakes.because_tag", made?.created_at ?? null, "fact").catch(() => true) : false; // 封を読めなかったときは、封ありとして下げない（証拠はもう消してあるので、ここでは止めない）
       if (cur && !countFailed && !count && ev.claim_ref === claimKey(cur.ref, cur.text) && !sealedFact) {
         const { data: low } = ref === "row"
           ? await supabase.from("sheet_rows").update({ because_tag: "verify" }).eq("id", ev.row_id).eq("company_id", company.id).eq("because_tag", "fact").select("id")
