@@ -43,10 +43,10 @@ export async function saveOperatorScore(formData: FormData) {
   rec.magnitude_text = cut(String(formData.get("magnitude_text") ?? "").trim(), 500) || null;
   // 回天のステップ・仮順位はログイン中のロールからは読めない列なので、確かめたあとサーバ側で書く
   const { error } = await createAdminClient().from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });
-  if (error) return back(companyId, "error=" + encodeURIComponent(`保存できませんでした${/rank/.test(error.message) ? "（SQL 0039 が未実行の可能性があります）" : ""}：${error.message}`) + `#r-${rowId}`);
+  if (error) return back(companyId, "error=" + encodeURIComponent(`保存できませんでした${/rank/.test(error.message) ? "（SQL 0039 が未実行の可能性があります）" : ""}：${error.message}`) + `&at=${rowId}#r-${rowId}`);
   await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "admin.litmus.score", payload: { row_id: rowId } });
   revalidatePath(`/admin/${companyId}/litmus`);
-  back(companyId, `notice=${encodeURIComponent("保存しました")}#r-${rowId}`);
+  back(companyId, `notice=${encodeURIComponent("保存しました")}&at=${rowId}#r-${rowId}`);
 }
 
 /** 仮順位をお客様のシート（sheet_rows.rank）に確定する。仮順位の無い組は順位を外す。1位を主役（is_primary）にする */

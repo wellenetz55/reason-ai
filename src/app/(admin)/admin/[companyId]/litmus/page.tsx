@@ -22,6 +22,7 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
   const sp = await searchParams;
   const err = typeof sp?.error === "string" ? sp.error : null;
   const notice = typeof sp?.notice === "string" ? sp.notice : null;
+  const at = typeof sp?.at === "string" ? sp.at : null; // 「この組の採点を保存」を押した組。結果は画面のいちばん上ではなく、その組の所に出す
   const { supabase } = await requireOperator();
   const { data: rankLock } = await supabase.from("sheet_locks").select("id").eq("company_id", companyId).contains("columns", ["sheet_rows.rank"]).limit(1).maybeSingle();
   const [{ data: c }, { data: rows }, { data: niche }, { data: market, error: mErr }, kaitenText] = await Promise.all([
@@ -53,7 +54,7 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
 
   return (
     <div>
-      <ClearQuery keys={["error", "notice"]} />
+      <ClearQuery keys={["error", "notice", "at"]} />
       <p className="text-xs text-ink-3"><Link href={`/admin/${c.id}`} className="hover:text-ink">{c.name}</Link> / 選ばれる理由を見極める（ベレネッツの採点）</p>
       <h1 className="serif text-[28px] leading-tight mt-1">選ばれる理由を見極める：ベレネッツの採点</h1>
       <p className="text-sm text-ink-2 mt-2 max-w-[44em]">
@@ -64,8 +65,8 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
         回天のステップはお客様には一切出ません。
       </p>
       {mErr && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">読み込めませんでした：{mErr.message}</p>}
-      {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
-      {notice && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
+      {err && !list.some((r) => r.id === at) && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
+      {notice && !list.some((r) => r.id === at) && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
 
       {/* 順位の一覧 */}
       <section className="mt-8 max-w-[1100px]">
@@ -134,6 +135,9 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
                   {exp && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{exp}</p>}
                   {r.because_phrase && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span>{becauseBody(r.because_phrase)}</p>}
                 </div>
+                {/* 保存すると組の先頭へ送るので、結果はここに出す（下のボタンのそばだと、狭い画面で外に出る） */}
+                {at === r.id && err && <p role="alert" className="px-5 pt-3 text-[13px] text-warm break-words">{err}</p>}
+                {at === r.id && notice && <p role="status" className="px-5 pt-3 text-[13px] text-navy">No.{r.seq} の採点を{notice}</p>}
                 <form action={saveOperatorScore} className="px-5 py-4 grid gap-6 lg:grid-cols-[1fr_1fr]">
                   <input type="hidden" name="company_id" value={c.id} />
                   <input type="hidden" name="row_id" value={r.id} />
