@@ -105,12 +105,14 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
       };
     }
     const sealTagNow = row.because_by === "ai" ? "hypothesis" : row.because_tag ?? "hypothesis"; // 承認前のAIの下書きは仮封
+    // 「なぜなら」に付く、根拠の種類と「当社しかありません」を変えたか（文や印と同じく、メンバーが変えたら承認待ちに戻す）
+    const sideChanged = axisOf(formData.get("type")) !== axisOf(row.trust_axis) || (formData.get("only_us") === "1") !== !!row.because_only_us;
     // メンバーの修正は承認待ち（AIの下書き扱い）に戻るため、封をした言葉を変えると記録なしで封が外れてしまう。封をした言葉はメンバーには変えさせない
     if (member) {
       const tagAfter = tag === "fact" ? "verify" : ["fact", "verify", "hypothesis"].includes(tag) ? tag : "hypothesis";
       // 体験価値（STEP 5）がまだ空なら、STEP 1 の文を下地に出しているだけなので「変えた」とは見ない（封の確認と同じ）
       const expChanged = nl(row.experience_value).trim() !== "" && nl(exp) !== nl(row.experience_value);
-      const becChanged = nl(because) !== nl(row.because_phrase) || (tagAfter !== (row.because_tag ?? "hypothesis") && tag !== (row.because_tag ?? "hypothesis"));
+      const becChanged = nl(because) !== nl(row.because_phrase) || (tagAfter !== (row.because_tag ?? "hypothesis") && tag !== (row.because_tag ?? "hypothesis")) || sideChanged;
       if ((expChanged && (await isSealed(supabase, company.id, "sheet_rows.experience_value", row.created_at))) || (becChanged && (await isSealed(supabase, company.id, "sheet_rows.because_phrase", row.created_at, sealTagNow)))) { revalidatePath("/sheet/trust"); return { ok: false, error: SEAL_ADMIN_ONLY }; }
     }
     // 封（確認セッション②）：磨いた体験価値と、根拠が「事実」のなぜなら は、変えるときに理由が要る
@@ -124,10 +126,10 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
     patch.experience_value = exp || null;
     patch.because_phrase = because || null;
     patch.because_tag = member && tag === "fact" ? "verify" : ["fact", "verify", "hypothesis"].includes(tag) ? tag : "hypothesis";
-    // メンバーが体験価値だけを直したとき（なぜならの文も印も変えていない）は、なぜならの承認と「事実」の印をそのまま残す
+    // メンバーが、なぜならの文も印も変えていないときは、「事実」の印をそのまま残す。種類と「当社しかありません」も変えていない（体験価値だけを直した）ときは、承認もそのまま残す
     if (member && nl(because) === nl(row.because_phrase) && tag === (row.because_tag ?? "hypothesis")) {
       patch.because_tag = row.because_tag;
-      patch.because_by = row.because_by;
+      if (!sideChanged) patch.because_by = row.because_by;
     }
     patch.because_only_us = formData.get("only_us") === "1";
     patch.trust_axis = axisOf(formData.get("type"));
