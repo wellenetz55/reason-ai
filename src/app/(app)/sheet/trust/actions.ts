@@ -36,6 +36,7 @@ export async function requestBecauseDrafts() {
   const TAGS = ["fact", "verify", "hypothesis"];
   // 実際に下書きが入った行だけを数える（AIが1組も返さない・保存できないときに、押しても何も起きなかったように見えないように）
   let tried = 0, saved = 0, failed = 0;
+  const ok = new Set<string>(); // 保存の失敗なしに終わった組（待つ間に御社が書いた分を含む）
   for (const d of drafts) {
     const t = targets.find((x) => x.id === d.id);
     if (!t || typeof d.because !== "string" || !d.because.trim()) continue;
@@ -45,6 +46,7 @@ export async function requestBecauseDrafts() {
     // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
     const { count: upd, error: updErr } = await supabase.from("sheet_rows").update(patch, { count: "exact" }).eq("id", d.id).eq("company_id", company.id).or("because_phrase.is.null,because_phrase.eq.");
     if (updErr) { failed++; continue; }
+    ok.add(d.id);
     if (!upd) continue;
     saved++;
     // お客様の体験価値は上書きしない（空のときだけAIの下書きを入れる）。AIを待つ間に、体験価値だけを書いていることもあるので（STEP 1・STEP 5 の「直す」）、
@@ -62,7 +64,7 @@ export async function requestBecauseDrafts() {
     revalidatePath("/sheet/trust");
     return;
   }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.draft", payload: { n: saved } });
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.draft", payload: { n: saved, asked: targets.length, left: targets.length - ok.size } });
   revalidatePath("/sheet/trust");
 }
 

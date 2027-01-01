@@ -14,7 +14,7 @@ import { requireCustomer } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
 import { hasHole } from "@/lib/counter";
 import { requestCounterDrafts } from "./actions";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastBatchNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { LoadFailed } from "@/components/LoadFailed";
 import { loadMeetingAfter } from "@/server/meetingNext";
@@ -23,7 +23,7 @@ import { MeetingNextBlock } from "@/components/MeetingNext";
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
 export default async function Page() {
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "counter")!, company.status)) return <ClosedStage stageKey="counter" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="counter" />;
   const [{ data: rows, error: rowsErr }, { data: brakes, error: bErr }, ctx, fixed, meeting] = await Promise.all([
@@ -52,6 +52,7 @@ export default async function Page() {
   const answered = blist.filter((b) => b.counter_message?.trim());
   const complete = answered.filter((b) => !hasHole(b.counter_message) && !hasHole(b.because));
   const empty = blist.filter((b) => b.customer_words && !b.counter_message?.trim()).length;
+  const drafted = aiErr ? null : await lastBatchNotice(supabase, company.id, user.id, "counter.draft", "件", empty); // 下書きが付いたことを、ボタンのそばに出す
   const holes = answered.length - complete.length;
   const facts = complete.filter((b) => b.because_tag === "fact").length;
   const done = blist.length > 0 && complete.length === blist.length;
@@ -86,6 +87,7 @@ export default async function Page() {
           <p><strong>⑥ なぜなら</strong>は、その答えが本当だと言える根拠です。<span className="text-fact">事実</span>（確認済み）／<span className="text-verify">要確認</span>（数字・条件を確かめたい）／<span className="text-hypo">仮説</span>（根拠なし）の印をつけます。組ごとに「事実 0件」が出ているところは、根拠が弱いサインです。</p>
         </div>
         <AiNotice message={aiErr} />
+        {drafted && <p role="status" className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{drafted}</p>}
         {empty > 0 && (
           <form action={requestCounterDrafts} className="mt-4" data-busy-timeout="300000">
             <button className="btn-primary" type="submit">{empty > 8 ? `答えが無い${empty}件のうち、まず8件にAIの下書きを付ける` : `答えが無い${empty}件に、AIの下書きを付ける`}</button>

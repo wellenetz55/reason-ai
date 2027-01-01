@@ -14,14 +14,14 @@ import { requireCustomer } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
 import { BECAUSE_TYPES } from "@/lib/because";
 import { requestBecauseDrafts } from "./actions";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastBatchNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { LoadFailed } from "@/components/LoadFailed";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
 export default async function Page() {
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "trust")!, company.status)) return <ClosedStage stageKey="trust" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="trust" />;
   const [{ data: rows, error: rowsErr }, ctx, fixed] = await Promise.all([
@@ -42,6 +42,7 @@ export default async function Page() {
   const withB = list.filter((r) => r.because_phrase).length;
   const onlyUs = list.filter((r) => r.because_only_us).length;
   const missing = list.length - withB;
+  const drafted = aiErr ? null : await lastBatchNotice(supabase, company.id, user.id, "because.draft", "組", missing); // 下書きが付いたことを、ボタンのそばに出す
 
   return (
     <div>
@@ -83,6 +84,7 @@ export default async function Page() {
         </dl>
         <p className="text-[12px] text-ink-3 mt-3 max-w-[44em]">いちばん強いのは「〜するのは、当社しかありません」と言える根拠です。言えそうな組には印をつけてください。無い場合は、お客様が避けたいと感じていることを御社が引き受ける約束を新しく作る（生み出された根拠）ことも検討します。</p>
         <AiNotice message={aiErr} />
+        {drafted && <p role="status" className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{drafted}</p>}
         {missing > 0 && (
           <form action={requestBecauseDrafts} className="mt-5" data-busy-timeout="300000">
             <button className="btn-primary" type="submit">{missing > 10 ? `「なぜなら」が空の${missing}組のうち、まず10組にAIの下書きを付ける` : `「なぜなら」が空の${missing}組に、AIの下書きを付ける`}</button>

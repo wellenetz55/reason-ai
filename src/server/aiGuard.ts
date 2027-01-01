@@ -126,3 +126,22 @@ export async function lastProfileNotice(supabase: SupabaseClient, companyId: str
   if (n > 0) return `下書きを作りましたが、新しく下書きが入った項目はありません（資料に見つかりませんでした）。${kept}${cutNote}`;
   return `下書きを作りましたが、書き換える項目がありませんでした。${kept}項目を変えたいときは、その項目の「直す」から書けます。${cutNote}`;
 }
+
+/**
+ * STEP 4・5 の「まとめてAIの下書きを付ける」の結果を1行で返す（頼んだうちの一部にしか入らなかったとき、ボタンの数字が少し減るだけで、
+ * 残りがどうなったか分からないため）。2分たったら出さない。left：返らなかった・保存できなかった数（待つ間に御社が書いた分は入れない）。
+ * empty：いま空のままの数（0なら、そのあと埋まったので、入らなかった分は言わない）。
+ */
+export async function lastBatchNotice(supabase: SupabaseClient, companyId: string, userId: string, event: "counter.draft" | "because.draft", unit: "件" | "組", empty: number): Promise<string | null> {
+  const since = new Date(Date.now() - 2 * 60_000).toISOString();
+  const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", event).gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const p = (data?.payload ?? {}) as { n?: unknown; asked?: unknown; left?: unknown; redraft?: unknown };
+  if (p.redraft) return null; // 1枚だけの頼み直しの結果は、その答えの所に出ている
+  const n = Number(p.n) || 0;
+  const left = empty > 0 ? Number(p.left) || 0 : 0;
+  const text = [
+    n > 0 ? `AIが${n}${unit}に下書きを付けました。下の一覧で1${unit}ずつ確かめてください。` : "",
+    left > 0 ? `今回AIに頼んだ${Number(p.asked) || left}${unit}のうち${left}${unit}には、下書きが入りませんでした。もう一度ボタンを押すか、御社の言葉で書いてください。` : "",
+  ].join("");
+  return text || null;
+}
