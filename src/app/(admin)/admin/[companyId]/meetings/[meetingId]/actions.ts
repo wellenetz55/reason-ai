@@ -65,11 +65,16 @@ export async function importPairs(formData: FormData) {
   const companyId = s(formData, "company_id");
   const meetingId = s(formData, "meeting_id");
   const admin = createAdminClient();
-  const { data: r } = await admin.from("meeting_records").select("pairs_text").eq("meeting_id", meetingId).eq("company_id", companyId).maybeSingle();
+  const notRead = `error=${encodeURIComponent("いまの内容を読み込めなかったため、シートには何も入れていません。少し待って、もう一度「シートに入れる」を押してください")}`;
+  const { data: r, error: rErr } = await admin.from("meeting_records").select("pairs_text").eq("meeting_id", meetingId).eq("company_id", companyId).maybeSingle();
+  // 読めなかっただけのときに「空です」と出さない
+  if (rErr) { console.error("importPairs.record", rErr.code); revalidatePath(`/admin/${companyId}/meetings/${meetingId}`); back(companyId, meetingId, notRead); }
   const lines = String(r?.pairs_text ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!lines.length) back(companyId, meetingId, `error=${encodeURIComponent("「その場で作った組」が空です。先に書いて保存してください")}`);
-  const { data: ex } = await admin.from("sheet_rows").select("value_raw, seq").eq("company_id", companyId);
-  const have = new Set((ex ?? []).map((x) => (x.value_raw as string).trim()));
+  const { data: ex, error: exErr } = await admin.from("sheet_rows").select("value_raw, seq").eq("company_id", companyId);
+  // いまの組を読めないまま進むと、番号が1から始まってぶつかり、登録済みの組かどうかも分からない
+  if (exErr) { console.error("importPairs.rows", exErr.code); revalidatePath(`/admin/${companyId}/meetings/${meetingId}`); back(companyId, meetingId, notRead); }
+  const have = new Set((ex ?? []).map((x) => String(x.value_raw ?? "").trim()));
   let seq = Math.max(0, ...(ex ?? []).map((x) => x.seq as number)) + 1;
   const rows: Record<string, unknown>[] = [];
   for (const l of lines) {
