@@ -42,9 +42,11 @@ export async function saveDiagnosis(formData: FormData) {
   const dates = [1, 2, 3].map((i) => jst(s(formData, `date${i}`))).filter(Boolean);
   const expiresLocal = s(formData, "expires_at");
   // 公開中に期限を空にして保存したときは、締め切りが無くならないよう、公開から1か月を入れ直す（画面の「◯月◯日まで」と申し込みの締め切りを同じにする）
+  let expiryUnknown = false; // 公開中かどうかを読めなかった。空のまま保存すると公開中の結果の締め切りが無くなるので、期限は変えない
   let expiresAt: string | null = expiresLocal ? jst(expiresLocal) : null;
   if (!expiresAt) {
-    const { data: cur } = await createAdminClient().from("diagnosis_results").select("published_at").eq("company_id", companyId).maybeSingle();
+    const { data: cur, error: curErr } = await createAdminClient().from("diagnosis_results").select("published_at").eq("company_id", companyId).maybeSingle();
+    if (curErr) { console.error("saveDiagnosis.published", curErr.code); expiryUnknown = true; dropped.push("申し込み・閲覧の期限（公開中かどうかを確かめられなかったため、前の期限のまま）"); }
     if (cur?.published_at) {
       // 公開から1か月がもう過ぎていれば、いまから1か月にする（公開し直したときと同じ。空にして保存＝締め切りを開け直す）
       const cand = oneMonthLaterJst(cur.published_at);
@@ -58,7 +60,7 @@ export async function saveDiagnosis(formData: FormData) {
     seeds, brakes, fit_reasons: fit, competitor, candidate_dates: dates,
     operator_note: s(formData, "operator_note") || null,
     risk_line: cut(s(formData, "risk_line"), 400) || null,
-    expires_at: expiresAt,
+    ...(expiryUnknown ? {} : { expires_at: expiresAt }),
     created_by: user.id,
     updated_at: new Date().toISOString(),
   });
