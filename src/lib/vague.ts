@@ -11,10 +11,20 @@ export const VAGUE_WORDS = [
 
 import { PROMISE_ONLY } from "@/lib/because";
 
+/**
+ * 別の言葉の一部が、たまたま辞書の語と同じ並びになるもの（「赤ちゃんと」の「ちゃんと」、「2回以上質問」の「上質」、「不安全」の「安全」など）。印をつけない。
+ * （この部品は画面側でも読み込む。古い iPhone で画面ごと動かなくなるので、後読み (?<!…) は使わない）
+ */
+const NOT_VAGUE = "(?:赤|お子|ばあ|じい|[婆爺父母兄姉娘坊嬢孫犬猫]|[わワ][んン]|にゃん|ニャン)ちゃんと|以上質問|不安心理|不安全|不満足|不誠実|統一流通|日本格(?:付|安|闘)|(?:保|治)安全般|最高齢";
+
 export function findVague(text: string | null | undefined): string[] {
   if (!text) return [];
-  return [...VAGUE_WORDS, ...PROMISE_ONLY].filter((w) => text.includes(w));
+  const t = text.replace(new RegExp(NOT_VAGUE, "g"), "・");
+  return [...VAGUE_WORDS, ...PROMISE_ONLY].filter((w) => t.includes(w));
 }
+
+/** 印をつける所で文を分ける。印をつけない言葉も1つのかたまりとして分けるので、その中の同じ並びには印がつかない */
+export const vagueSplit = (words: string[]) => new RegExp(`(${NOT_VAGUE}|${words.join("|")})`, "g");
 
 /**
  * 数字・固有名詞らしきものが含まれるか（簡易）。

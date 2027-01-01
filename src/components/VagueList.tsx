@@ -2,7 +2,7 @@
 import { valueBody, experienceBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
-import { findVague, hasConcrete, findBlank } from "@/lib/vague";
+import { findVague, vagueSplit, hasConcrete, findBlank } from "@/lib/vague";
 import { resolveDiagnosisWithResult, redraftDiagnosis, reopenDiagnosis, restoreDiagnosis } from "@/app/(app)/sheet/merge/actions";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
@@ -31,8 +31,7 @@ function Mark({ text }: { text: string | null }) {
   if (!text) return null;
   const words = findVague(text);
   if (words.length === 0) return <>{text}</>;
-  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
-  return <>{text.split(re).map((p, i) => (words.includes(p) ? <mark key={i} className="bg-hypo/20 text-ink rounded-sm px-0.5">{p}</mark> : <span key={i}>{p}</span>))}</>;
+  return <>{text.split(vagueSplit(words)).map((p, i) => (words.includes(p) ? <mark key={i} className="bg-hypo/20 text-ink rounded-sm px-0.5">{p}</mark> : <span key={i}>{p}</span>))}</>;
 }
 
 /** 体験価値が空のままの行か（提供価値だけでは「組」に数えない） */
