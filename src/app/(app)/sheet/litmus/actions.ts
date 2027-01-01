@@ -6,7 +6,7 @@ import { loadProfileContext } from "@/server/profile";
 import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MARKET_AXES, marketTotal, type AxisKey } from "@/lib/litmus";
-import { MAX, cut } from "@/lib/limits";
+import { MAX, cut, oneLine } from "@/lib/limits";
 import { sealCheck } from "@/server/seals";
 import { MARKS } from "@/lib/litmus";
 
@@ -113,7 +113,7 @@ export async function saveMarket(formData: FormData): Promise<Result> {
     rec[a.key] = a.key === "common_sense" ? (n === null ? null : String(n)) : n;
   }
   rec.total = marketTotal(marks).total;
-  rec.magnitude_text = cut(String(formData.get("magnitude_text") ?? "").trim().replace(/\s*[\r\n]+\s*/g, " "), 300) || null;
+  rec.magnitude_text = oneLine(formData.get("magnitude_text"), 300) || null;
   rec.zougenjofu = cut(String(formData.get("adjust_note") ?? "").trim(), MAX.value) || null;
   // 封（確認セッション②）：封の時点で御社が付けていた点数を変えるときは、理由が要る（大きさ・メモは対象外）
   const { data: prev, error: prevErr } = await supabase.from("litmus_market").select(MARKET_AXES.map((a) => a.key).join(", ")).eq("row_id", rowId).eq("scored_by", "customer").maybeSingle();

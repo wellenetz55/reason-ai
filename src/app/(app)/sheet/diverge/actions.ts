@@ -1,7 +1,7 @@
 "use server";
 import { sealCheck, isSealed } from "@/server/seals";
 import { isMember } from "@/lib/session";
-import { MAX, cut, nl } from "@/lib/limits";
+import { MAX, cut, nl, oneLine } from "@/lib/limits";
 import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { requireStage } from "@/server/stageGuard";
@@ -47,7 +47,7 @@ export async function addRow(formData: FormData): Promise<KeepResult> {
   const facetIn = String(formData.get("facet") || "functional");
   const facet = (FACETS.some((f) => f.key === facetIn) ? facetIn : "functional") as FacetKey;
   const r0 = Math.trunc(Number(formData.get("round"))); const round = r0 >= 1 && r0 <= 20 ? r0 : 1;
-  const target = cut(String(formData.get("target") || "").trim().replace(/\s*[\r\n]+\s*/g, " "), MAX.target) || null;
+  const target = oneLine(formData.get("target"), MAX.target) || null;
   const experience = cut(String(formData.get("experience") || "").trim(), MAX.value) || null;
   // 空白だけのときは足さない（画面側の入力チェックで先に止まる）。早く戻るときも画面を描き直す（送信中の表示が残らないように）
   if (!value) { revalidatePath("/sheet/diverge"); return { ok: false, error: "「御社は、」の欄を入力してください（空白だけでは足せません）。" }; }

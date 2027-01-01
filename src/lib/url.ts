@@ -3,6 +3,7 @@
  * 「なし」「未定」のような言葉や、末尾の句読点、メール・FTPなどは受け付けない。
  */
 export function normalizeWebUrl(input: string): string | null {
+  if (input.length > 4000) return null; // 保存できる長さを超えたものは調べない（末尾の句読点を探す処理が、長い文では何十秒もかかるため）
   let u = input.trim().replace(/[、。，．）」』,]+$/u, "");
   if (!u) return null;
   if (!/^https?:\/\//i.test(u)) {

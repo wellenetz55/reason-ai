@@ -7,7 +7,7 @@ import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
 import { findEvidenceCandidates, EVIDENCE_READ, type RowIn } from "@/server/evidence";
 import { CLAIM_RE, KIND_SET, STRENGTH_OF, buildClaims, triedKey, claimKey, claimRefOf } from "@/lib/evidence";
-import { cut, q } from "@/lib/limits";
+import { cut, oneLine, q } from "@/lib/limits";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BATCH = 6;
@@ -46,7 +46,7 @@ export async function addEvidence(formData: FormData): Promise<Result> {
   const kind = String(formData.get("kind") ?? "");
   if (!content || !KIND_SET.has(kind)) { back(); return { ok: false, error: "証拠の内容を入力してください（空白だけでは足せません）。" }; }
   const ref = String(formData.get("claim_ref") ?? "");
-  const what = cut(String(formData.get("what") ?? "").trim().replace(/\s*[\r\n]+\s*/g, " "), 600);
+  const what = oneLine(formData.get("what"), 600);
   // どの主張かは、その組のいまの主張から決める（他の組のブレーキは選べない。主張の文の指紋もつける）
   const claim = CLAIM_RE.test(ref) ? (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref) : undefined;
   // 選んだ「なぜなら」が外された・書き直されたときは、黙って「その他」や、見ていない文への証拠として足さない
@@ -57,7 +57,7 @@ export async function addEvidence(formData: FormData): Promise<Result> {
   }
   const { error } = await supabase.from("evidences").insert({
     row_id: rowId, content, kind, strength: STRENGTH_OF[kind], status: isMember(profile) ? "candidate" : "adopted", created_by: "customer", // メンバーが足した証拠は担当者の採用待ち
-    source: cut(String(formData.get("source") ?? "").trim().replace(/\s*[\r\n]+\s*/g, " "), 300) || null,
+    source: oneLine(formData.get("source"), 300) || null,
     claim_ref: claim ? claimKey(claim.ref, claim.text) : null, what: what || null,
   });
   // 保存できなかったときは、足したことにしない（記録も残さない）。DBのエラー文はお客様に見せず、サーバのログにだけ残す

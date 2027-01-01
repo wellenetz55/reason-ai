@@ -5,13 +5,17 @@ import { decodeText, declaredCharsets, storable } from "@/server/textDecode";
 
 const MAX_PER_DOC = MAX.pasted; // 「テキストを貼る」の1件の上限と同じ（登録できた文を、ここで黙って落とさない）
 
+/** 文の先頭から、最後の「閉じ」（close）までだけを置き換える。閉じていない「<」が何万個もあるページで、置き換えのたびに末尾まで探し直して処理が止まるのを防ぐ（結果は全体を置き換えたときと同じ） */
+function replaceClosed(s: string, close: RegExp, open: RegExp): string {
+  let end = 0;
+  for (const m of s.matchAll(close)) end = m.index + m[0].length;
+  return s.slice(0, end).replace(open, " ") + s.slice(end);
+}
+
 /** HTML → テキスト（雑でよい。見出しと本文が残れば足りる） */
 function htmlToText(html: string) {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+  const body = replaceClosed(replaceClosed(html, /<\/script>/gi, /<script[\s\S]*?<\/script>/gi), /<\/style>/gi, /<style[\s\S]*?<\/style>/gi);
+  return replaceClosed(body.replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>/gi, "\n"), />/g, /<[^>]+>/g)
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 }

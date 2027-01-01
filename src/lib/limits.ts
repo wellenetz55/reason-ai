@@ -22,6 +22,9 @@ const clip = (s: string, n: number) => {
 /** 入力を上限の長さで切る（改行もLFにそろえて保存する） */
 export const cut = (s: string, n: number) => clip(nl(s), n);
 
+/** 1行の欄に入力された文：改行を空白にして、上限の長さで切る。先に長さを切ってから置き換える（とても長い空白を送られると、置き換えに何十秒もかかるため） */
+export const oneLine = (v: unknown, n: number) => cut(String(v ?? "").trim().slice(0, n * 10).replace(/\s*[\r\n]+\s*/g, " ").trim(), n);
+
 /** AIへ送る1項目を切る（DBに長い文が直接書かれていても、指示文が膨らみすぎないように） */
 export const q = (s: string | null | undefined, n: number = 500) => clip(s ?? "", n);
 
