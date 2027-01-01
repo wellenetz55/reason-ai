@@ -12,7 +12,7 @@ import { cut, q } from "@/lib/limits";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BATCH = 6;
 const back = () => revalidatePath("/sheet/evidence");
-type Result = { ok: boolean; error?: string; /** 足した証拠が、担当者の採用待ちになった（メンバーが足したとき） */ waiting?: boolean };
+type Result = { ok: boolean; error?: string; /** 足した証拠が、担当者の採用待ちになった（メンバーが足したとき） */ waiting?: boolean; /** できたことの文（押す前には決まらないとき） */ done?: string };
 /** できなかった操作の終わり方：画面を描き直し（送信中の表示を残さない）、理由を返す */
 const failed = (error: string): Result => { back(); return { ok: false, error }; };
 const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
@@ -49,6 +49,12 @@ export async function addEvidence(formData: FormData): Promise<Result> {
   const what = cut(String(formData.get("what") ?? "").trim().replace(/\s*[\r\n]+\s*/g, " "), 600);
   // どの主張かは、その組のいまの主張から決める（他の組のブレーキは選べない。主張の文の指紋もつける）
   const claim = CLAIM_RE.test(ref) ? (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref) : undefined;
+  // 選んだ「なぜなら」が外された・書き直されたときは、黙って「その他」や、見ていない文への証拠として足さない
+  const seenKey = formData.get("claim_key");
+  if (ref && (!claim || (seenKey && String(seenKey) !== claimKey(claim.ref, claim.text)))) {
+    back();
+    return { ok: false, error: "選んだ「なぜなら」が別の画面で変わっていたか、いまの内容を確かめられなかったため、まだ足していません。書いた文は残しています。「どの『なぜなら』を裏づけるか」を確かめてから、もう一度押してください。" };
+  }
   const { error } = await supabase.from("evidences").insert({
     row_id: rowId, content, kind, strength: STRENGTH_OF[kind], status: isMember(profile) ? "candidate" : "adopted", created_by: "customer", // メンバーが足した証拠は担当者の採用待ち
     source: cut(String(formData.get("source") ?? "").trim().replace(/\s*[\r\n]+\s*/g, " "), 300) || null,

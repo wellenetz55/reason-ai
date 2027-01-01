@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { addEvidence } from "@/app/(app)/sheet/evidence/actions";
-import { EVIDENCE_KINDS } from "@/lib/evidence";
+import { EVIDENCE_KINDS, claimKey } from "@/lib/evidence";
 import { GrowText } from "@/components/GrowText";
 import { callAction } from "@/lib/callAction";
 import { showDoneNotice, showResultNotice } from "@/components/ResultForm";
@@ -19,6 +19,7 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
   const [rev, setRev] = useState(0);
   // 選んでいた「なぜなら」が、書き直しなどで一覧から無くなっていたら、先頭（無ければ「その他」）に戻す
   const claimValue = claim === "" || claims.some((c) => c.ref === claim) ? claim : claims[0]?.ref ?? "";
+  const seen = claims.find((c) => c.ref === claimValue);
   return (
     <form action={async (fd) => {
       showResultNotice(null); // 前の操作の知らせを消す（足せなかったときに、前の「足しました」が残って見えないように）
@@ -33,6 +34,8 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
       setRev((n) => n + 1);
     }} className="px-4 pb-4 pt-1 space-y-3 text-[13px]">
       <input type="hidden" name="row_id" value={rowId} />
+      {/* 見ていた「なぜなら」の文の印。別の画面で書き直されていないかを、サーバで確かめる */}
+      <input type="hidden" name="claim_key" value={seen ? claimKey(seen.ref, seen.text) : ""} />
       <label className="block"><span className="text-[11px] text-ink-3">どの「なぜなら」を裏づけるか</span>
         <select key={`c${rev}`} name="claim_ref" defaultValue={claimValue} onChange={(e) => setClaim(e.target.value)} className="block w-full border-b hairline py-1 bg-transparent">
           {claims.map((c) => <option key={c.ref} value={c.ref}>{c.label}：{c.text.slice(0, 40)}{c.text.length > 40 ? "…" : ""}</option>)}
