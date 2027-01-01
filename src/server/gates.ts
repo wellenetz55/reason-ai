@@ -16,10 +16,13 @@ export async function loadGateCtx(supabase: SupabaseClient, companyId: string, s
   ]);
   if (pErr || bErr || eErr) console.error("loadGateCtx", pErr?.code, bErr?.code, eErr?.code);
   const kinds = new Set((brakes ?? []).map((b) => b.kind));
+  const pairs = progress?.pair_count ?? 0;
+  const mergeStarted = status === "week1_2" && pairs > 0 && pairs < 20 ? await isMergeStarted(supabase, companyId) : false;
   return {
     status,
     rows: progress?.pair_count ?? 0,
     rowsAll: progress?.row_count ?? 0,
+    mergeStarted,
     brakeKinds: kinds.size,
     // 答えが無い、または ○ の穴が残っている答えは「まだ外れていない」
     brakesTotal: (brakes ?? []).length,
@@ -68,12 +71,25 @@ export async function isMergeDone(supabase: SupabaseClient, companyId: string): 
   return dlist.length > 0 && open === 0 && reviewedAll;
 }
 
+/**
+ * STEP 2 のレビュー・決定を始めているか（1件でも記録があるか）。始めた会社は、却下で20組を割っても STEP 2 を閉じない
+ * （merge/page.tsx・stageGuard.ts・左メニューと同じ決まり）。読めなかったときは false（これまでの案内のまま）
+ */
+async function isMergeStarted(supabase: SupabaseClient, companyId: string): Promise<boolean> {
+  const { count, error } = await supabase.from("row_diagnoses").select("row_id, sheet_rows!inner(company_id)", { count: "exact", head: true }).eq("sheet_rows.company_id", companyId);
+  if (error) console.error("isMergeStarted", error.code);
+  return (count ?? 0) > 0;
+}
+
 /** 進み具合を読めなかったときの「いま進めること」。済んだ段階や「あと20組」を次の一歩として出さない（段階は指さず、左メニューから開いてもらう） */
 const UNKNOWN_STEP = { key: "", title: "進み具合を読み込めませんでした", body: "読み込めなかっただけで、保存した内容が消えたわけではありません。少し待って、画面を読み込み直してください。作業を続けるときは、メニューから STEP を選んで開けます。何度開いても同じときは「エラーレポート」からお知らせください。" };
 
 /** いま進める段階（ホームの「いま進めること」と左メニューの点滅に使う）。3〜5週目だけは進み具合を見て決める。pairs は組の数（読めなかったときは null） */
 export async function loadNowStep(supabase: SupabaseClient, companyId: string, status: string, pairs: number | null) {
   if (status === "week1_2" && pairs === null) return UNKNOWN_STEP;
+  // STEP 2 を始めたあとに却下で20組を割った会社を、STEP 1 の「あと○組で次に進めます」へ戻さない（STEP 2 は開いたままで、一通り終わっていることもある。終わったときの文はホームが出す）
+  if (status === "week1_2" && pairs && pairs < 20 && (await isMergeStarted(supabase, companyId)))
+    return { ...currentStep(status, 20), body: `「まとめて絞る」を始めています（いま${pairs}組）。残す言葉を選ぶ段階の続きです。組を足したいときは、いつでも STEP 1 に戻れます。` };
   if (status !== "week3_5") return currentStep(status, pairs ?? 0);
   const [ctx, { data: rows, error: rowsErr }, { data: niche, error: nicheErr }, { data: market, error: marketErr }] = await Promise.all([
     loadGateCtx(supabase, companyId, status),

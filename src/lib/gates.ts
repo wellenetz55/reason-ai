@@ -4,6 +4,7 @@ export type GateCtx = {
   status: string;
   rows: number;          // 対になっている組数（提供価値＋体験価値が両方ある行）
   rowsAll: number;       // 行数（体験価値が空の行も含む）
+  mergeStarted?: boolean; // 1〜2週目で20組を割っているが、STEP 2 を始めているので開いたまま（却下で減ったとき）
   brakeKinds: number;    // 書き出したブレーキの種類数（最大4）
   brakesOpen: number;    // 先回りの答えがまだないブレーキ数
   brakesTotal?: number;  // 使っている組のブレーキの総数
@@ -47,6 +48,8 @@ export function stepGate(key: string, c: GateCtx, /** STEP 2 の出口の面談�
         // ベレネッツがすでに次の段階を開いている（面談で先へ進めた）なら、20組に届かなくても進める
         return { next, ready: true, note: `いま${c.rows}組。ベレネッツが次の段階を開いています。組を足しながら進めて構いません（目標30組）。` };
       }
+      // STEP 2 を始めたあとに却下で20組を割ったとき：STEP 2 は開いたままなので、「あと○組で進めます」と閉じない
+      if (c.rows < 20 && c.mergeStarted) return { next, ready: true, note: `いま${c.rows}組。「まとめて絞る」は、始めたあとなので開いたままです。組を足しながら進めて構いません（目標30組）。` };
       return c.rows >= 20
         ? { next, ready: true, note: c.rows >= 30 ? `${c.rows}組。出し切りました。` : `${c.rows}組。目標の30組まで出すと、絞ったあとに残る言葉が強くなります。進んでから戻って足すこともできます。` }
         : { next, ready: false, note: `あと${20 - c.rows}組で進めます（目標30組）。${c.rowsAll > c.rows ? `組に数えていない行が${c.rowsAll - c.rows}行あります（体験価値が空の行と、まだ承認・確定していないAIの下書き）。体験価値を埋めるか、AIの下書きを承認・確定すると組になります。` : ""}` };

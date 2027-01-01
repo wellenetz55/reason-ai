@@ -55,7 +55,8 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
   const facet = chosen ?? rec.facet;
   const round = rec.round;
   const tpl = await loadFacetPrompt(facet.key, round);
-  const gate = stepGate("diverge", await loadGateCtx(supabase, company.id, company.status));
+  const ctx = await loadGateCtx(supabase, company.id, company.status);
+  const gate = stepGate("diverge", ctx);
   const aiErr = await lastAiError(supabase, company.id, "row.draft");
   // 押したあと何が起きたかを、ボタンのそばに出す（AIのエラーが出ているときは、AIの下書きのお知らせは出さない）
   const done = await lastRowNotice(supabase, company.id, user.id, { addOnly: !!aiErr });
@@ -67,7 +68,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
         <div>
           <h1 className="serif text-[28px] leading-tight">提供価値・体験価値を出す</h1>
           <p className="text-ink-2 text-sm mt-2 max-w-[40em]">
-            {loadFailed ? "いまの組の数を読み込めませんでした。少し待って、画面を読み込み直してください。" : count < 20 && gate.ready ? `いま${count}組。ベレネッツが次の段階を開いています。組を足しながら進めて構いません。目標は30組。` : count < 20 ? `あと${20 - count}組で、まとめて絞る段階に進めます。目標は30組。` : count < 30 ? `${count}組。目標の30組まで出し切ると、絞ったあとに残る言葉が強くなります。` : `${count}組。出し切りました。まとめて絞る段階へ。`}
+            {loadFailed ? "いまの組の数を読み込めませんでした。少し待って、画面を読み込み直してください。" : count < 20 && ctx.mergeStarted ? `いま${count}組。「まとめて絞る」は、始めたあとなので開いたままです。組を足しながら進めて構いません。目標は30組。` : count < 20 && gate.ready ? `いま${count}組。ベレネッツが次の段階を開いています。組を足しながら進めて構いません。目標は30組。` : count < 20 ? `あと${20 - count}組で、まとめて絞る段階に進めます。目標は30組。` : count < 30 ? `${count}組。目標の30組まで出し切ると、絞ったあとに残る言葉が強くなります。` : `${count}組。出し切りました。まとめて絞る段階へ。`}
             {missingActive > 0 && <span className="text-warm">　体験価値が空の行が{missingActive}行。</span>}
             {confirmed > 0 && <span className="text-navy">　確定 {confirmed}組。</span>}
             {aiPending > 0 && <span className="text-ink-3">　ほかに、AIが下書きした組（体験価値だけAIが書いた行も含みます）が{aiPending}組あります（承認・確定するまで組の数には入りません。<span data-admin-only>保留の組は「戻す」から</span><span data-member-only>承認・確定と、保留の組を戻す操作は、御社の担当者（主担当）が行います</span>）。</span>}
