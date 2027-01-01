@@ -14,7 +14,9 @@ const THINKING_ROOM = 8000;
 /** Loads the active system prompt for a key from method_prompts (server only). */
 export async function loadPrompt(key: string): Promise<string> {
   const admin = createAdminClient();
-  const { data } = await admin.from("method_prompts").select("body").eq("key", key).eq("is_active", true).order("version", { ascending: false }).limit(1).maybeSingle(); // 版の入れ替え中に有効が2つあっても、新しい版を使う
+  const { data, error } = await admin.from("method_prompts").select("body").eq("key", key).eq("is_active", true).order("version", { ascending: false }).limit(1).maybeSingle(); // 版の入れ替え中に有効が2つあっても、新しい版を使う
+  // 読めなかったときは、指示が無いものとして進めない（指示なしでAIに頼むと、問いとずれた答えが下書きとして入るため）。失敗にして、もう一度試してもらう
+  if (error) { console.error("loadPrompt", key, error.code); throw new Error("AIへの指示を読み込めませんでした。少し待って、もう一度お試しください"); }
   return data?.body ?? "";
 }
 
