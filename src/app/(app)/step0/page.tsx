@@ -173,7 +173,7 @@ export default async function Page() {
         )}
       </section>
 
-      <section className="mt-16">
+      <section id="profile" className="mt-16 scroll-mt-20 md:scroll-mt-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="serif text-[22px]">御社の説明</h2>

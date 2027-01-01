@@ -79,6 +79,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const step = step0Ready
     ? await loadNowStep(supabase, company.id, company.status, rows)
     : { key: "step0", title: "会社資料を上げる", body: "まず、会社案内やWebサイトを登録するか、御社の説明を入れてください。AIはここを土台に下書きを作るので、空のままでは次の段階（提供価値の書き出し）が開きません。" };
+  // STEP 0 の画面は長い（スマホでは資料の登録欄だけで3画面分ある）ので、ボタンは、案内した欄のある場所を直接開く
+  let at = "";
   // 資料は無いが下書きはある（適合診断の記録から作ったとき）：足りないのは資料ではなく承認なので、そちらを案内する
   const waitingItems = !step0Ready && company.status !== "grace" ? await countWaitingItems(supabase, company.id) : { a: 0, b: 0 };
   if (waitingItems.a > 0 || waitingItems.b > 0) {
@@ -87,6 +89,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       : waitingItems.a > 0 ? "項目ごとに読んで、合っていれば「承認」、違うところは「直す」を選んでください。1項目以上承認するか直すと、次の段階へ進む準備が整います。"
       : "読んで、よければ「この回答にする」を選んでください。1問以上選ぶと、次の段階へ進む準備が整います。";
     step.title = waitingItems.a > 0 ? "御社の説明を確かめる" : isMember(profile) ? "御社への問いに答える" : "メンバーの回答を確かめる";
+    at = waitingItems.a > 0 ? "#profile" : "#questions";
     step.body = `${what}${how}会社案内やWebサイトも登録すると、AIの下書きの材料が増えます。`;
   }
   // STEP 2・STEP 6 を終えて面談（確認セッション①・②）を待つ会社に、済んだ作業を「いま進めること」として出し続けない。
@@ -122,7 +125,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       const bLeft = bDefs.filter((d) => bState(d.key) === "left").length;
       const bWaiting = bDefs.filter((d) => bState(d.key) === "waiting").length;
       // 承認・回答済みの項目に、メンバーが出した修正案（STEP 0 の画面に「担当者の承認待ち」と出ているもの）
-      const fixes = PROFILE_ITEMS.filter((d) => !d.fixed && itemNow(d, (pi ?? []).find((i) => i.key === d.key)).pending).length;
+      const fixDefs = PROFILE_ITEMS.filter((d) => !d.fixed && itemNow(d, (pi ?? []).find((i) => i.key === d.key)).pending);
+      const fixes = fixDefs.length;
+      const onlyB = fixDefs.every((d) => d.group === "B"); // 修正案が「御社にお聞きしたいこと」の答えにだけある
       const seen = (pi ?? []).some((i) => ["approved", "fixed", "held"].includes(i.status));
       // AIが一度でも下書きを作ったか（STEP 0 の画面と同じ見方：空の行があるか、御社が書いた文でない行があるか）
       const drafted = (pi ?? []).some((i) => i.status === "empty" || i.source !== "御社が書いた文");
@@ -130,20 +135,20 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         // まだAIの下書きが無い。資料があれば「下書きを作る」を案内し、無ければ従来の「会社資料を上げる」のまま
         const { count: docCount } = await supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id);
         if ((docCount ?? 0) > 0) {
-          step.title = "御社の説明の下書きを作る";
+          step.title = "御社の説明の下書きを作る"; at = "#profile";
           step.body = "資料の登録ができました。次は、STEP 0 の「御社の説明」にある「資料から下書きを作る」を押してください。AIが資料を読んで下書きを作るので、それを直すところから始まります。";
         }
       } else if (waiting > 0) {
-        step.title = "御社の説明を確かめる";
+        step.title = "御社の説明を確かめる"; at = "#profile";
         step.body = `STEP 0 の「御社の説明」に、確認待ちの下書きが${waiting}項目あります。項目ごとに読んで、${isMember(profile) ? "違うところは「直す」から修正案を出せます（承認は主担当の方が行います）。" : "合っていれば「承認」、違うところは「直す」を選んでください。"}`;
       } else if (fixes > 0 && !isMember(profile)) {
-        step.title = "メンバーの修正案を確かめる";
-        step.body = `STEP 0 の「御社の説明」に、メンバーの修正案・回答が${fixes + bWaiting}項目、承認待ちです。使うときは「この案に直す」（問いへの答えは「この回答にする」）、いまの文を残すときは「見送る」を選んでください。`;
+        step.title = "メンバーの修正案を確かめる"; at = onlyB ? "#questions" : "#profile";
+        step.body = `STEP 0 の「${onlyB ? "御社にお聞きしたいこと" : "御社の説明"}」に、メンバーの修正案・回答が${fixes + bWaiting}項目、承認待ちです。使うときは「この案に直す」（問いへの答えは「この回答にする」）、いまの文を残すときは「見送る」を選んでください。`;
       } else if (seen && bLeft > 0) {
-        step.title = "御社への問いに答える";
+        step.title = "御社への問いに答える"; at = "#questions";
         step.body = `STEP 0 の「御社にお聞きしたいこと」に、まだ答えていない問いが${bLeft}問あります。分かる範囲で、御社の言葉で答えてください。キックオフ面談のあと、ベレネッツが次のステップ（STEP 1）を開きます。`;
       } else if (seen && bWaiting > 0 && !isMember(profile)) {
-        step.title = "メンバーの回答を確かめる";
+        step.title = "メンバーの回答を確かめる"; at = "#questions";
         step.body = `STEP 0 の「御社にお聞きしたいこと」に、メンバーの回答が${bWaiting}問、承認待ちです。読んで、よければ「この回答にする」を選んでください。`;
       } else if (seen) {
         step.title = "御社の説明を見直す";
@@ -191,7 +196,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <h2 className="serif text-[22px] mt-1">{step.title}</h2>
         <p className="text-ink-2 mt-2 max-w-[40em] leading-relaxed">{step.body}</p>
         {stage && !NOT_READY.has(stage.key) && (
-          <Link href={stage.href} className="btn-primary inline-block mt-6">
+          <Link href={`${stage.href}${at}`} className="btn-primary inline-block mt-6">
             {step.title} →
           </Link>
         )}
