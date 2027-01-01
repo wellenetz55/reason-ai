@@ -23,16 +23,18 @@ export default async function SealsAdmin({ params, searchParams }: PageProps<"/a
   const err = typeof sp?.error === "string" ? sp.error : null;
   const notice = typeof sp?.notice === "string" ? sp.notice : null;
   const { supabase } = await requireOperator();
-  const [{ data: c }, { data: locks }, { data: top }] = await Promise.all([
+  const [{ data: c }, { data: locks, error: locksErr }, { data: top, error: topErr }] = await Promise.all([
     supabase.from("companies").select("id, name, status").eq("id", companyId).maybeSingle(),
     supabase.from("sheet_locks").select("id, session, locked_at, is_provisional, columns").eq("company_id", companyId),
     supabase.from("sheet_rows").select("id, seq, value_raw, because_phrase, because_tag, rank").eq("company_id", companyId).eq("status", "active").eq("rank", 1).maybeSingle(),
   ]);
   if (!c) notFound();
+  // 読めなかっただけのときに「まだ封をしていません」と出さない（画面の読み込み直しを案内する error.tsx を出す）
+  if (locksErr) throw new Error("sheet_locks.select failed: " + locksErr.code);
   const lockIds = (locks ?? []).map((l) => l.id);
-  const [{ data: liveHist }, { data: topBrakes }, { data: oldHist }] = await Promise.all([
-    lockIds.length ? createAdminClient().from("sheet_lock_history").select("id, lock_id, row_id, column_key, before_text, after_text, reason, changed_at").in("lock_id", lockIds).order("changed_at", { ascending: false }).limit(50) : Promise.resolve({ data: [] as { id: string; lock_id: string; row_id: string | null; column_key: string; before_text: string | null; after_text: string | null; reason: string | null; changed_at: string }[] }),
-    top ? supabase.from("brakes").select("because_tag, counter_message").eq("row_id", top.id).eq("status", "active") : Promise.resolve({ data: [] as { because_tag: string; counter_message: string | null }[] }),
+  const [{ data: liveHist, error: liveErr }, { data: topBrakes, error: topBrakesErr }, { data: oldHist }] = await Promise.all([
+    lockIds.length ? createAdminClient().from("sheet_lock_history").select("id, lock_id, row_id, column_key, before_text, after_text, reason, changed_at").in("lock_id", lockIds).order("changed_at", { ascending: false }).limit(50) : Promise.resolve({ error: null, data: [] as { id: string; lock_id: string; row_id: string | null; column_key: string; before_text: string | null; after_text: string | null; reason: string | null; changed_at: string }[] }),
+    top ? supabase.from("brakes").select("because_tag, counter_message").eq("row_id", top.id).eq("status", "active") : Promise.resolve({ error: null, data: [] as { because_tag: string; counter_message: string | null }[] }),
     // 解いた封の記録（SQL 0052 で残るようになった。実行前は列が無く、何も出ない）
     createAdminClient().from("sheet_lock_history").select("id, lock_id, row_id, column_key, before_text, after_text, reason, changed_at, session").eq("company_id", companyId).is("lock_id", null).order("changed_at", { ascending: false }).limit(50),
   ]);
@@ -69,10 +71,13 @@ export default async function SealsAdmin({ params, searchParams }: PageProps<"/a
               <p className="text-[11px] text-ink-3 mt-0.5">列：{s.columns.map((k) => COLUMN_LABEL[k] ?? k).join("・")}</p>
               {s.key === "s2" && (
                 top ? (
-                  topFacts === 0
+                  topBrakesErr
+                    ? <p className="mt-2 text-[13px] text-warm">1位の組（No.{top.seq}「{top.value_raw}」）の答えを読み込めず、根拠が「事実」のものがあるか確かめられませんでした。少し待って、画面を読み込み直してください。</p>
+                    : topFacts === 0
                     ? <p className="mt-2 text-[13px] text-warm font-semibold">注意：1位の組（No.{top.seq}「{top.value_raw}」）には、根拠が「事実」の「なぜなら」・答えが1件もありません。このまま1位として封をしてよいか、確かめてください。</p>
                     : <p className="mt-2 text-[12px] text-ink-3">1位の組：No.{top.seq}「{top.value_raw}」（根拠が事実の主張 {topFacts}件）</p>
-                ) : <p className="mt-2 text-[13px] text-warm">1位の組がまだ確定していません（「選ばれる理由を見極める」で順位を確定してから封をしてください）。</p>
+                ) : topErr ? <p className="mt-2 text-[13px] text-warm">1位の組を確かめられませんでした。少し待って画面を読み込み直し、1位の組が出てから封をしてください（続くときは、1位が2組以上ないか「選ばれる理由を見極める」で確かめてください）。</p>
+                  : <p className="mt-2 text-[13px] text-warm">1位の組がまだ確定していません（「選ばれる理由を見極める」で順位を確定してから封をしてください）。</p>
               )}
               <div className="mt-3 flex flex-wrap gap-3 items-center">
                 <form action={sealSession}>
@@ -94,7 +99,8 @@ export default async function SealsAdmin({ params, searchParams }: PageProps<"/a
 
       <section className="mt-12 max-w-[1100px]">
         <h2 className="serif text-[18px]">封をした列の変更の記録（新しい順・最大50件）</h2>
-        {(hist ?? []).length === 0 ? <p className="text-sm text-ink-3 mt-3">まだありません。</p> : (
+        {liveErr && <p role="alert" className="mt-3 text-[13px] text-warm">いまの封についた変更の記録を読み込めませんでした。少し待って、画面を読み込み直してください。</p>}
+        {(hist ?? []).length === 0 ? liveErr ? null : <p className="text-sm text-ink-3 mt-3">まだありません。</p> : (
           <ul className="mt-3 divide-y divide-hair text-[13px]">
             {(hist ?? []).map((h) => (
               <li key={h.id} className="py-3">
