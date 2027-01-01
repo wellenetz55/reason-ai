@@ -35,6 +35,11 @@ function Mark({ text }: { text: string | null }) {
   return <>{text.split(re).map((p, i) => (words.includes(p) ? <mark key={i} className="bg-hypo/20 text-ink rounded-sm px-0.5">{p}</mark> : <span key={i}>{p}</span>))}</>;
 }
 
+/** 体験価値が空のままの行か（提供価値だけでは「組」に数えない） */
+const noExp = (r: Row) => !r.experience_value_v1?.trim();
+/** 体験価値が空の行が、このまま決めても組の数に入らないことと、書ける場所（STEP 1）を知らせる */
+const NoExpNote = () => <span className="block text-[12px] text-warm mt-0.5">体験価値（だから、お客様は…）が空です。空のままでは、組の数に入りません。<span data-edit>STEP 1 の一覧にあるこの組の「直す」から書けます。</span></span>;
+
 /** 決めた・外したあとに画面の下へ出す文（組が一覧から消え、次の組が同じ場所に入るため、何が起きたか分かるように番号で言う） */
 const DONE = {
   accept: (n: number) => `No.${n} を決めました。下の「決めた組」に移しました（そこから見直せます）。`,
@@ -122,7 +127,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {decided.map(({ r, d }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}{aiDraft(r) === "exp" && <span className="block text-[12px] text-verify mt-0.5">体験価値は、まだ確定していないAIの下書きです。<span data-edit>STEP 1 の一覧で、<span data-admin-only>この組を「確定」するか、直して確定すると、御社の組として数に入ります。</span><span data-member-only>御社の担当者（主担当）が「確定」すると、組の数に入ります。</span></span></span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}{noExp(r) && <NoExpNote />}{aiDraft(r) === "exp" && <span className="block text-[12px] text-verify mt-0.5">体験価値は、まだ確定していないAIの下書きです。<span data-edit>STEP 1 の一覧で、<span data-admin-only>この組を「確定」するか、直して確定すると、御社の組として数に入ります。</span><span data-member-only>御社の担当者（主担当）が「確定」すると、組の数に入ります。</span></span></span>}{findBlank(r.value_raw, r.experience_value_v1) && <span className="block text-[12px] text-warm mt-0.5">「{findBlank(r.value_raw, r.experience_value_v1)}」の空欄が残っています。<span data-edit>御社の数字や言葉には、STEP 1 の一覧にあるこの組の「直す」から書き換えられます。</span></span>}</span>
             <span className="text-[11px] text-ink-3 whitespace-nowrap">{decidedLabel(r, d!)}</span>
             <ResultForm adminOnly done={DONE.reopen(r.seq)} action={reopenDiagnosis}><input type="hidden" name="row_id" value={r.id} /><button className="btn-text text-xs" type="submit">もう一度見直す</button></ResultForm>
           </li>
@@ -165,12 +170,12 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         <span className="text-[12px] text-on-accent/85 shrink-0">▼ 開く／閉じる</span>
       </summary>
       {/* ボタンを押すと何が起きるか・押さなくてもよいことを、ボタンのそばに書く（閲覧のみのときはボタンが出ないので、ボタンの説明も出さない） */}
-      <p className="px-5 pt-3 bg-paper text-[12px] text-ink-3 leading-relaxed">ここにある組は、何もしなくて構いません。<span data-admin-only data-edit>「このままでよい」を押すと、いまの文のまま「決めた組」に移ります（そこから「もう一度見直す」で戻せます）。「保留」は、いったん脇に置きます（この画面からは外れ、STEP 1 の一覧に「保留」として残ります）。「保留」のボタンは、確認セッションで封をした組には出ません。</span></p>
+      <p className="px-5 pt-3 bg-paper text-[12px] text-ink-3 leading-relaxed">ここにある組は、何もしなくて構いません{aiOkRows.some((x) => noExp(x.r)) ? "（体験価値が空の組を除きます）" : ""}。<span data-admin-only data-edit>「このままでよい」を押すと、いまの文のまま「決めた組」に移ります（そこから「もう一度見直す」で戻せます）。「保留」は、いったん脇に置きます（この画面からは外れ、STEP 1 の一覧に「保留」として残ります）。「保留」のボタンは、確認セッションで封をした組には出ません。</span></p>
       <ul className="px-5 py-2 divide-y divide-hair bg-paper">
         {aiOkRows.map(({ r, dict, concrete }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}{noExp(r) && <NoExpNote />}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
             <span className="flex gap-1">
               <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className="btn-text text-xs" type="submit">このままでよい</button></ResultForm>
               {!r.sealed && <ResultForm done={DONE.hold(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className="btn-text text-xs" type="submit">保留</button></ResultForm>}
@@ -182,8 +187,10 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
   );
 
   // 印がつかず、どの一覧・どの枠にも出ない組（レビューの記録はあり、まだ決めておらず、言い直し案も無い）。数と居場所を知らせる（書いた組が消えたように見えないように）
-  const quiet = flagged.filter((x) => x.d && x.d.resolved == null && !x.d.suggestion_value && !x.show && !x.okShow && !x.d.edited).length;
-  const quietNote = quiet > 0 && <p className="mt-6 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">印がつかなかった組が <span className="num font-semibold text-ink">{quiet}</span> 組あります。この画面の一覧には出ませんが、消えてはいません（文は STEP 1 の一覧で見られます）。これらの組は、何もしなくて構いません。</p>;
+  const quietRows = flagged.filter((x) => x.d && x.d.resolved == null && !x.d.suggestion_value && !x.show && !x.okShow && !x.d.edited);
+  const quiet = quietRows.length;
+  const quietNoExp = quietRows.filter((x) => noExp(x.r)).map((x) => `No.${x.r.seq}`).join("・");
+  const quietNote = quiet > 0 && <p className="mt-6 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 leading-relaxed max-w-[40em]">印がつかなかった組が <span className="num font-semibold text-ink">{quiet}</span> 組あります。この画面の一覧には出ませんが、消えてはいません（文は STEP 1 の一覧で見られます）。{quietNoExp ? <>このうち {quietNoExp} は体験価値（だから、お客様は…）が空で、組の数に入りません。<span data-edit>STEP 1 の一覧にあるその組の「直す」から書けます。</span>{quietRows.some((x) => !noExp(x.r)) && "ほかの組は、何もしなくて構いません。"}</> : "これらの組は、何もしなくて構いません。"}</p>;
 
   if (flaggedList.length === 0) return <><p className="text-sm text-ink-2 mt-3">{unreviewed > 0 ? (rows.some((r) => dmap.has(r.id)) ? "いま決める組はありません。" : `いま決める組はありません。AIのレビューがまだの組が ${unreviewed} 組あります。上のボタンでAIにレビューを頼んでください。`) : "言い直しが必要な組はありません。"}</p>{quietNote}{aiOkBlock}{decidedBlock}{droppedBlock}</>;
   return (
@@ -199,6 +206,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
             <div className="flex-1 min-w-0">
               <p className="serif text-[16px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span><Mark text={valueBody(r.value_raw)} />{r.sealed && <span className="ml-2 align-middle"><SealBadge label={r.sealed} /></span>}</p>
               {r.experience_value_v1 && <p className="text-[15px] leading-snug mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span><Mark text={experienceBody(r.experience_value_v1)} /></p>}
+              {noExp(r) && !edits.isOpen(r.id) && <p className="text-[13px] leading-relaxed mt-0.5 text-warm">体験価値（だから、お客様は…）が空です。空のままでは、組の数に入りません。<span data-admin-only data-edit>下の「一部自社で直す」で書いて決めると、1組になります。</span><span data-member-only data-edit>STEP 1 の一覧にあるこの組の「直す」から書けます。</span></p>}
               <p className="text-[12px] mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
                 {dict.length > 0 && <span className="text-warm font-semibold">どの会社でも言える語：{[...new Set(dict)].join("・")}</span>}
                 {!concrete && <span className="text-warm font-semibold">数字・固有名詞がない</span>}
