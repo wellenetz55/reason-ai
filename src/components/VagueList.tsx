@@ -9,6 +9,7 @@ import { ResultForm, LostText, showResultNotice, showDoneNotice } from "@/compon
 import { MAX, cut, nl } from "@/lib/limits";
 import { Blanks } from "@/components/Blanks";
 import { callAction } from "@/lib/callAction";
+import { GrowText } from "@/components/GrowText";
 
 /** AIのふわっと度（1〜3）の言葉。0 は印なし */
 const VAGUE_LABEL: Record<number, string> = { 1: "少しふわっとしている", 2: "ふわっとしている", 3: "どの会社でも言える言葉" };
@@ -56,9 +57,9 @@ function EditFields({ r, initial, rev, now }: { r: Row; /** 開いたときに�
       <input type="hidden" name="base_v" value={base.v} /><input type="hidden" name="base_e" value={base.e} />
       <LostText rev={rev} text={`御社は ${draft.v}${draft.e.trim() ? `　だから、お客様は ${draft.e}` : ""}`} />
       <p className="text-[11px] text-ink-3 mt-1">御社は</p>
-      <textarea name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={draft.v} onChange={(e) => setDraft((x) => ({ ...x, v: e.target.value }))} rows={2} required maxLength={500} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "提供価値を書いてください（空のままでは決定できません）")} className="w-full border-b hairline py-1 text-sm bg-transparent" />
+      <GrowText multiline name="after" data-sealed data-seal-base={r.value_raw ?? ""} value={draft.v} onChange={(e) => setDraft((x) => ({ ...x, v: e.target.value }))} rows={2} required maxLength={500} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "提供価値を書いてください（空のままでは決定できません）")} className="w-full border-b hairline py-1 text-sm bg-transparent" />
       <p className="text-[11px] text-ink-3 mt-2">だから、お客様は</p>
-      <textarea name="after_experience" data-sealed data-seal-empty-keeps data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={draft.e} onChange={(e) => setDraft((x) => ({ ...x, e: e.target.value }))} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" placeholder="…と感じることができる" />
+      <GrowText multiline name="after_experience" data-sealed data-seal-empty-keeps data-seal-base={r.experience_value_v1 || r.experience_value || ""} value={draft.e} onChange={(e) => setDraft((x) => ({ ...x, e: e.target.value }))} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-sm bg-transparent" placeholder="…と感じることができる" />
       {findBlank(draft.v, draft.e) && <p className="text-[12px] text-warm mt-1 leading-relaxed">「{findBlank(draft.v, draft.e)}」の空欄が残っています。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
       <p className="text-[11px] text-ink-3 mt-1">それぞれ500字まで</p>
     </>

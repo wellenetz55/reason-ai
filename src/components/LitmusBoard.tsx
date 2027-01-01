@@ -106,7 +106,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                   <label className="block text-[13px]"><span className="text-[11px] text-ink-3">大きさ（この組で動く金額か件数。例：年間○件・○万円）</span>
                     <GrowText name="magnitude_text" defaultValue={m?.magnitude_text ?? ""} maxLength={300} className="block w-full border-b hairline py-1 bg-transparent" /></label>
                   <label className="block text-[13px]"><span className="text-[11px] text-ink-3">手の入れ方のメモ（伸ばす・減らす・やめる・足す）</span>
-                    <textarea name="adjust_note" defaultValue={m?.zougenjofu ?? ""} rows={2} maxLength={500} className="w-full border-b hairline py-1 bg-transparent" /></label>
+                    <GrowText multiline name="adjust_note" defaultValue={m?.zougenjofu ?? ""} rows={2} maxLength={500} className="w-full border-b hairline py-1 bg-transparent" /></label>
                   {/* 7軸の途中まで付けた点数も封の対象（理由が無いと保存できない）なので、1軸でも付いていれば理由欄を出す */}
                   {r.sealedMarket && t && t.filled > 0 && <SealReason optional label={`${r.sealedMarket}で封をした点数です。点数を変えるときは、`} />}
                   <button className="btn-primary" type="submit">市場の評価を保存</button>

@@ -10,6 +10,7 @@ import { Blanks } from "@/components/Blanks";
 import { findBlank } from "@/lib/vague";
 import { nl } from "@/lib/limits";
 import { markOf } from "@/lib/editBase";
+import { GrowText } from "@/components/GrowText";
 
 type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value: string | null;
@@ -55,9 +56,9 @@ function EditFields({ r, rev, now }: { r: Row; /** 保存に失敗するたび�
       <input type="hidden" name="base_experience" value={base.experience} /><input type="hidden" name="base_because" value={base.because} />
       <input type="hidden" name="base_mark" value={markOf(base.tag, base.type, base.only)} />
       <label className="block"><span className="text-[11px] text-ink-3">だから、お客様は</span>
-        <textarea name="experience" data-sealed data-seal-base={r.experience_value ?? ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
+        <GrowText multiline name="experience" data-sealed data-seal-base={r.experience_value ?? ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full border-b hairline py-1 text-[15px]" /></label>
       <label className="block"><span className="text-[11px] text-ink-3">なぜなら</span>
-        <textarea name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} maxLength={500} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
+        <GrowText multiline name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} maxLength={500} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
       <p className="text-[11px] text-ink-3">それぞれ500字まで</p>
       {blank && <p className="text-[12px] text-warm leading-relaxed">「{blank}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
       <div className="flex flex-wrap gap-4 items-center text-[13px]">

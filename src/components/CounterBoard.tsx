@@ -8,6 +8,7 @@ import { decodeCounter } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { BRAKE_KINDS, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 import { hasHole, HOLE_SPLIT } from "@/lib/counter";
+import { GrowText } from "@/components/GrowText";
 
 export type CounterRow = { id: string; seq: number; value_raw: string | null; experience: string | null };
 export type CounterBrake = {
@@ -59,9 +60,9 @@ function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するた�
     <>
       <LostText rev={rev} text={`⑤ 先回りの答え：${c}${w.trim() ? `　⑥ なぜなら：${w}` : ""}`} />
       <label className="block"><span className="text-[11px] text-ink-3">⑤ 先回りの答え</span>
-        <textarea name="counter" data-sealed data-seal-base={b.counter_message ?? ""} value={c} onChange={(e) => setC(e.target.value)} rows={3} maxLength={500} required className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="お客様の言葉に、御社の言葉で答える（数字・条件・固有名詞を入れる）" /></label>
+        <GrowText multiline name="counter" data-sealed data-seal-base={b.counter_message ?? ""} value={c} onChange={(e) => setC(e.target.value)} rows={3} maxLength={500} required className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="お客様の言葉に、御社の言葉で答える（数字・条件・固有名詞を入れる）" /></label>
       <label className="block"><span className="text-[11px] text-ink-3">⑥ なぜなら</span>
-        <textarea name="because" data-sealed data-seal-base={b.because ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="その答えが本当だと言える根拠（手順・体制・数字・資格・保証・実績）" /></label>
+        <GrowText multiline name="because" data-sealed data-seal-base={b.because ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="その答えが本当だと言える根拠（手順・体制・数字・資格・保証・実績）" /></label>
       <p className="text-[11px] text-ink-3">それぞれ500字まで</p>
       <select key={rev} name="tag" data-sealed={b.because_tag === "fact" ? "" : undefined} data-seal-base={b.because_tag ?? "hypothesis"} defaultValue={t} onChange={(e) => setT(e.target.value)} className="border-b hairline py-1 text-[13px] bg-transparent">
         <option value="fact">事実（確認済み）</option><option value="verify">要確認（数字・条件を確かめたい）</option><option value="hypothesis">仮説（根拠なし）</option>

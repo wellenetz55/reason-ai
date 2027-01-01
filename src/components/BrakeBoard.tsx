@@ -8,6 +8,7 @@ import { ResultForm, LostText, showResultNotice } from "@/components/ResultForm"
 import { brakeMark } from "@/lib/editBase";
 import { nl } from "@/lib/limits";
 import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
+import { GrowText } from "@/components/GrowText";
 
 export type BrakeRow = { id: string; seq: number; value_raw: string | null; experience: string | null };
 export type Brake = { id: string; row_id: string; kind: string; customer_words: string | null; source_tag: string | null; evidence_tag: string; status: string; created_by: string; approved_at: string | null; sealed?: string | null };
@@ -44,7 +45,7 @@ function Fields({ words, source, tag, rev = 0, opened, now }: { words?: string; 
     <>
       {base && <><input type="hidden" name="base" value={base.words} /><input type="hidden" name="base_mark" value={brakeMark(base.source, base.tag)} /></>}
       <LostText rev={rev} text={`お客様の心の声：${w}`} />
-      <textarea name="words" data-sealed data-seal-base={words ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} required maxLength={400} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "お客様の心の声を入力してください（空白だけでは保存できません）")} placeholder="お客様の心の声（例：本当にうちの規模でも同じ結果が出るのか）" className="w-full border-b hairline py-1 text-[14px] bg-transparent" />
+      <GrowText multiline name="words" data-sealed data-seal-base={words ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} required maxLength={400} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "お客様の心の声を入力してください（空白だけでは保存できません）")} placeholder="お客様の心の声（例：本当にうちの規模でも同じ結果が出るのか）" className="w-full border-b hairline py-1 text-[14px] bg-transparent" />
       <div className="flex flex-wrap gap-3 items-center text-[12px] mt-2">
         <select key={`s${rev}`} name="source" defaultValue={s} onChange={(e) => setS(e.target.value)} className="border-b hairline py-1 bg-transparent">
           {BRAKE_SOURCES.filter((x) => x.key !== "ai").map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}

@@ -9,6 +9,7 @@ import { Blanks } from "@/components/Blanks";
 import { findBlank } from "@/lib/vague";
 import { nl } from "@/lib/limits";
 import { forWhom } from "@/lib/forWhom";
+import { GrowText } from "@/components/GrowText";
 
 type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value?: string | null; target: string | null; one_liner: string | null;
@@ -79,9 +80,9 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               <input type="hidden" name="base" value={base.v} /><input type="hidden" name="base_experience" value={base.e} />
               <DwellField since={shownAt} />
               <label className="block text-[11px] text-ink-3">御社は</label>
-              <textarea name="after" data-sealed data-seal-base={row.value_raw ?? ""} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={500} className="serif w-full text-[18px] leading-snug border-b hairline" />
+              <GrowText multiline name="after" data-sealed data-seal-base={row.value_raw ?? ""} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={500} className="serif w-full text-[18px] leading-snug border-b hairline" />
               <label className="block text-[11px] text-ink-3 mt-3">だから、お客様は</label>
-              <textarea name="after_experience" data-sealed data-seal-base={row.experience_value_v1 || row.experience_value || ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full text-[16px] leading-snug border-b hairline" />
+              <GrowText multiline name="after_experience" data-sealed data-seal-base={row.experience_value_v1 || row.experience_value || ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full text-[16px] leading-snug border-b hairline" />
               <p className="mt-1 text-[11px] text-ink-3">それぞれ500字まで</p>
               {editBlank && <p className="mt-2 text-[12px] text-warm leading-relaxed">「{editBlank}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
               {row.sealed && <SealReason />}

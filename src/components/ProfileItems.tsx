@@ -4,6 +4,7 @@ import { PROFILE_ITEMS, STATUS_LABEL_ITEM, itemNow } from "@/lib/profileItems";
 import { nl } from "@/lib/limits";
 import { callAction } from "@/lib/callAction";
 import { useEdits } from "@/lib/useEdits";
+import { GrowText } from "@/components/GrowText";
 
 type Now = { text: string; pending: string };
 type Item = { key: string; draft: string | null; value: string | null; status: string; tag: string | null; source: string | null };
@@ -20,7 +21,7 @@ function AfterField({ initial, placeholder, opened, now, rev }: { initial: strin
     setSeen(rev);
     if (now) { if (nl(text) === nl(base.text)) setText(now.text); setBase(now); }
   }
-  return <><BaseFields now={base} /><input type="hidden" name="editing" value="1" /><textarea name="after" value={text} onChange={(e) => setText(e.target.value)} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder={placeholder} /></>;
+  return <><BaseFields now={base} /><input type="hidden" name="editing" value="1" /><GrowText multiline name="after" value={text} onChange={(e) => setText(e.target.value)} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder={placeholder} /></>;
 }
 
 /** 見ていた内容。サーバで、別の画面で変わっていないかを確かめる */

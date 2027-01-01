@@ -43,7 +43,7 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
         <GrowText name="what" value={what} onChange={(e) => setWhat(e.target.value)} maxLength={100} className="block w-full border-b hairline py-1 bg-transparent" placeholder="例：納期を守っていること" /></label>
       <label className="block"><span className="text-[11px] text-ink-3">内容（お客様の言葉・数字・認定など。聞いたまま、書かれたままに）</span>
         {/* 空白・改行だけでは送らない（サーバは保存せず、押しても何も起きないように見えるため） */}
-        <textarea name="content" value={content} onChange={(e) => setContent(e.target.value)} required rows={3} maxLength={2000} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "証拠の内容を入力してください（空白だけでは足せません）")} className="w-full border-b hairline py-1 bg-transparent" /></label>
+        <GrowText multiline name="content" value={content} onChange={(e) => setContent(e.target.value)} required rows={3} maxLength={2000} onInput={(e) => e.currentTarget.setCustomValidity(e.currentTarget.value.trim() ? "" : "証拠の内容を入力してください（空白だけでは足せません）")} className="w-full border-b hairline py-1 bg-transparent" /></label>
       <div className="flex flex-wrap gap-4">
         <label><span className="text-[11px] text-ink-3 block">種類</span>
           <select key={`k${rev}`} name="kind" defaultValue={kind} onChange={(e) => setKind(e.target.value)} className="border-b hairline py-1 bg-transparent">
