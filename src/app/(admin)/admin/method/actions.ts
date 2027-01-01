@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { nl } from "@/lib/limits";
 
 /** プロンプトを新版として保存し、有効化（旧版は残る） */
 export async function savePrompt(formData: FormData) {
@@ -26,15 +27,24 @@ export async function savePrompt(formData: FormData) {
   redirect("/admin/method?notice=" + encodeURIComponent(`${key} を v${version} として保存し、有効にしました`));
 }
 
-export async function saveFixedText(formData: FormData) {
+/** 固定文・問いを保存する・消す。結果を返し、画面の下に知らせる（別の画面へ送ると、同じ画面のほかの欄の書きかけが消えるため） */
+export async function saveFixedText(formData: FormData): Promise<{ ok: boolean; error?: string; done?: string }> {
   await requireSuperAdmin();
   const key = String(formData.get("key") || "").trim();
-  const body = String(formData.get("body") || "").trim();
-  if (!key) return;
-  const admin = createAdminClient();
+  const body = nl(String(formData.get("body") || "")).trim();
   // 空の保存で消えないように、消すのは「消す」ボタン（delete=1）のときだけ
-  if (formData.get("delete") === "1") await admin.from("method_fixed_texts").delete().eq("key", key);
-  else if (!body) return;
-  else await admin.from("method_fixed_texts").upsert({ key, body, updated_at: new Date().toISOString() });
+  const del = formData.get("delete") === "1";
+  // できなかったときは画面を描き直さない（描き直しでも読めないと、欄ごと消えて書いた文が失われるため）。送信中の表示は ResultForm が戻す
+  if (!key) return { ok: false, error: "保存できませんでした。画面を読み込み直してください。" };
+  if (!del && !body) return { ok: false, error: "文が空なので、保存していません。消すときは「消す」を押してください。" };
+  const admin = createAdminClient();
+  const { error } = del
+    ? await admin.from("method_fixed_texts").delete().eq("key", key)
+    : await admin.from("method_fixed_texts").upsert({ key, body, updated_at: new Date().toISOString() });
+  if (error) {
+    console.error("saveFixedText", error.code);
+    return { ok: false, error: del ? `${key} を消せませんでした。少し待って、もう一度お試しください。` : `${key} を保存できませんでした。書いた文は欄に残しています。少し待って、もう一度お試しください。` };
+  }
   revalidatePath("/admin/method");
+  return { ok: true, done: del ? `${key} を消しました。` : `${key} を保存しました。` };
 }
