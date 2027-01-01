@@ -15,7 +15,7 @@ import { loadGateCtx } from "@/server/gates";
 import { requireCustomer } from "@/lib/session";
 import { runVagueCheck } from "./actions";
 import { fmtMeeting } from "@/lib/meetings";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastReviewNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { loadMeetingAfter } from "@/server/meetingNext";
 import { MeetingNextBlock } from "@/components/MeetingNext";
@@ -25,7 +25,7 @@ import { LoadFailed } from "@/components/LoadFailed";
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
 export default async function Page() {
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "merge")!, company.status)) return <ClosedStage stageKey="merge" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="merge" />;
   if (company.status === "week1_2") {
@@ -49,6 +49,8 @@ export default async function Page() {
   const meetingNote = meeting?.failed ? "" : meeting && !meeting.held && meeting.at ? `日程は ${fmtMeeting(meeting.at)} です。` : (meeting?.candidates.length ?? 0) > 1 ? "候補日が届いています。ホームで、御社の担当者（主担当）が1つ選んでください。" : meeting?.passed ? "予定の日時を過ぎました。" : undefined;
   const gate = stepGate("merge", ctx, meetingNote);
   const aiErr = await lastAiError(supabase, company.id, "vague_check.run");
+  // 押したあと何が起きたかを、ボタンのそばに出す（AIのエラーが出ているときは出さない）
+  const reviewed = aiErr ? null : await lastReviewNotice(supabase, company.id, user.id);
   // 「この組だけAIに頼む」の失敗（30分たったら出さない）
   const redraftErr = await lastAiError(supabase, company.id, "vague_check.redraft", { maxAgeMin: 30 });
   const seals = await loadSeals(supabase, company.id);
@@ -105,6 +107,7 @@ export default async function Page() {
           </div>
           {active.length > 0 && reviewable === 0 && <p className="text-[12px] text-ink-2 mt-2 max-w-[40em]">AIにレビューを頼める組は、いまありません（御社が決めた組と、AIが「このままで通用する」と判断した組は、もう一度レビューしません）。<span data-admin-only>AIの言い直し案が出ていた組は、下の「決めた組」で「もう一度見直す」を押すと、もう一度頼めます。</span></p>}
           <AiNotice message={aiErr} />
+          {reviewed && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{reviewed}</p>}
           {lastChecked && <p className="text-[12px] text-ink-3 mt-2 num">最終レビュー {fmtMeeting(lastChecked)}　未対応 {open} 組</p>}
           {dlist.length > 0 && unreviewed > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIがまだレビューしていない組が、{lastChecked ? "あと " : ""}<span className="num font-semibold">{unreviewed}</span> 組あります{lastChecked ? "（レビューは1回に30組までです。レビューのあとに STEP 1 で足した組も含みます）" : ""}。上の「{reviewLabel}」を押すと、{lastChecked ? "残りの組をレビューします" : "AIがレビューします（1回に30組まで）"}。すべての組のレビューが済み、まだ決めていない組をすべて決めると、次に進む案内が出ます。</p>}
           {editedOk > 0 && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">AIのレビューのあとで文が直され、AIがいまの文をまだ見ていない組が <span className="num font-semibold">{editedOk}</span> 組あります。<span data-edit>上の「{reviewLabel}」を押すと、いまの文をAIがレビューします。</span></p>}

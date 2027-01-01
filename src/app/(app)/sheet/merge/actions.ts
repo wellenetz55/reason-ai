@@ -116,7 +116,7 @@ export async function runVagueCheck() {
   }
   // AIが1組も返さなかった（空の配列・別のidだけ）ときは、成功にせず知らせる（押したのに何も起きない、を避ける）
   // AIは返したが、待つ間にすべて決められていた・直されていたときも、失敗とは出さない
-  if (upserts.length || returned) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run", payload: { n: upserts.length } });
+  if (upserts.length || returned) await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run", payload: { n: upserts.length, clear: upserts.filter((u) => u.vague_score === 0 && !u.suggestion_value).length, asked: targets.length, left: targets.filter((t) => ids.has(t.id) && !results.some((d) => d.id === t.id)).length } });
   else await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.run.error", payload: { msg: "empty_review" } });
   await notifyStep2Done(supabase, company.id, company.name, company.status, user.id);
   revalidatePath("/sheet/merge");

@@ -145,3 +145,22 @@ export async function lastBatchNotice(supabase: SupabaseClient, companyId: strin
   ].join("");
   return text || null;
 }
+
+/**
+ * STEP 2 で、いま自分が頼んだ「AIにレビューしてもらう」の結果を1行で返す（ボタンの近くは「最終レビュー」の時刻が変わるだけで、
+ * 問題なしとされた組は一覧のずっと下に出るため、待ったあと何が起きたか分からない。一部の組の結果が返らなかったことも分からない）。2分たったら出さない。
+ */
+export async function lastReviewNotice(supabase: SupabaseClient, companyId: string, userId: string): Promise<string | null> {
+  const since = new Date(Date.now() - 2 * 60_000).toISOString();
+  const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", "vague_check.run").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const p = (data?.payload ?? {}) as { n?: unknown; clear?: unknown; asked?: unknown; left?: unknown };
+  if (p.clear === undefined) return null; // この形で残す前の記録
+  const n = Number(p.n) || 0, clear = Number(p.clear) || 0, left = Number(p.left) || 0;
+  if (n === 0 && left === 0) return "AIのレビューは終わりましたが、待つ間に、頼んだ組が別の画面で決められたか、文が直されたため、結果は入れていません。";
+  return [
+    n > 0 ? `AIが${n}組をレビューしました。` : "",
+    n - clear > 0 ? `ふわっとした所があるとされたのは${n - clear}組です。下の一覧で、1組ずつ確かめてください。` : "",
+    clear > 0 ? `${n - clear > 0 ? "ほかの" : ""}${clear}組は、AIが「このままで通用する」と判断しました（何もしなくて構いません）。` : "",
+    left > 0 ? `今回AIに頼んだ${Number(p.asked) || left}組のうち${left}組は、結果が返りませんでした。もう一度ボタンを押すと、AIに頼み直せます。` : "",
+  ].join("") || null;
+}
