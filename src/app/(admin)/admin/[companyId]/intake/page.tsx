@@ -12,7 +12,7 @@ import { saveIntake } from "./actions";
 const OK: Record<string, string> = { saved: "保存しました。対象と聞き取りは、次のAI下書きから使われます。", saved_tr: "記録と書き起こしを保存しました。次のAI下書きから使われます。", removed: "記録を保存し、書き起こしを外しました。" };
 
 /** 「適合診断を始める」はAIを呼ぶので長めに */
-export const maxDuration = 180;
+export const maxDuration = 300; // 適合診断の下書き（資料・URLの読み込みを含む）が、途中で打ち切られないように
 
 export default async function IntakePage({ params, searchParams }: PageProps<"/admin/[companyId]/intake">) {
   const { companyId } = await params;
@@ -46,7 +46,7 @@ export default async function IntakePage({ params, searchParams }: PageProps<"/a
       {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
       {ok && <p className="mt-4 text-sm text-navy">{ok}</p>}
 
-      <form id="intake-form" action={saveIntake} data-busy-timeout="180000" className="mt-8 space-y-10 max-w-[880px]">
+      <form id="intake-form" action={saveIntake} data-busy-timeout="300000" className="mt-8 space-y-10 max-w-[880px]">
         <input type="hidden" name="company_id" value={c.id} />
 
         <section className="rounded-[var(--radius)] bg-paper-2 px-5 py-4">
