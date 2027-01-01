@@ -14,14 +14,14 @@ import { requireCustomer } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
 import { BRAKE_KINDS } from "@/lib/brakes";
 import { requestBrakeDrafts } from "./actions";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastBatchNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { LoadFailed } from "@/components/LoadFailed";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
 export default async function Page() {
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "brakes")!, company.status)) return <ClosedStage stageKey="brakes" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="brakes" />;
   const [{ data: rows, error: rowsErr }, { data: brakes, error: bErr }, ctx, fixed] = await Promise.all([
@@ -42,6 +42,7 @@ export default async function Page() {
   const rowsWith = new Set(activeB.map((b) => b.row_id));
   // AIに頼める組（提供価値が入っている組）で数える。ボタンの件数と実際に下書きされる組を合わせる
   const missing = list.filter((r) => r.value_raw && !rowsWith.has(r.id)).length;
+  const drafted = aiErr ? null : await lastBatchNotice(supabase, company.id, user.id, "brakes.draft", "組", missing); // 下書きが付いたことを、ボタンのそばに出す
   const kinds = new Set(activeB.map((b) => b.kind));
   const hasPublic = activeB.some((b) => b.source_tag === "public_voice");
 
@@ -81,6 +82,7 @@ export default async function Page() {
         </p>
         {hasPublic && <p className="mt-3 rounded-[var(--radius)] bg-warm-soft px-4 py-3 text-[13px] max-w-[44em]">出所が「公開の声（レビュー・コメント）」のブレーキがあります。原文はこのシートの中だけで使い、営業資料・Webなどの販促物に転載しないでください。</p>}
         <AiNotice message={aiErr} />
+        {drafted && <p role="status" className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{drafted}</p>}
         {missing > 0 && (
           <form action={requestBrakeDrafts} className="mt-4" data-busy-timeout="300000">
             <button className="btn-primary" type="submit">{missing > 6 ? `ブレーキが無い${missing}組のうち、まず6組にAIの下書きを付ける` : `ブレーキが無い${missing}組に、AIの下書きを付ける`}</button>

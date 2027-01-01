@@ -63,7 +63,7 @@ export async function requestBrakeDrafts() {
     revalidatePath("/sheet/brakes");
     return;
   }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "brakes.draft", payload: { rows: targets.length, n: inserts.length, skipped: skippedNow } });
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "brakes.draft", payload: { rows: targets.length, n: inserts.length, got: got.size, asked: targets.length, left: skippedNow.length, skipped: skippedNow } });
   revalidatePath("/sheet/brakes");
 }
 
