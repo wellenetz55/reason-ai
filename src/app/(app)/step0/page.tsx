@@ -177,7 +177,7 @@ export default async function Page() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="serif text-[22px]">御社の説明</h2>
-            <p className="text-sm text-ink-2 mt-1 max-w-[40em]">上の資料をAIが読んで下書きします。項目ごとに「直す／承認／保留」してください。一括承認はありません。</p>
+            <p className="text-sm text-ink-2 mt-1 max-w-[40em]">上の資料をAIが読んで下書きします。<span data-admin-only>項目ごとに「直す／承認／保留」してください。一括承認はありません。</span><span data-member-only>違うところは、項目ごとの「直す」から修正案を出せます。承認・保留は、御社の担当者（主担当）が行います。</span></p>
           </div>
           <form action={requestProfileDraft} data-busy-timeout="300000" data-busy-label="AIが資料を読んで下書きを作っています。数分かかることがあります。このままお待ちください…">
             <button className="btn-primary" type="submit" disabled={!docsErr && !docs?.length && !hasIntake}>{drafted ? "資料から下書きを作り直す" : "資料から下書きを作る"}</button>

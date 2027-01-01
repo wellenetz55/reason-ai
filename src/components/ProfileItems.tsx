@@ -71,7 +71,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
             <AfterField initial={shown ?? ""} {...baseOf(def)} />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             {errLine(def.key)}
-            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>
+            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit"><span data-admin-only>確定</span><span data-member-only>保存する（担当者の承認待ち）</span></button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>
           </form>
         ) : (
           <>
@@ -141,7 +141,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
             <AfterField initial={it?.value ?? (it?.source === "御社が書いた文" ? it?.draft ?? "" : "")} placeholder="御社の言葉で" {...baseOf(def)} />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             {errLine(def.key)}
-            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit">保存</button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>
+            <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit"><span data-admin-only>保存</span><span data-member-only>保存する（担当者の承認待ち）</span></button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>
           </form>
         ) : (
           <>
