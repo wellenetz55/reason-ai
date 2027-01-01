@@ -5,7 +5,7 @@ import { RowDetails } from "@/components/RowDetails";
 import { EVIDENCE_KINDS, KIND_SHORT, STRENGTH_LABEL, claimKey, claimRefOf } from "@/lib/evidence";
 import { EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 
-export type EvClaim = { ref: string; label: string; text: string; tag: string; brakeWords?: string };
+export type EvClaim = { ref: string; label: string; text: string; show: string; tag: string; brakeWords?: string };
 export type EvRow = { id: string; seq: number; rank: number | null; primary: boolean; value: string; experience: string | null; claims: EvClaim[] };
 export type Ev = { id: string; row_id: string; what: string | null; content: string; kind: string; source: string | null; strength: string | null; status: string; claim_ref: string | null; created_by: string; sealed?: boolean };
 
@@ -89,7 +89,7 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
                         return (
                           <li key={c.ref} className="text-[13px] leading-snug border-l-2 hairline pl-3">
                             <span className="text-[11px] text-ink-3">{c.label}{c.brakeWords ? `　ブレーキ「${c.brakeWords}」` : ""}</span>
-                            <span className="block">{c.text}</span>
+                            <span className="block">{c.show}</span>
                             <span className="text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
                               <span className={tagText[c.tag] ?? "text-hypo"}>{EVIDENCE_TAG_LABEL[c.tag] ?? c.tag}</span>
                               <span className="text-ink-3">証拠 {n}件</span>
@@ -124,7 +124,7 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
                 {/* 証拠を足す */}
                 <details className="rounded-[var(--radius)] border hairline">
                   <summary className="cursor-pointer px-4 py-2 text-[13px] text-navy font-semibold">＋ 証拠を足す</summary>
-                  <EvidenceAddForm rowId={r.id} claims={r.claims.map((c) => ({ ref: c.ref, label: c.label, text: c.text }))} />
+                  <EvidenceAddForm rowId={r.id} claims={r.claims.map((c) => ({ ref: c.ref, label: c.label, text: c.text, show: c.show }))} />
                 </details>
               </div>
             </RowDetails>

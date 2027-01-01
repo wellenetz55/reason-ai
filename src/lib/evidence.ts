@@ -1,3 +1,5 @@
+import { becauseBody } from "./because";
+
 /** STEP 7 の証拠の種類。強い順（実名の声 → 公開の声 → 第三者の数字・認定 → 自社の事実） */
 export const EVIDENCE_KINDS = [
   { key: "named_voice", label: "お客様の実名の声（許諾あり）", short: "実名の声", strength: "strong" },
@@ -28,16 +30,18 @@ export const claimKey = (ref: string, text: string) => `${ref}#${fingerprint(tex
 export const claimRefOf = (key: string | null) => (key ? key.split("#")[0] : null);
 
 /** 組の「裏づけたい主張」を作る（画面とAIの対象で同じものを使う）。STEP 5 のなぜなら＋STEP 4 の⑤⑥（答えか根拠のどちらかがあれば） */
-export type Claim = { ref: string; label: string; text: string; tag: string; brakeWords?: string };
+/** text は証拠の指紋の元なので、形を変えない（変えると、前につけた証拠が「書き直す前の文」への証拠になる）。画面に出すのは show */
+export type Claim = { ref: string; label: string; text: string; show: string; tag: string; brakeWords?: string };
 export function buildClaims(
   row: { because_phrase: string | null; because_tag?: string | null },
   brakes: { id: string; customer_words?: string | null; counter_message: string | null; because: string | null; because_tag?: string | null }[],
 ): Claim[] {
   return [
-    ...(row.because_phrase?.trim() ? [{ ref: "row", label: "なぜなら（STEP 5）", text: row.because_phrase, tag: row.because_tag ?? "hypothesis" }] : []),
+    ...(row.because_phrase?.trim() ? [{ ref: "row", label: "なぜなら（STEP 5）", text: row.because_phrase, show: becauseBody(row.because_phrase), tag: row.because_tag ?? "hypothesis" }] : []),
     ...brakes.filter((b) => b.counter_message?.trim() || b.because?.trim()).map((b) => ({
       ref: `brake:${b.id}`, label: "ブレーキへの答え（STEP 4）",
       text: [b.counter_message?.trim(), b.because?.trim() ? `なぜなら ${b.because.trim()}` : ""].filter(Boolean).join("　"),
+      show: [b.counter_message?.trim(), b.because?.trim() ? `なぜなら ${becauseBody(b.because.trim())}` : ""].filter(Boolean).join("　"),
       tag: b.because_tag ?? "hypothesis", brakeWords: b.customer_words ?? "",
     })),
   ];

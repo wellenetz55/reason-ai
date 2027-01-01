@@ -7,7 +7,7 @@ import { callAction } from "@/lib/callAction";
 import { showDoneNotice, showResultNotice } from "@/components/ResultForm";
 
 /** STEP 7：組ごとの「証拠を足す」フォーム */
-export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { ref: string; label: string; text: string }[] }) {
+export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { ref: string; label: string; text: string; show: string }[] }) {
   // 欄の中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文・選んだ値が消えないように。
   // select は、送信のたびに、そのときの値を初期値にして作り直す）
   const [what, setWhat] = useState("");
@@ -38,7 +38,7 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
       <input type="hidden" name="claim_key" value={seen ? claimKey(seen.ref, seen.text) : ""} />
       <label className="block"><span className="text-[11px] text-ink-3">どの「なぜなら」を裏づけるか</span>
         <select key={`c${rev}`} name="claim_ref" defaultValue={claimValue} onChange={(e) => setClaim(e.target.value)} className="block w-full border-b hairline py-1 bg-transparent">
-          {claims.map((c) => <option key={c.ref} value={c.ref}>{c.label}：{c.text.slice(0, 40)}{c.text.length > 40 ? "…" : ""}</option>)}
+          {claims.map((c) => <option key={c.ref} value={c.ref}>{c.label}：{c.show.slice(0, 40)}{c.show.length > 40 ? "…" : ""}</option>)}
           <option value="">その他（この組全体）</option>
         </select>
       </label>
