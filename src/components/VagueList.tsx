@@ -175,7 +175,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         {aiOkRows.map(({ r, dict, concrete }) => (
           <li key={r.id} className="py-2.5 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
             <span className="num text-xs text-ink-3 w-6 pt-0.5">{r.seq}</span>
-            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}{noExp(r) && <NoExpNote />}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞なし（AIは文脈から具体的と判断）" : ""}</span></span>
+            <span className="flex-1 min-w-[240px]"><span className="serif">{r.value_raw}</span>{r.experience_value_v1 && <span className="block text-ink-2 text-[13px]">だから、お客様は {experienceBody(r.experience_value_v1)}</span>}{noExp(r) && <NoExpNote />}<span className="block text-[11px] text-ink-3 mt-0.5">{dict.length > 0 ? `どの会社でも言える語：${[...new Set(dict)].join("・")}` : ""}{!concrete ? "　数字・固有名詞は見当たらない（AIは文脈から具体的と判断）" : ""}</span></span>
             <span className="flex gap-1">
               <ResultForm done={DONE.keep(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="keep" /><Base r={r} /><button className="btn-text text-xs" type="submit">このままでよい</button></ResultForm>
               {!r.sealed && <ResultForm done={DONE.hold(r.seq)} action={resolveDiagnosisWithResult}><input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="hold" /><Base r={r} /><button className="btn-text text-xs" type="submit">保留</button></ResultForm>}
@@ -209,7 +209,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
               {noExp(r) && !edits.isOpen(r.id) && <p className="text-[13px] leading-relaxed mt-0.5 text-warm">体験価値（だから、お客様は…）が空です。空のままでは、組の数に入りません。<span data-admin-only data-edit>下の「一部自社で直す」で書いて決めると、1組になります。</span><span data-member-only data-edit>STEP 1 の一覧にあるこの組の「直す」から書けます。</span></p>}
               <p className="text-[12px] mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
                 {dict.length > 0 && <span className="text-warm font-semibold">どの会社でも言える語：{[...new Set(dict)].join("・")}</span>}
-                {!concrete && <span className="text-warm font-semibold">数字・固有名詞がない</span>}
+                {!concrete && <span className="text-warm font-semibold">数字・固有名詞が見当たらない</span>}
                 {aiDraft(r) && <span className="text-verify">{aiDraft(r) === "all" ? "AIの下書き" : "体験価値はAIの下書き"}（STEP 1 で、まだ承認していない組です。ここで決めると、御社の組になります）</span>}
                 {stale && <span className="text-ink-2">一度決めたあと、見直すために戻した組です。下は、決める前にAIが出した案です。</span>}
                 {edited && <span className="text-ink-2">AIのレビューのあとで、この組の文が変わっています。{score >= 1 ? "AIの指摘は変わる前の文へのものなので、出していません。" : ""}{d?.suggestion_value ? "下は、変わる前の文にAIが出した案です。" : ""}</span>}

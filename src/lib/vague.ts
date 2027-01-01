@@ -16,10 +16,18 @@ export function findVague(text: string | null | undefined): string[] {
   return [...VAGUE_WORDS, ...PROMISE_ONLY].filter((w) => text.includes(w));
 }
 
-/** 数字・固有名詞らしきものが含まれるか（簡易） */
+/**
+ * 数字・固有名詞らしきものが含まれるか（簡易）。
+ * 「年・社・分」などの単位は、数（漢数字・「数」・「半」）のすぐ後ろにあるときだけ数える。
+ * 単位の字だけで数えると、「当社」「会社」「分かりやすい」「条件」まで数字・固有名詞ありになり、数字の無い組に印がつかない。
+ * （この部品は画面側でも読み込む。古い iPhone で画面ごと動かなくなるので、後読み (?<!…) は使わない）
+ */
+const KANJI_NUM = "〇一二三四五六七八九十百千万億数半";
+const CONCRETE = new RegExp(`[0-9０-９]|[A-Za-zＡ-Ｚａ-ｚ]{3,}|[％%㎡]|[${KANJI_NUM}](?:周|[カヵかケヶ箇]|余)?(?:年|回|件|名|社|分|時間|円|km|kg|m²)|元年|名古屋|大分(?:の|県|市)`);
+/** 「十分な説明」「不十分」の「十分」は数ではない（「三十分」「十分以内」は数） */
+const ENOUGH = new RegExp(`([${KANJI_NUM}]?)十分(?!以内|間(?!に合)|前(?!もって)|後|ほど|おき|ごと)`, "g");
 export function hasConcrete(text: string | null | undefined): boolean {
-  if (!text) return false;
-  return /[0-9０-９]|[A-Za-z]{3,}|％|%|年|回|件|名|社|分|時間|円|km|kg|m²|㎡/.test(text);
+  return !!text && CONCRETE.test(text.replace(ENOUGH, (m, n: string) => (n ? m : "・")));
 }
 
 /** AIの言い直し案に残る空欄（【要：実数】など）。材料に無い数字・名前をAIが作らず、御社に入れてもらう場所 */
