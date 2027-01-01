@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { filterOutputDeep } from "./outputFilter";
 import { loadPrinciples } from "./principles";
+import { cut } from "@/lib/limits";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
@@ -51,6 +52,12 @@ export async function complete(opts: {
   });
   const text = res.content.map((c) => (c.type === "text" ? c.text : "")).join("");
   return filterOutputDeep(text);
+}
+
+/** AIの返答の1項目を文にする。複数を並べて返したとき（["…","…"]）は改行でつなぐ（そのまま保存すると、記号ごとお客様の画面に出るため）。文でなければ空にする */
+export function aiText(v: unknown, max: number, sep = "\n"): string {
+  const s = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()).join(sep) : typeof v === "string" ? v : "";
+  return cut(s.trim(), max);
 }
 
 export function parseJson<T>(text: string): T | null {

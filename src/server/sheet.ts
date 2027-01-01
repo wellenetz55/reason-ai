@@ -1,8 +1,9 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { complete, parseJson } from "@/server/ai/client";
+import { aiText, complete, parseJson } from "@/server/ai/client";
 import { contextText } from "@/server/ai/context";
 import { forWhom } from "@/lib/forWhom";
+import { MAX } from "@/lib/limits";
 
 export { FACETS, type FacetKey } from "@/lib/facets";
 import { FACETS, type FacetKey } from "@/lib/facets";
@@ -70,7 +71,9 @@ experience（体験価値）: 主語はお客様、「〜と感じることが�
 「御社は value。だから、お客様は experience」と読んで自然であること。根拠がサマリーに無いものは source に "仮説" と書く。
 JSONのみで返す: [{"value":"...","experience":"...","target":"誰向けか","one_liner":"中学生に説明する一言","source":"サマリーのどこ / 仮説"}]`;
   const text = await complete({ promptKey: "diverge", user, maxTokens: 4000 }); // 長めの答えでも途中で切れない長さ（切れると1組も使えず、押し直しても同じになる）
-  return arrayOrThrow(parseJson<DraftRow[]>(text), "row_draft").filter((d) => d && typeof d === "object" && typeof (d as { value?: unknown }).value === "string");
+  return arrayOrThrow(parseJson<DraftRow[]>(text), "row_draft").filter((d) => d && typeof d === "object" && typeof (d as { value?: unknown }).value === "string")
+    // 「誰向け」などを並べて返したとき（["…","…"]）も、記号のまま画面に出さず、長すぎて保存できないことも起こさない
+    .map((d) => ({ ...d, target: aiText(d.target, MAX.target, "、") || undefined, one_liner: aiText(d.one_liner, MAX.value, "、") || undefined, source: aiText(d.source, 300, "、") || undefined }));
 }
 
 /** 体験価値が空の行に、「だから、お客様は〜と感じることができる」の下書きを付ける */

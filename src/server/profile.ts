@@ -1,9 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { complete, parseJson, loadFixedText } from "@/server/ai/client";
+import { aiText, complete, parseJson, loadFixedText } from "@/server/ai/client";
 import { ensureDocTexts, extractCompanyDocs } from "@/server/extract";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
-import { q } from "@/lib/limits";
+import { MAX, q } from "@/lib/limits";
 import { joinDocs, shareLimit } from "@/server/ai/context";
 import { loadIntakeContext, targetRule } from "@/server/intake";
 import { loadMeetingContext } from "@/server/meetingRecords";
@@ -62,7 +62,13 @@ ${corpus}
 
 JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"資料1 会社概要"}, ...]`;
   const text = await complete({ promptKey: "step0_summary", user, maxTokens: 8000 }); // 14項目を4文ずつ書いても途中で切れない長さ（切れると1項目も使えず、押し直しても同じになる）
-  const items = arrayOrThrow(parseJson<DraftItem[]>(text), "profile_draft").filter((x) => x && typeof x.key === "string" && PROFILE_ITEMS.some((i) => i.key === x.key && !i.fixed));
+  // 同じ項目を2回返したときは1つにまとめる（2つのまま保存すると、全項目の保存が失敗する）。先に出た文のあるほうを使う
+  const byKey = new Map<string, DraftItem>();
+  for (const x of arrayOrThrow(parseJson<DraftItem[]>(text), "profile_draft")) {
+    if (!x || typeof x.key !== "string" || !PROFILE_ITEMS.some((i) => i.key === x.key && !i.fixed) || byKey.get(x.key)?.draft) continue;
+    byKey.set(x.key, { key: x.key, draft: aiText(x.draft, MAX.profile), tag: ["fact", "verify", "hypothesis"].includes(x.tag) ? x.tag : "hypothesis", source: aiText(x.source, 300, "、") });
+  }
+  const items = [...byKey.values()];
   return { items, skipped, errors, partial, docCount: docs.length, materialCount: all.length };
 }
 
