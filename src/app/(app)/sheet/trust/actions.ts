@@ -135,7 +135,9 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
     patch.because_only_us = formData.get("only_us") === "1";
     patch.trust_axis = axisOf(formData.get("type"));
     review = { action: "fix", after: because };
-    if (nl(expNow).trim() !== exp) expReview = { before: expNow, after: exp };
+    // 空で保存すると STEP 1・2 の文が使われる（画面もExcelも）ので、実際に出る文どうしで比べて残す（何も変わらないのに「全部消した」と残さない）
+    const expShown = exp || cut(nl(row.experience_value_v1).trim(), MAX.value);
+    if (nl(expNow).trim() !== expShown) expReview = { before: expNow, after: expShown };
   } else {
     // 画面で見ていた「なぜなら」と、いまの文が違う（別の画面でメンバーが直した等）ときは承認しない
     if (nl(String(formData.get("shown") ?? "")) !== nl(row.because_phrase)) { revalidatePath("/sheet/trust"); return { ok: false, error: "この「なぜなら」は、別の画面で先に直されていたため、承認していません。いま出ている文を確かめてから、もう一度「承認」を押してください。" }; }
