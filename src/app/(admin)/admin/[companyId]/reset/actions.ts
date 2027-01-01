@@ -22,21 +22,19 @@ export async function resetCompany(formData: FormData) {
   if (typed !== c!.name.trim()) back(`error=${encodeURIComponent("確認のための会社名が一致しません。何も消していません")}`);
 
   // 消したあとに移すファイルの場所を先に控える
+  // 場所を読めないまま消すと、ファイルだけがお客様のフォルダに残ったまま、消えたように見える。読めなければ何も消さない
   const files: string[] = [];
-  if (parts.includes("materials")) {
-    const { data } = await admin.from("company_documents").select("storage_path").eq("company_id", companyId).not("storage_path", "is", null);
-    files.push(...(data ?? []).map((d) => d.storage_path as string));
-  }
-  if (parts.includes("communication")) {
-    const { data } = await admin.from("error_reports").select("screenshot_path").eq("company_id", companyId).not("screenshot_path", "is", null);
-    files.push(...(data ?? []).map((d) => d.screenshot_path as string));
-    const { data: mf } = await admin.from("meeting_files").select("storage_path").eq("company_id", companyId);
-    files.push(...(mf ?? []).map((d) => d.storage_path as string));
-  }
-
-  if (parts.includes("diagnosis")) {
-    const { data } = await admin.from("diagnosis_intake_files").select("storage_path").eq("company_id", companyId);
-    files.push(...(data ?? []).map((d) => d.storage_path as string));
+  const SOURCES: [ResetPart, string, string][] = [
+    ["materials", "company_documents", "storage_path"],
+    ["communication", "error_reports", "screenshot_path"],
+    ["communication", "meeting_files", "storage_path"],
+    ["diagnosis", "diagnosis_intake_files", "storage_path"],
+  ];
+  for (const [part, table, col] of SOURCES) {
+    if (!parts.includes(part)) continue;
+    const { data, error } = await admin.from(table).select(col).eq("company_id", companyId).not(col, "is", null);
+    if (error) { console.error("resetCompany.files", table, error.code); revalidatePath(`/admin/${companyId}/reset`); back(`error=${encodeURIComponent("資料のファイルの場所を読み込めなかったため、何も消していません。少し待って、もう一度お試しください")}`); }
+    files.push(...((data ?? []) as unknown as Record<string, string>[]).map((d) => d[col]));
   }
 
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");

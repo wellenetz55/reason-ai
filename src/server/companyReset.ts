@@ -45,7 +45,8 @@ async function selectAll(admin: SupabaseClient, table: string, col: string, ids:
  */
 export async function snapshotCompany(admin: SupabaseClient, companyId: string, stamp: string): Promise<string> {
   const data: Record<string, unknown> = { company_id: companyId, taken_at: new Date().toISOString() };
-  const { data: company } = await admin.from("companies").select("*").eq("id", companyId).single();
+  const { data: company, error: companyErr } = await admin.from("companies").select("*").eq("id", companyId).single();
+  if (companyErr) throw new Error(`companies: ${companyErr.message}`); // 申込・契約・入金の日付が控えに残らないまま消さない
   data.companies = [company];
   for (const t of RESET_PARTS.flatMap((p) => p.tables)) data[t] = await selectAll(admin, t, "company_id", [companyId]);
   const rowIds = (data.sheet_rows as { id: string }[]).map((r) => r.id);
