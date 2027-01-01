@@ -59,7 +59,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
     const [itemsRes, sumRes, compsRes] = await Promise.all([
       supabase.from("profile_items").select("key, draft, value, status, tag, source").eq("company_id", companyId),
       supabase.from("company_profile_summary").select("q1_before, q1_after").eq("company_id", companyId).maybeSingle(),
-      supabase.from("competitors").select("name, website, is_reference").eq("company_id", companyId),
+      supabase.from("competitors").select("name, product, website, is_reference").eq("company_id", companyId),
     ]);
     const items = read("profile_items", itemsRes), sum = read("company_profile_summary", sumRes), comps = read("competitors", compsRes);
     const STATUS_I: Record<string, string> = { empty: "未記入", draft: "AIの下書き", approved: "承認済み", fixed: "直して確定", held: "保留" };
@@ -70,7 +70,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
       return { group: d.group === "A" ? "資料から" : "御社に聞く", item: d.label, value: text, status: d.fixed ? (text ? "適合診断の記録" : "") : STATUS_I[it?.status ?? "empty"], tag: d.fixed ? "" : TAG[it?.status === "fixed" ? "fact" : (it?.tag ?? "")] ?? "", /* 画面と同じ：御社が直した項目は事実 */ source: it?.source ?? "" };
     });
     addSheet("0 会社", [{ header: "区分", key: "group", width: 10 }, { header: "項目", key: "item", width: 26 }, { header: "内容", key: "value", width: 80 }, { header: "状態", key: "status", width: 12 }, { header: "根拠", key: "tag", width: 8 }, { header: "出所", key: "source", width: 24 }], rows);
-    if (comps?.length) addSheet("0 競合", [{ header: "競合", key: "name", width: 30 }, { header: "Web", key: "website", width: 40 }, { header: "参考", key: "ref", width: 8 }], comps.map((c) => ({ name: c.name, website: c.website, ref: c.is_reference ? "○" : "" })));
+    if (comps?.length) addSheet("0 競合", [{ header: "競合", key: "name", width: 30 }, { header: "商品・サービス名", key: "product", width: 30 }, { header: "Web", key: "website", width: 40 }, { header: "参考", key: "ref", width: 8 }], comps.map((c) => ({ name: c.name, product: c.product, website: c.website, ref: c.is_reference ? "○" : "" })));
   }
 
   // STEP 1〜2 提供価値
