@@ -7,15 +7,17 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * - 会社ページの「面談」に登録したキックオフ（company_meetings.kind=kickoff・未実施）
  * どちらに入れても、お客様には同じように候補として出る。
  * 候補が1つだけで未選択なら「確定」とみなす（電話などで決めたあと、ベレネッツが面談に入れた場合）。
+ * failed：どちらかを読めなかった。片方だけで決めると、候補の1つを「決まった日」と出したり、届いている候補を「まだ無い」と出したりするので、候補も確定日も返さない。
  */
-export async function loadKickoff(companyId: string): Promise<{ candidates: string[]; chosen: string | null; chosenAt?: string | null; passed?: string | null }> {
+export async function loadKickoff(companyId: string): Promise<{ candidates: string[]; chosen: string | null; chosenAt?: string | null; passed?: string | null; failed?: boolean }> {
   const admin = createAdminClient();
   const now = Date.now();
-  const [{ data: d }, { data: ms }] = await Promise.all([
+  const [{ data: d, error: dErr }, { data: ms, error: msErr }] = await Promise.all([
     admin.from("diagnosis_results").select("candidate_dates, chosen_date, chosen_at").eq("company_id", companyId).maybeSingle(),
     admin.from("company_meetings").select("scheduled_at").eq("company_id", companyId).eq("kind", "kickoff").is("held_at", null),
   ]);
   if (d?.chosen_date) return { candidates: [], chosen: d.chosen_date as string, chosenAt: (d.chosen_at as string | null) ?? null }; // chosenAt：お客様が画面で選んだ時刻
+  if (dErr || msErr) { console.error("loadKickoff", dErr?.code, msErr?.code); return { candidates: [], chosen: null, failed: true }; }
   const fromResults = ((d?.candidate_dates ?? []) as string[]).map((x) => new Date(x)).filter((t) => t.getTime() > now);
   const fromMeetings = (ms ?? []).map((m) => new Date(m.scheduled_at as string)).filter((t) => t.getTime() > now);
   const all = [...new Set([...fromResults, ...fromMeetings].map((t) => t.toISOString()))].sort();

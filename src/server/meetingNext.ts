@@ -51,7 +51,7 @@ const NOTE_KINDS = ["kickoff", "session1", "midcheck", "session2", "session3"];
  * ホーム用：面談の日を選んだ・別日を希望した直後に出す「承りました」の文。出さないときは null。
  * 細工したリンクでうその文が出ないよう、この10分のうちに実際に選んだ・希望した記録があり、いまの予定とも合うときだけ返す。
  */
-export async function loadMeetingNote(supabase: SupabaseClient, companyId: string, what: "chosen" | "declined", kind: string, kickoff: { candidates: string[]; chosen: string | null; chosenAt?: string | null } | null): Promise<string | null> {
+export async function loadMeetingNote(supabase: SupabaseClient, companyId: string, what: "chosen" | "declined", kind: string, kickoff: { candidates: string[]; chosen: string | null; chosenAt?: string | null; failed?: boolean } | null): Promise<string | null> {
   if (!NOTE_KINDS.includes(kind)) return null;
   const label = MEETING_LABEL[kind] ?? kind;
   const since = new Date(Date.now() - 10 * 60_000).toISOString();
@@ -67,6 +67,6 @@ export async function loadMeetingNote(supabase: SupabaseClient, companyId: strin
     return at ? `${label}の日程を ${fmtMeeting(at)} で承りました。ベレネッツに連絡が届いています。` : null;
   }
   if ((left?.length ?? 0) > 0) return null;
-  if (kind === "kickoff" && !(kickoff && !kickoff.chosen && kickoff.candidates.length === 0)) return null;
+  if (kind === "kickoff" && !(kickoff && !kickoff.failed && !kickoff.chosen && kickoff.candidates.length === 0)) return null;
   return `${label}の別日のご希望を承りました。いまの候補は取り下げました。ベレネッツから新しい候補日をお送りしますので、お待ちください。`;
 }

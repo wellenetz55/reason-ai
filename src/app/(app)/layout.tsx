@@ -62,7 +62,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const futureKickoffs = (upcomingMeetings ?? []).filter((m) => m.kind === "kickoff" && new Date(m.scheduled_at) > new Date()).length;
   const kickoffUnsettled = !!kickoff?.chosen && !chosenKickoff && futureKickoffs > 1;
   if (kickoffPickable) meetingMarks.kickoff = { at: kickoff.candidates[0], held: false, candidates: kickoff.candidates.length };
-  else if (kickoffWaiting) delete meetingMarks.kickoff; // 入金前の候補は、決まった予定のように見せない
+  else if (kickoffWaiting || kickoff?.failed) delete meetingMarks.kickoff; // 入金前の候補と、候補か決まった日かを確かめられなかった日は、決まった予定のように見せない
   else if (kickoff?.chosen) meetingMarks.kickoff = { at: chosenKickoff?.scheduled_at ?? (kickoffUnsettled ? null : meetingMarks.kickoff?.at) ?? kickoff.chosen, held: false };
   const kickoffDone = company.status === "diagnosed" && !!company.paid_at && !!heldKickoff;
   // STEP 0 が空のうちは、STEP 1 以降を左メニューで開かない（押すと STEP 0 への案内が出る）
@@ -71,7 +71,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const openHomework = openHw?.length ?? 0;
   // 次の面談：一番近い予定。同じ種類の未実施が2件以上あるときは「候補日」なので、確定として見せず、選ぶ画面へ案内する
   // キックオフは、候補のうちは予定として出さない（始まった面談は、会議URLが要るので出す）。選んだ日の面談があれば、それだけを出す
-  const upcoming = (upcomingMeetings ?? []).filter((m) => m.kind !== "kickoff" || (chosenKickoff ? m === chosenKickoff : (!kickoffWaiting && !kickoffUnsettled) || new Date(m.scheduled_at) <= new Date()));
+  const upcoming = (upcomingMeetings ?? []).filter((m) => m.kind !== "kickoff" || (chosenKickoff ? m === chosenKickoff : (!kickoffWaiting && !kickoffUnsettled && !kickoff?.failed) || new Date(m.scheduled_at) <= new Date()));
   const nextMeeting = upcoming[0] ?? null;
   // 候補日を選べる場所：確認セッション①は STEP 2 の出口、それ以外はホーム上部（#meeting-pick）。キックオフは別に判定する（kickoffPickable）
   const PICK_HREF: Record<string, string> = { session1: "/#meeting-pick", midcheck: "/#meeting-pick", session2: "/#meeting-pick", session3: "/#meeting-pick" };
@@ -147,7 +147,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           </nav>
         ) : (
           <>
-            {!["locked", "cancelled"].includes(company.status) && <NavRail stages={stages} meetings={meetingMarks} meetingsFailed={!!allMeetingsErr} />}
+            {!["locked", "cancelled"].includes(company.status) && <NavRail stages={stages} meetings={meetingMarks} meetingsFailed={!!allMeetingsErr} kickoffFailed={!!kickoff?.failed && !!company.paid_at} />}
             {diag && (
               <Link href="/diagnosis" className="mt-4 block text-[12px] text-ink-2 hover:text-ink border-t hairline pt-3">
                 適合診断の結果<span className="text-ink-3">（初回ヒアリング）</span> →
@@ -179,7 +179,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           ) : (
             <div className="rounded-[var(--radius)] bg-warm-soft px-4 py-3 -mx-1">
               <p className="text-[11px] font-semibold tracking-wide text-warm">次の面談</p>
-              {upcomingErr ? <p className="text-[12px] text-ink-2 mt-1 leading-relaxed">日程を読み込めませんでした。少し待って、画面を読み込み直してください。</p> : <p className="num text-[17px] font-semibold text-ink-3 mt-1 leading-tight">——</p>}
+              {upcomingErr || (kickoff?.failed && company.paid_at) ? <p className="text-[12px] text-ink-2 mt-1 leading-relaxed">日程を読み込めませんでした。少し待って、画面を読み込み直してください。</p> : <p className="num text-[17px] font-semibold text-ink-3 mt-1 leading-tight">——</p>}
             </div>
           )}
           <div className="pt-2"><SignOutButton /></div>

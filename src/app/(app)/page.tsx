@@ -40,7 +40,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     const kickoffAt = kickoff.chosen ?? kickoff.passed ?? null;
     const kickoffPassed = !!kickoffAt && isKickoffPassed(kickoffAt);
     const kickoffDone = paid && !!heldKickoff?.held_at;
-    const now = kickoffDone ? "キックオフが終わりました。ベレネッツが STEP 1 を開くまで、少しお待ちください。" : !contracted ? "ベレネッツから申込書・契約書と請求書がメールで届きます（2営業日以内）。" : !paid ? "入金が確認されると、この画面でキックオフの日を選べるようになります。" : !kickoffAt ? (kickoff.candidates.length === 0 ? "キックオフの候補日が届くまで、少しお待ちください。" : isMember(profile) ? "キックオフの日は、主担当の方が選びます。" : "キックオフの日を選んでください。") : kickoffPassed ? "キックオフの予定の日時を過ぎました。" : "キックオフの日が決まりました。当日まで、会社案内や資料を手元にそろえておいてください。";
+    const now = kickoffDone ? "キックオフが終わりました。ベレネッツが STEP 1 を開くまで、少しお待ちください。" : !contracted ? "ベレネッツから申込書・契約書と請求書がメールで届きます（2営業日以内）。" : !paid ? "入金が確認されると、この画面でキックオフの日を選べるようになります。" : kickoff.failed ? "キックオフの日程を読み込めませんでした。" : !kickoffAt ? (kickoff.candidates.length === 0 ? "キックオフの候補日が届くまで、少しお待ちください。" : isMember(profile) ? "キックオフの日は、主担当の方が選びます。" : "キックオフの日を選んでください。") : kickoffPassed ? "キックオフの予定の日時を過ぎました。" : "キックオフの日が決まりました。当日まで、会社案内や資料を手元にそろえておいてください。";
     // 別日を希望すると候補が消えるだけになるので、希望が届いたことを出す（プログラム開始後のホームと同じ）。日を選んだときは、下の案内に決まった日が出るので重ねない
     const kickoffNote = sp?.meeting === "declined" && sp?.kind === "kickoff" ? await loadMeetingNote(supabase, company.id, "declined", "kickoff", kickoff) : null;
     return (
@@ -61,7 +61,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <p className="text-[13px] text-ink-3">いま</p>
           <h2 className="serif text-[22px] mt-1">{now}</h2>
         </section>
-        <ProgramStart company={company} chosenDate={kickoffAt} dates={kickoff.candidates} expiresAt={d?.expires_at ?? null} heading={false} actionFirst kickoffDone={kickoffDone} />
+        <ProgramStart company={company} chosenDate={kickoffAt} dates={kickoff.candidates} expiresAt={d?.expires_at ?? null} heading={false} actionFirst kickoffDone={kickoffDone} kickoffFailed={kickoff.failed} />
       </div>
     );
   }
@@ -149,6 +149,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       <h1 className="serif text-[30px] leading-tight">{company.name}様、{greeting()}。</h1>
       {meetingNote && <p role="status" className="mt-6 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{meetingNote}</p>}
 
+      {/* 読めなかっただけのときに、候補が届いていないように見せない */}
+      {kickoffPick?.failed && <p role="alert" className="mt-8 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">キックオフの日程を読み込めませんでした。少し待って、画面を読み込み直してください。</p>}
       {kickoffPick && !kickoffPick.chosen && kickoffPick.candidates.length > 0 && (
         <section id="kickoff-pick" className="mt-8 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 py-5 max-w-[44em]">
           <p className="text-[11px] font-semibold tracking-wide text-warm">ベレネッツとの面談 · キックオフ</p>

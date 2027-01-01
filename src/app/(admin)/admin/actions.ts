@@ -176,7 +176,9 @@ export async function setContractStep(formData: FormData) {
     // 候補日は「適合診断の結果」の候補と、面談に入れたキックオフの候補の両方を見る（お客様のホーム画面と同じ数え方）
     const { loadKickoff } = await import("@/server/kickoff");
     const k = await loadKickoff(id);
-    if (!k.chosen) {
+    // 候補日があるかを確かめられないときは、どちらの文も送らず、送れなかったことを下で知らせる（候補があるのに「あらためてご連絡します」と届くのを防ぐ）
+    if (k.failed) unsent = true;
+    else if (!k.chosen) {
       const lines = k.candidates.length
         ? ["ご入金を確認しました。ありがとうございます。", `選ばれる理由AIにサインインし、ホーム画面で、キックオフ（3時間・オンライン）の日を候補の${k.candidates.length}つからお選びください。`]
         : ["ご入金を確認しました。ありがとうございます。", "キックオフ（3時間・オンライン）の候補日は、あらためてベレネッツからご連絡します。"];
@@ -196,7 +198,7 @@ export async function setContractStep(formData: FormData) {
   revalidatePath(`/admin/${id}`);
   revalidatePath("/admin");
   // 記録はできたが案内が届いていないと、お客様はキックオフ日を選ぶ番だと気づけない。黙って終わらせない
-  if (unsent) redirect(`/admin/${id}?status_error=${encodeURIComponent("入金を記録しました。ただし、お客様への「ご入金を確認しました」のメールを、一部またはすべての担当者に送れませんでした（担当者が登録されていない場合も含みます）。お客様に直接ご連絡ください")}`);
+  if (unsent) redirect(`/admin/${id}?status_error=${encodeURIComponent("入金を記録しました。ただし、お客様への「ご入金を確認しました」のメールを、一部またはすべての担当者に送れませんでした（担当者が登録されていない場合、キックオフの候補日を読み込めなかった場合も含みます）。お客様に直接ご連絡ください")}`);
 }
 
 const MEETING_KINDS = ["kickoff", "session1", "midcheck", "session2", "session3", "advisor_monthly", "internal"] as const;

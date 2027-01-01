@@ -24,7 +24,7 @@ function MeetingRow({ label, m, pickHref = "/#meeting-pick", failed = false }: {
  * プログラム上「いま進める段階」は、段階名の右に小さなオレンジの点（ホバーで説明）。
  * 「開いているページ」と「いまの段階」を混ぜない。
  */
-export function NavRail({ stages, meetings = {}, meetingsFailed = false }: { stages: S[]; meetings?: Record<string, MeetingMark>; meetingsFailed?: boolean }) {
+export function NavRail({ stages, meetings = {}, meetingsFailed = false, kickoffFailed = false }: { stages: S[]; meetings?: Record<string, MeetingMark>; meetingsFailed?: boolean; /** キックオフの日程だけを読み込めなかった */ kickoffFailed?: boolean }) {
   const path = usePathname();
   const closed = stages.filter((s) => !s.open);
   const lockNotes = [...new Set(closed.flatMap((s) => s.lockNote ?? []))];
@@ -56,7 +56,7 @@ export function NavRail({ stages, meetings = {}, meetingsFailed = false }: { sta
           const after = MEETING_AFTER_STEP[s.key];
           return (
             <li key={s.key}>
-              {s.key === "step0" && <MeetingRow label="キックオフ（3時間）" m={meetings.kickoff} pickHref="/#kickoff-pick" failed={meetingsFailed} />}
+              {s.key === "step0" && <MeetingRow label="キックオフ（3時間）" m={meetings.kickoff} pickHref="/#kickoff-pick" failed={meetingsFailed || kickoffFailed} />}
               <div>
               {s.open && s.ready !== false ? (
                 <Link href={s.href} className={clsx(base, active ? "border-navy text-ink" : "border-transparent text-ink-2 hover:text-ink")}>

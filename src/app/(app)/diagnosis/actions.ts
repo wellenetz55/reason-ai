@@ -76,11 +76,16 @@ export async function chooseKickoff(formData: FormData): Promise<{ ok: boolean; 
   // 候補は、結果ページの候補日と、面談に登録した未実施のキックオフの両方（過ぎた日は選べない）
   const { loadKickoff } = await import("@/server/kickoff");
   const k = await loadKickoff(company.id);
+  // 面談に入っているキックオフは、日を記録する前に読む（記録したあとで読めないと、同じ日の面談を二重に作り、選ばれなかった候補も残るため）
+  const { data: kms, error: kmsErr } = await admin.from("company_meetings").select("id, scheduled_at").eq("company_id", company.id).eq("kind", "kickoff").is("held_at", null);
+  const NOT_READ = "日程を読み込めなかったため、今回は何も変えていません。少し待って、もう一度お試しください。";
+  if (k.failed) return failed(NOT_READ);
   if (k.chosen || !k.candidates.includes(iso) || new Date(iso) <= new Date()) {
     // 二度押しで、同じ日がもう決まっているときは、できたとみなす
     if (k.chosen && new Date(k.chosen).getTime() === new Date(iso).getTime()) { revalidatePath("/", "layout"); return { ok: true }; }
     return failed("選んだ候補日は、日時が過ぎたか、日程が先に決まった・変わったため、選べませんでした。いま出ている日程をご確認ください。");
   }
+  if (kmsErr) return failed(NOT_READ);
   // 二度押しでも1回だけ：まだ選ばれていないときだけ書き込み、書き込めた側だけが先へ進む
   const chosenAt = new Date().toISOString();
   const { data: won } = await admin.from("diagnosis_results").update({ chosen_date: iso, chosen_at: chosenAt }).eq("company_id", company.id).is("chosen_date", null).select("company_id");
@@ -90,7 +95,6 @@ export async function chooseKickoff(formData: FormData): Promise<{ ok: boolean; 
     if (error) return failed("保存できなかったか、先に日程が決まっていました。いま出ている日程をご確認ください。候補が残っているときは、少し待って、もう一度お選びください。");
   }
   // 面談のキックオフ：選んだ日時のものがあればそれを残し（会議URLは残る）、ほかの未実施の候補は外す。無ければ1件作る
-  const { data: kms } = await admin.from("company_meetings").select("id, scheduled_at").eq("company_id", company.id).eq("kind", "kickoff").is("held_at", null);
   const same = (kms ?? []).find((m) => new Date(m.scheduled_at as string).getTime() === new Date(iso).getTime());
   const others = (kms ?? []).filter((m) => m.id !== same?.id && new Date(m.scheduled_at as string).getTime() > Date.now());
   if (same) {

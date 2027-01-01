@@ -135,9 +135,10 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
       <section className="mt-10">
         <h2 className="text-sm text-ink-2">申込・契約・入金（契約書と請求書はメールで）</h2>
         <p className="text-xs text-ink-3 mt-1">お客様が診断結果ページで「申し込む」を押すと申込が入ります。契約書を取り交わしたら「契約済」、入金を確認したら「入金済」を押してください。入金済にすると、お客様にメールが届き、キックオフ日を候補（最大3つ）から選べるようになります。候補日は「適合診断の結果を書く」の 6. に入れるか、下の「面談」にキックオフを複数登録してください（どちらも候補として出ます。未来の日だけ有効。面談に1件だけ入れると、その日で確定として扱います）。</p>
-        {c.status === "diagnosed" && c.paid_at && !kickoff.chosen && kickoff.candidates.length === 0 && (
+        {c.status === "diagnosed" && c.paid_at && !kickoff.failed && !kickoff.chosen && kickoff.candidates.length === 0 && (
           <p className="mt-2 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-2.5 text-[13px]">入金済ですが、これからのキックオフ候補日がありません。お客様には「候補日はベレネッツからご連絡します」と出ています。「適合診断の結果を書く」の 6. か、下の「面談」で未来の日を入れてください。</p>
         )}
+        {c.status === "diagnosed" && c.paid_at && kickoff.failed && <p className="mt-2 text-[13px] text-warm">キックオフの日程を読み込めませんでした。画面を読み込み直してください。</p>}
         {c.status === "diagnosed" && kickoff.chosen && <p className="mt-2 text-[13px]">キックオフ：<span className="num font-semibold">{fmtMeeting(kickoff.chosen)}</span>{diag?.chosen_at ? "（お客様が選択）" : "（面談の登録から確定）"}</p>}
         {diag?.published_at && (
           <p className="text-xs mt-2">

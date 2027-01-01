@@ -10,7 +10,7 @@ export type StartCompany = { name: string; applied_at: string | null; contracted
  * 「ここから、8週間が始まるまで」：申込 → 契約 → 入金 → キックオフ日 の進み具合と、いまやること。
  * 申込前は診断結果ページの下に、申込後はホームに出す。
  */
-export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = false, heading = true, actionFirst = false, kickoffDone = false, applyFailed = false }: { company: StartCompany; chosenDate: string | null; dates: string[]; expiresAt: string | null; preview?: boolean; heading?: boolean; actionFirst?: boolean; kickoffDone?: boolean; /** 「申し込む」を押したが受け付けられなかった */ applyFailed?: boolean }) {
+export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = false, heading = true, actionFirst = false, kickoffDone = false, kickoffFailed = false, applyFailed = false }: { company: StartCompany; chosenDate: string | null; dates: string[]; expiresAt: string | null; preview?: boolean; heading?: boolean; actionFirst?: boolean; kickoffDone?: boolean; /** キックオフの日程を読み込めなかった（「候補日がまだ無い」とは分ける） */ kickoffFailed?: boolean; /** 「申し込む」を押したが受け付けられなかった */ applyFailed?: boolean }) {
   // 運営が段階を飛ばして記録しても矛盾しないよう、後の段階が済んでいれば前の段階も済みとみなす
   const paid = !!company.paid_at;
   const contracted = paid || !!company.contracted_at;
@@ -19,7 +19,7 @@ export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = 
     { key: "apply", label: "申し込む", at: company.applied_at, done: applied, now: !applied },
     { key: "contract", label: "契約書を取り交わす", at: company.contracted_at, done: contracted, now: applied && !contracted },
     { key: "pay", label: "入金", at: company.paid_at, done: paid, now: contracted && !paid },
-    { key: "kickoff", label: kickoffDone ? "キックオフ 実施済" : "キックオフ日を選ぶ", at: chosenDate, done: paid && (!!chosenDate || kickoffDone), now: paid && !chosenDate && !kickoffDone },
+    { key: "kickoff", label: kickoffDone ? "キックオフ 実施済" : kickoffFailed ? "キックオフ" : "キックオフ日を選ぶ", at: chosenDate, done: paid && (!!chosenDate || kickoffDone), now: paid && !chosenDate && !kickoffDone },
   ];
   const action = (
         <div className="mt-6">
@@ -45,6 +45,8 @@ export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = 
             </p>
           ) : kickoffDone ? (
             <p className="text-sm">キックオフは終わりました。ベレネッツが次の段階を開くと、左メニューに STEP 0・STEP 1 が出ます。開いたら、まず STEP 0 で会社の説明を確かめるところから始まります。</p>
+          ) : kickoffFailed ? (
+            <p className="text-sm">入金を確認しました。キックオフの日程を読み込めませんでした（決まった日や候補日が消えたわけではありません）。少し待って、画面を読み込み直してください。</p>
           ) : chosenDate && isKickoffPassed(chosenDate) ? (
             <p className="text-sm">キックオフの予定（<span className="num font-semibold">{fmtMeeting(chosenDate)}</span>）の日時を過ぎました。終わっている場合は、ベレネッツが次の段階を開くまでお待ちください。日程が変わった・まだ行っていない場合は「ベレネッツに質問を残す」からお知らせください。</p>
           ) : chosenDate ? (
