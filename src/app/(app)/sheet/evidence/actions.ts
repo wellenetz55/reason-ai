@@ -77,6 +77,7 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
   if (isMember(profile)) return failed("採用・見送り・取り下げは担当者が行います。");
   const id = String(formData.get("id") ?? "");
   const action = String(formData.get("action") ?? ""); // accept | drop
+  let lowered = false; // 取り下げで「事実」の印が「要確認」に戻ったか
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残り、別のタブで先に見送った候補も消えない）
   if (!UUID.test(id)) return failed(CHANGED);
   const { data: ev } = await supabase.from("evidences").select("id, row_id, status, claim_ref, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
@@ -106,15 +107,17 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
       // 封をした「事実」は、証拠を取り下げても下げない（下げると仮封になり、理由なしで書き換えられてしまうため）
       const sealedFact = cur ? await isSealed(supabase, company.id, ref === "row" ? "sheet_rows.because_tag" : "brakes.because_tag", null, "fact").catch(() => true) : false; // 封を読めなかったときは、封ありとして下げない（証拠はもう消してあるので、ここでは止めない）
       if (cur && !count && ev.claim_ref === claimKey(cur.ref, cur.text) && !sealedFact) {
-        if (ref === "row") await supabase.from("sheet_rows").update({ because_tag: "verify" }).eq("id", ev.row_id).eq("company_id", company.id).eq("because_tag", "fact");
-        else await supabase.from("brakes").update({ because_tag: "verify" }).eq("id", ref.slice(6)).eq("row_id", ev.row_id).eq("because_tag", "fact");
+        const { data: low } = ref === "row"
+          ? await supabase.from("sheet_rows").update({ because_tag: "verify" }).eq("id", ev.row_id).eq("company_id", company.id).eq("because_tag", "fact").select("id")
+          : await supabase.from("brakes").update({ because_tag: "verify" }).eq("id", ref.slice(6)).eq("row_id", ev.row_id).eq("because_tag", "fact").select("id");
+        lowered = !!low?.length;
       }
     }
     if (!dropped) return failed(NOT_SAVED);
   } else return failed(CHANGED);
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: `evidence.${action}` });
   back();
-  return { ok: true };
+  return { ok: true, ...(lowered ? { done: "証拠を取り下げました。裏づける証拠が無くなったため、その「なぜなら」の印を「事実」から「要確認」に戻しました。" } : {}) };
 }
 
 const CLAIM_CHANGED = "この「なぜなら」か、ついている証拠が、別の画面で先に変わっていました。いま出ている内容を確かめてから、もう一度お選びください。";

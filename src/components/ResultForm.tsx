@@ -32,7 +32,7 @@ const subscribe = (f: () => void) => { listeners.add(f); return () => { listener
  * 送信のあとの欄の初期化は止める（できなかったとき、選んでいた値が初めの値に戻り、押し直すと違う値で送られるため）
  */
 export function ResultForm({ action, className, adminOnly = false, done, children }: {
-  action: (fd: FormData) => Promise<{ ok: boolean; error?: string }>; className?: string; adminOnly?: boolean; done?: string; children: ReactNode;
+  action: (fd: FormData) => Promise<{ ok: boolean; error?: string; /** 押す前には決まらない「できたこと」の文（done より優先） */ done?: string }>; className?: string; adminOnly?: boolean; done?: string; children: ReactNode;
 }) {
   return (
     <form action={async (fd) => { 
@@ -41,7 +41,7 @@ export function ResultForm({ action, className, adminOnly = false, done, childre
       const res = await callAction(() => action(fd));
       // 待つ間に別の画面へ移っていたら、前の画面の知らせは出さない
       if (!res || window.location.pathname !== from) return;
-      if (!res.ok) { if (res.error) set(res.error); } else if (done) showDoneNotice(done);
+      if (!res.ok) { if (res.error) set(res.error); } else { const text = ("done" in res && res.done) || done; if (text) showDoneNotice(text); }
     }} onReset={(e) => e.preventDefault()} className={className} {...(adminOnly ? { "data-admin-only": true } : {})}>
       {children}
     </form>
