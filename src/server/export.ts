@@ -78,6 +78,9 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
   // STEP 1〜2 提供価値
   const rows = read("sheet_rows", await supabase.from("sheet_rows").select("*").eq("company_id", companyId).order("seq"));
   const byId = new Map((rows ?? []).map((r) => [r.id, r]));
+  // STEP 3・4・6・7 の表には、あとで却下・保留にした組の分も入る。使っている組と見分けられるように、組の状態を添える
+  const ROW_STATUS = { header: "組の状態", key: "rstatus", width: 10 };
+  const rowStatus = (id: string) => { const s = byId.get(id)?.status; return s ? (STATUS[s] ?? s) : ""; };
   if (has("diverge")) {
     const cols = [
       { header: "No", key: "seq", width: 6 }, { header: "面", key: "facet", width: 14 }, { header: "周", key: "round", width: 5 },
@@ -106,10 +109,10 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
   // STEP 3〜4 ブレーキ
   if (has("brakes")) {
     const brakes = read("brakes", await supabase.from("brakes").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "active"));
-    const cols = [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, { header: "種類", key: "kind", width: 18 }, { header: "お客様の言葉（ブレーキ）", key: "words", width: 40 }, { header: "ブレーキの確かさ", key: "wtag", width: 10 }];
+    const cols = [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, ROW_STATUS, { header: "種類", key: "kind", width: 18 }, { header: "お客様の言葉（ブレーキ）", key: "words", width: 40 }, { header: "ブレーキの確かさ", key: "wtag", width: 10 }];
     if (has("counter")) cols.push({ header: "先回りの答え", key: "counter", width: 44 }, { header: "なぜなら", key: "because", width: 36 }, { header: "答えの確かさ", key: "tag", width: 10 });
     if (brakes?.length) addSheet(has("counter") ? "3-4 ブレーキ" : "3 ブレーキ", cols, (brakes ?? []).map((b) => ({
-      seq: byId.get(b.row_id)?.seq, raw: byId.get(b.row_id)?.value_final ?? byId.get(b.row_id)?.value_raw,
+      seq: byId.get(b.row_id)?.seq, raw: byId.get(b.row_id)?.value_final ?? byId.get(b.row_id)?.value_raw, rstatus: rowStatus(b.row_id),
       kind: KIND[b.kind] ?? b.kind, words: b.customer_words, wtag: TAG[b.evidence_tag] ?? "",
       // 答えの印は、答えがあるときだけ（列の既定値「仮説」を、答えの無いブレーキに出さない）
       counter: b.counter_message, because: b.because, tag: b.counter_message ? (TAG[b.because_tag] ?? "") : "",
@@ -145,13 +148,13 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
     const ids = new Set([...(ln ?? []).map((x) => x.row_id), ...m.keys(), ...op.keys()]);
     const mk = (v: unknown) => (v === null || v === undefined || v === "" ? "" : (MARK_LABEL[Number(v)] ?? ""));
     if (ids.size) addSheet("6 選ばれる理由を見極める", [
-      { header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 },
+      { header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, ROW_STATUS,
       { header: "痛みは切実か", key: "q1", width: 12 }, { header: "探しているか", key: "q2", width: 12 },
       ...MARKET_AXES.map((a) => ({ header: a.label, key: a.key, width: 10 })),
       { header: "大きさ", key: "mag", width: 30 }, { header: "手の入れ方", key: "adj", width: 30 }, { header: "御社の合計", key: "total", width: 8 },
       ...(op.size ? [{ header: "ベレネッツの合計", key: "op", width: 10 }] : []),
     ], [...ids].map((id) => { const n = (ln ?? []).find((x) => x.row_id === id); const s = m.get(id); return {
-      seq: byId.get(id)?.seq, raw: byId.get(id)?.value_final ?? byId.get(id)?.value_raw, q1: yn(n?.q1_pain_urgency, nicheAnswered(n)), q2: yn(n?.q2_actively_seeking, nicheAnswered(n)),
+      seq: byId.get(id)?.seq, raw: byId.get(id)?.value_final ?? byId.get(id)?.value_raw, rstatus: rowStatus(id), q1: yn(n?.q1_pain_urgency, nicheAnswered(n)), q2: yn(n?.q2_actively_seeking, nicheAnswered(n)),
       ...Object.fromEntries(MARKET_AXES.map((a) => [a.key, mk(s?.[a.key])])),
       mag: s?.magnitude_text, adj: s?.zougenjofu, total: s ? marketTotal(s).total : "", op: op.get(id)?.total ?? "",
     }; }).sort((x, y) => (Number(x.seq) || 0) - (Number(y.seq) || 0)));
@@ -160,8 +163,8 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
   // STEP 7 証拠
   if (has("evidence")) {
     const ev = read("evidences", await supabase.from("evidences").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "adopted")); // AIの候補（未採用）は出さない
-    if (ev?.length) addSheet("7 証拠", [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, { header: "何の証拠か", key: "what", width: 24 }, { header: "内容", key: "content", width: 50 }, { header: "種類", key: "kind", width: 14 }, { header: "出どころ", key: "source", width: 24 }, { header: "強さ", key: "strength", width: 8 }],
-      (ev ?? []).map((e) => ({ seq: byId.get(e.row_id)?.seq, raw: byId.get(e.row_id)?.value_final ?? byId.get(e.row_id)?.value_raw, what: e.what, content: e.content, kind: EV[e.kind] ?? e.kind, source: e.source, strength: STRENGTH_LABEL[e.strength] ?? e.strength })));
+    if (ev?.length) addSheet("7 証拠", [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, ROW_STATUS, { header: "何の証拠か", key: "what", width: 24 }, { header: "内容", key: "content", width: 50 }, { header: "種類", key: "kind", width: 14 }, { header: "出どころ", key: "source", width: 24 }, { header: "強さ", key: "strength", width: 8 }],
+      (ev ?? []).map((e) => ({ seq: byId.get(e.row_id)?.seq, raw: byId.get(e.row_id)?.value_final ?? byId.get(e.row_id)?.value_raw, rstatus: rowStatus(e.row_id), what: e.what, content: e.content, kind: EV[e.kind] ?? e.kind, source: e.source, strength: STRENGTH_LABEL[e.strength] ?? e.strength })));
   }
 
   // FINAL 展開（顧客向けビューのみ。techniques_json は含めない）
