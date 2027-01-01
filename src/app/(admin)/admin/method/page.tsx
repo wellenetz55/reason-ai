@@ -42,7 +42,7 @@ export default async function MethodPage({ searchParams }: PageProps<"/admin/met
     admin.from("method_techniques").select("id", { count: "exact", head: true }),
   ]);
   const { data: principles } = await admin.from("method_principles").select("area, active");
-  const active = new Map((prompts ?? []).filter((p) => p.is_active).map((p) => [p.key, p]));
+  const active = new Map((prompts ?? []).filter((p) => p.is_active).reverse().map((p) => [p.key, p])); // 有効な版が2つ残っているときは、AIが使う新しいほうを出す（一覧は新しい順。後から入れたものが残る）
   const versions = (key: string) => (prompts ?? []).filter((p) => p.key === key).length;
   const fixed = new Map((texts ?? []).map((t) => [t.key, t]));
   const ta = "w-full border-b hairline py-2 text-sm font-mono leading-relaxed";
