@@ -41,22 +41,27 @@ export async function noteReadFailure(supabase: SupabaseClient, companyId: strin
 export async function lastAiError(supabase: SupabaseClient, companyId: string, event: string, opts?: { maxAgeMin?: number }): Promise<string | null> {
   const { data } = await supabase.from("activity_log").select("event, payload, created_at").eq("company_id", companyId).in("event", [event, `${event}.error`, `${event}.start`, `${event}.done`]).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
+  const age = Date.now() - new Date(data.created_at).getTime();
+  // 1日たった失敗は出さない（次にAIへ頼むまで残り続け、日を改めて開いたときに、いま失敗したように見えるため）
+  if (age > 24 * 60 * 60_000) return null;
   // 始めた記録だけが残り、6分たっても結果が無い＝サーバの時間切れで打ち切られた（エラーの記録も残らない）
   if (data.event === `${event}.start`) {
-    return Date.now() - new Date(data.created_at).getTime() > 6 * 60_000 ? "時間内に下書きを作れませんでした。資料やURLを減らすか、しばらくしてからもう一度お試しください。" : null;
+    return age > 6 * 60_000 ? "時間内に下書きを作れませんでした。資料やURLを減らすか、しばらくしてからもう一度お試しください。" : null;
   }
   if (data.event !== `${event}.error`) return null;
   // 行ごとの小さな頼みごと（1組だけの言い直し案など）の失敗は、古くなったら出さない
-  if (opts?.maxAgeMin && Date.now() - new Date(data.created_at).getTime() > opts.maxAgeMin * 60_000) return null;
+  if (opts?.maxAgeMin && age > opts.maxAgeMin * 60_000) return null;
   const msg = String((data.payload as { msg?: string })?.msg ?? "");
   if (msg === "credit" || /credit balance/i.test(msg)) return "AIの利用枠が不足しているため、下書きを作れませんでした。ベレネッツ側で補充します。お手数ですが「ベレネッツに質問を残す」からお知らせください。";
+  // 止めるのは直近10分の回数なので、10分たてば頼める。「いったん止めています」を出し続けない
+  if (msg === "rate_limited" && age > 10 * 60_000) return null;
   if (msg === "rate_limited") return "短い時間にAIへの依頼が続いたため、いったん止めています。10分ほど置いてから、もう一度お試しください。";
   if (msg === "timeout" || /timeout|timed out/i.test(msg)) return "時間内に下書きを作れませんでした。資料を減らすか、しばらくしてからもう一度お試しください。";
   if (msg === "review_read") return "御社の内容を読み込めなかったため、AIのレビューを始めていません。少し待ってから、もう一度お試しください。";
   if (msg === "review_save") return "AIのレビューは終わりましたが、結果を保存できませんでした。お手数ですが、少し待ってから、もう一度お試しください。";
   // 0件だった・読み込めなかったお知らせは、30分たったら出さない（そのあと自分で書き足しても、次にAIへ頼むまで残り続けないように）
   if (msg === "read" || msg === "empty_rows" || msg === "empty" || msg === "no_text" || msg === "empty_review") {
-    if (Date.now() - new Date(data.created_at).getTime() > 30 * 60_000) return null;
+    if (age > 30 * 60_000) return null;
     if (msg === "read") return "御社の内容を読み込めなかったため、AIに頼んでいません。少し待ってから、もう一度お試しください。";
     if (msg === "empty_review") return "AIに頼みましたが、レビューの結果が返りませんでした。お手数ですが、もう一度お試しください。";
     if (msg === "no_text") return "登録した資料から文字を読み取れなかったため、下書きを作れませんでした（画像だけの資料や、開けないURLは読めません）。会社案内やWebサイトの文章を「テキストを貼る」に貼るか、文字を選べるPDFを上げてから、もう一度お試しください。";
