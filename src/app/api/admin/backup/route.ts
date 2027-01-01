@@ -22,7 +22,10 @@ export async function POST(request: Request) {
   const { user } = await requireSuperAdmin();
   const admin = createAdminClient();
   const b = await buildBackup(admin);
-  await admin.from("activity_log").insert({ company_id: null, user_id: user.id, event: "admin.backup", payload: { tables: b.tables, files: b.fileCount } });
+  await admin.from("activity_log").insert({ company_id: null, user_id: user.id, event: "admin.backup", payload: { tables: b.tables, files: b.fileCount, ...(b.problems.length ? { problems: b.problems.length } : {}) } });
+  // 一部の表・資料を読めなかったとき：ダウンロードは画面を変えずに始まり知らせを出せないので、ファイル名で分かるようにする（何を読めなかったかは README.txt にある）
+  if (b.problems.length) console.error("admin.backup problems", b.problems.length);
+  const filename = b.problems.length ? b.filename.replace(/\.zip$/, "_一部欠け.zip") : b.filename;
 
   // 前回の一時ファイルは消す（置きっぱなしにしない）
   const { data: olds } = await admin.storage.from("backups").list("downloads", { limit: 100 });
@@ -30,7 +33,7 @@ export async function POST(request: Request) {
   const key = `downloads/backup_${Date.now()}_${randomUUID()}.zip`; // 名前を推測できないようにする
   const { error } = await admin.storage.from("backups").upload(key, b.zip, { contentType: "application/zip", upsert: true });
   if (!error) {
-    const { data: signed } = await admin.storage.from("backups").createSignedUrl(key, 300, { download: b.filename });
+    const { data: signed } = await admin.storage.from("backups").createSignedUrl(key, 300, { download: filename });
     if (signed?.signedUrl) return NextResponse.redirect(signed.signedUrl, 303);
   }
   // バケットが無い（SQL 0019 未実行）ときは、小さければ直接返す
@@ -38,7 +41,7 @@ export async function POST(request: Request) {
     return new NextResponse(b.zip as unknown as BodyInit, {
       headers: {
         "Content-Type": "application/zip",
-        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(b.filename)}`,
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
         "Cache-Control": "no-store",
       },
     });

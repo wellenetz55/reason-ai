@@ -110,7 +110,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
           <h2 className="text-sm text-ink-2">全データのバックアップ（スーパー管理者のみ）</h2>
           <p className="text-[13px] text-ink-2 mt-2 max-w-[44em]">全社のデータ（会社・シート・宿題・質問・面談・診断結果・メソッド資産など）と、お客様がアップロードした資料を、1つのZIPファイルにまとめてダウンロードします。中に復元用のデータ（JSON）と、見るためのExcelが入っています。</p>
           <DownloadButton href="/api/admin/backup" method="post" className="btn-primary inline-block mt-4">全データをダウンロード</DownloadButton>
-          <p className="text-xs text-ink-3 mt-2">作るのに数十秒かかることがあります。メソッド資産を含むため、社外に出さないでください。</p>
+          <p className="text-xs text-ink-3 mt-2">作るのに数十秒かかることがあります。ファイル名に「一部欠け」と付いたときは、読めなかったデータがあります（中の README.txt に一覧があります。少し待って、もう一度お試しください。何度も同じものが欠けるときは、一時的なものではありません）。メソッド資産を含むため、社外に出さないでください。</p>
 
           <h3 className="mt-8 text-[13px] font-semibold">Dropbox への自動バックアップ</h3>
           <p className="text-[13px] text-ink-2 mt-1 max-w-[44em]">毎週月曜 3:00（日本時間）に、同じZIPを Dropbox の専用フォルダ（アプリ / 選ばれる理由AIのバックアップ用フォルダ）に保存します。新しい{KEEP}回分（手動の保存も含む）を残し、古いものから消します。失敗したときはスーパー管理者にメールで知らせます。</p>
