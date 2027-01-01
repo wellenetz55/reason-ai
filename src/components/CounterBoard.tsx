@@ -65,9 +65,10 @@ function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するた�
       <label className="block"><span className="text-[11px] text-ink-3">⑥ なぜなら</span>
         <GrowText multiline name="because" data-sealed data-seal-base={b.because ?? ""} value={w} onChange={(e) => setW(e.target.value)} rows={2} maxLength={500} className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="その答えが本当だと言える根拠（手順・体制・数字・資格・保証・実績）" /></label>
       <p className="text-[11px] text-ink-3">それぞれ500字まで</p>
-      <select key={rev} name="tag" data-sealed={b.because_tag === "fact" ? "" : undefined} data-seal-base={b.because_tag ?? "hypothesis"} defaultValue={t} onChange={(e) => setT(e.target.value)} className="border-b hairline py-1 text-[13px] bg-transparent">
+      <label className="block"><span className="block text-[11px] text-ink-3">根拠タグ（確かさ）</span>
+        <select key={rev} name="tag" data-sealed={b.because_tag === "fact" ? "" : undefined} data-seal-base={b.because_tag ?? "hypothesis"} defaultValue={t} onChange={(e) => setT(e.target.value)} className="max-w-full border-b hairline py-1 text-[13px] bg-transparent">
         <option value="fact">事実（確認済み）</option><option value="verify">要確認（数字・条件を確かめたい）</option><option value="hypothesis">仮説（根拠なし）</option>
-      </select>
+      </select></label>
     </>
   );
 }

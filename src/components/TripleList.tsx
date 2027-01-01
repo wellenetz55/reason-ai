@@ -61,14 +61,18 @@ function EditFields({ r, rev, now }: { r: Row; /** 保存に失敗するたび�
         <GrowText multiline name="because" data-sealed={sealedB} data-seal-base={r.because_phrase ?? ""} value={bec} onChange={(e) => setBec(e.target.value)} rows={2} maxLength={500} placeholder="〜だから（プロセス・数字・資格・体制・保証など、御社がどうやってそれを実現するか）" className="w-full border-b hairline py-1 text-[15px]" /></label>
       <p className="text-[11px] text-ink-3">それぞれ500字まで</p>
       {blank && <p className="text-[12px] text-warm leading-relaxed">「{blank}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}
-      <div className="flex flex-wrap gap-4 items-center text-[13px]">
-        <select key={`y${rev}`} name="type" defaultValue={type} onChange={(e) => setType(e.target.value)} className="border-b hairline py-1">
-          <option value="">根拠の種類</option>
-          {BECAUSE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-        </select>
-        <select key={`t${rev}`} name="tag" data-sealed={sealedB} data-seal-base={r.because_tag ?? "hypothesis"} defaultValue={tag} onChange={(e) => setTag(e.target.value)} className="border-b hairline py-1">
-          <option value="fact">事実</option><option value="verify">要確認</option><option value="hypothesis">仮説</option>
-        </select>
+      <div className="flex flex-wrap gap-4 items-end text-[13px]">
+        <label className="block max-w-full"><span className="block text-[11px] text-ink-3">根拠の種類（近いものを1つ）</span>
+          <select key={`y${rev}`} name="type" defaultValue={type} onChange={(e) => setType(e.target.value)} className="max-w-full border-b hairline py-1">
+            <option value="">選んでいません</option>
+            {BECAUSE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </select>
+        </label>
+        <label className="block max-w-full"><span className="block text-[11px] text-ink-3">根拠タグ（確かさ）</span>
+          <select key={`t${rev}`} name="tag" data-sealed={sealedB} data-seal-base={r.because_tag ?? "hypothesis"} defaultValue={tag} onChange={(e) => setTag(e.target.value)} className="max-w-full border-b hairline py-1">
+            <option value="fact">事実</option><option value="verify">要確認</option><option value="hypothesis">仮説</option>
+          </select>
+        </label>
         <label className="flex items-center gap-1.5"><input key={`o${rev}`} type="checkbox" name="only_us" value="1" defaultChecked={only} onChange={(e) => setOnly(e.target.checked)} />「当社しかありません」と言える</label>
       </div>
     </>
