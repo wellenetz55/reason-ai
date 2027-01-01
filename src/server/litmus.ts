@@ -38,8 +38,9 @@ JSONのみで返す: [{"id":"...","q1":true,"q2":null,"note":"...","marks":{"inv
     .filter((d) => d && typeof d.id === "string")
     .map((d) => {
       const marks: Record<string, number> = {};
-      for (const [k, v] of Object.entries(d.marks ?? {})) {
-        const n = Number(v);
+      for (const [k, v] of Object.entries((d.marks ?? {}) as Record<string, unknown>)) {
+        // 判断できない軸を、省略せずに null や空の文字で返すことがある。そのまま数にすると 0（×）になるので、数か数字の文字だけを使う
+        const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
         if (keys.has(k) && [0, 1, 2, 3].includes(n)) marks[k] = n;
       }
       return { id: d.id, q1: tri(d.q1), q2: tri(d.q2), note: String(d.note ?? "").slice(0, 200), marks };
