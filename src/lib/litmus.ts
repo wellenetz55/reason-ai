@@ -47,3 +47,5 @@ export function marketScored(m: Partial<Record<AxisKey, number | string | null>>
   return !!m && marketTotal(m).filled === MARKET_AXES.length;
 }
 
+/** ベレネッツの点数をお客様に見せてよい状態か（確認セッション②のあと。DB の権限 cu_lm_sel と同じ並び） */
+export const operatorScoreVisible = (status: string): boolean => ["week6_8", "extended", "grace", "advisor", "locked"].includes(status);

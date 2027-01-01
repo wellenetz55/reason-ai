@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MARKET_AXES, MARK_LABEL, marketTotal } from "@/lib/litmus";
+import { MARKET_AXES, MARK_LABEL, marketTotal, operatorScoreVisible } from "@/lib/litmus";
 import { STAGES } from "@/lib/stages";
 import { FACETS } from "@/lib/facets";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
@@ -138,7 +138,8 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
     const ln = read("litmus_niche", lnRes), lm = read("litmus_market", lmRes);
     // 御社の自己評価（scored_by=customer）を出す。AIの仮判定は出さない。ベレネッツの点数は見える状態（確認セッション②のあと）のときだけ合計を添える
     const m = new Map((lm ?? []).filter((x) => x.scored_by === "customer").map((x) => [x.row_id, x]));
-    const op = new Map((lm ?? []).filter((x) => x.scored_by === "operator").map((x) => [x.row_id, x]));
+    // お客様の権限では DB が止めるが、ベレネッツの閲覧モードでは全部読めるので、ここでも状態で止める（そのファイルを渡すと、確認②の前に点数が伝わるため）
+    const op = new Map((operatorScoreVisible(status) ? lm ?? [] : []).filter((x) => x.scored_by === "operator").map((x) => [x.row_id, x]));
     const ids = new Set([...(ln ?? []).map((x) => x.row_id), ...m.keys(), ...op.keys()]);
     const mk = (v: unknown) => (v === null || v === undefined || v === "" ? "" : (MARK_LABEL[Number(v)] ?? ""));
     if (ids.size) addSheet("6 選ばれる理由を見極める", [

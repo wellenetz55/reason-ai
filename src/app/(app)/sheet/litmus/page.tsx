@@ -10,7 +10,7 @@ import { stepGate } from "@/lib/gates";
 import { loadGateCtx } from "@/server/gates";
 import { requireCustomer } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
-import { MARKET_AXES, MARKS, nicheAnswered, marketScored } from "@/lib/litmus";
+import { MARKET_AXES, MARKS, nicheAnswered, marketScored, operatorScoreVisible } from "@/lib/litmus";
 import { requestLitmusDrafts } from "./actions";
 import { lastAiError } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
@@ -44,7 +44,8 @@ export default async function Page() {
   const sealLabel = (column: string, at: string) => { const x = sealOn(seals, column, at); return x ? SEAL_LABEL[x.session] : null; };
   const list = (rows ?? []).map((r) => ({ id: r.id, seq: r.seq, value_raw: r.value_raw, experience: r.experience_value ?? r.experience_value_v1, because: r.because_phrase, sealedNiche: sealLabel("litmus_niche.answer", r.created_at), sealedMarket: sealLabel("litmus_market.score", r.created_at) }));
   const nlist = (niche ?? []) as unknown as Niche[];
-  const mlist = (market ?? []) as unknown as Market[];
+  // ベレネッツの点数は、閲覧モードでも、お客様に見える時期（確認セッション②のあと）だけ出す
+  const mlist = ((market ?? []) as unknown as Market[]).filter((m) => m.scored_by !== "operator" || operatorScoreVisible(company.status));
   const aiDone = new Set(nlist.filter((n) => n.ai_note).map((n) => n.row_id));
   const noAi = list.filter((r) => r.value_raw && !aiDone.has(r.id)).length;
   const answered = new Set(nlist.filter((n) => nicheAnswered(n)).map((n) => n.row_id));
