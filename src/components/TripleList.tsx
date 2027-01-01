@@ -104,7 +104,8 @@ export function TripleList({ rows }: { rows: Row[] }) {
                     <EditFields r={r} rev={edits.err(r.id)?.n ?? 0} now={edits.err(r.id)?.now} />
                     {r.sealed && <SealReason adminOnly />}
                     {edits.err(r.id) && <p role="alert" className="text-[13px] text-warm whitespace-pre-line break-words">{edits.err(r.id)!.text}</p>}
-                    <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(r.id)}>やめる</button></div>
+                    <p data-member-only className="text-[12px] text-ink-2 leading-relaxed">「なぜなら」・根拠の種類・根拠タグなどを変えると、御社の担当者（主担当）の承認待ちになります。</p>
+                    <div className="flex gap-2"><button className="btn-primary" type="submit"><span data-admin-only>確定</span><span data-member-only>保存する</span></button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(r.id)}>やめる</button></div>
                   </form>
                 ) : (
                   <>

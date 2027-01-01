@@ -125,7 +125,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                           <p className="text-[11px] text-ink-3">分からない数字・固有名詞は「○」のまま残してください。○ が残っている答えは、まだ完成扱いになりません。</p>
                           {b.sealed && <SealReason adminOnly />}
                           {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm">{edits.err(b.id)!.text}</p>}
-                          <div className="flex gap-2"><button className="btn-primary" type="submit">確定</button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(b.id)}>やめる</button></div>
+                          <div className="flex gap-2"><button className="btn-primary" type="submit"><span data-admin-only>確定</span><span data-member-only>保存する（担当者の承認待ち）</span></button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(b.id)}>やめる</button></div>
                         </form>
                       ) : b.counter_message ? (
                         <>
