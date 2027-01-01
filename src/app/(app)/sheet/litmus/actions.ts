@@ -11,8 +11,8 @@ import { sealCheck } from "@/server/seals";
 import { MARKS } from "@/lib/litmus";
 
 const ynText = (b: boolean | null | undefined) => (b === true ? "はい" : b === false ? "いいえ" : "わからない");
-/** 封の記録に残す形：ニッチの2問（答えていなければ空） */
-const nicheText = (q1: boolean | null | undefined, q2: boolean | null | undefined) => (q1 == null && q2 == null ? "" : `問1 ${ynText(q1)}／問2 ${ynText(q2)}`);
+/** 封の記録に残す形：ニッチの2問。2問とも「わからない」も答えの1つなので、空にしない（空にすると、封をした答えが、理由も記録も無しに変わる） */
+const nicheText = (q1: boolean | null | undefined, q2: boolean | null | undefined) => `問1 ${ynText(q1)}／問2 ${ynText(q2)}`;
 /** 封の記録に残す形：市場の7軸（選んだ軸だけ） */
 const marketText = (r: Record<string, unknown> | null | undefined) => !r ? "" : MARKET_AXES.map((a) => {
   const v = r[a.key] == null || r[a.key] === "" ? null : Number(r[a.key]);
