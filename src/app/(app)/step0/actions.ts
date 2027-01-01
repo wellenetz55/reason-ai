@@ -329,10 +329,11 @@ async function doReviewProfileItem(formData: FormData): Promise<ItemResult> {
   }
   // 保留・戻すで、承認・修正済みの最後の1項目を外すと STEP 0 が空になり、プログラムの途中で STEP 1 以降が開けなくなる。資料も無ければ止める
   if ((action === "hold" || action === "reopen") && company.status !== "onboarding" && ["approved", "fixed"].includes(cur?.status ?? "")) {
-    const [{ count: docs }, { count: items }] = await Promise.all([
+    const [{ count: docs, error: docsErr }, { count: items, error: itemsErr }] = await Promise.all([
       supabase.from("company_documents").select("id", { count: "exact", head: true }).eq("company_id", company.id),
       supabase.from("profile_items").select("key", { count: "exact", head: true }).eq("company_id", company.id).in("status", ["approved", "fixed"]),
     ]);
+    if (docsErr || itemsErr) return NOT_SAVED; // 数を読めないと、ほかに資料や項目があっても「これが最後の項目です」と出るため
     if ((docs ?? 0) === 0 && (items ?? 0) <= 1) return { ok: false, error: "これが承認・修正済みの最後の項目です。外すと STEP 1 以降が開けなくなるので、先に資料を登録するか、別の項目を承認してから操作してください。" };
   }
   if (action === "approve") {
