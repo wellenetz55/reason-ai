@@ -16,6 +16,7 @@ type Row = {
   id: string; seq: number; value_raw: string | null; experience_value_v1: string | null; experience_value?: string | null; target: string | null; one_liner: string | null;
   target_tag: string | null; facet: string | null; round: number; status: string; created_by: string; confirmed_at: string | null;
   sealed?: string | null; // 封をした確認セッション名（封の対象の組だけ）
+  valueSealed?: boolean; // 提供価値（御社は）が封の対象か。体験価値だけが封の組で、提供価値だけを直すときに「変更の理由」を求めない
   statusSealed?: boolean; // 保留・却下のまま封をしたか（直しても戻らない）
 };
 
@@ -84,9 +85,9 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
               <input type="hidden" name="base" value={base.v} /><input type="hidden" name="base_experience" value={base.e} />
               <DwellField since={shownAt} />
               <label className="block text-[11px] text-ink-3">御社は</label>
-              <GrowText multiline name="after" data-sealed data-seal-base={row.value_raw ?? ""} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={500} className="serif w-full text-[18px] leading-snug border-b hairline" />
+              <GrowText multiline name="after" data-sealed={row.valueSealed ? "" : undefined} data-seal-base={row.value_raw ?? ""} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={500} className="serif w-full text-[18px] leading-snug border-b hairline" />
               <label className="block text-[11px] text-ink-3 mt-3">だから、お客様は</label>
-              <GrowText multiline name="after_experience" data-sealed data-seal-base={row.experience_value_v1 || row.experience_value || ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full text-[16px] leading-snug border-b hairline" />
+              <GrowText multiline name="after_experience" data-sealed data-seal-base={row.experience_value_v1 || (exp.trim() && row.experience_value) || ""} value={exp} onChange={(e) => setExp(e.target.value)} rows={2} maxLength={500} placeholder="〜と感じることができる" className="w-full text-[16px] leading-snug border-b hairline" />
               {/* 却下の組は、書いても数に入らないことがあるので出さない。STEP 5 で書き直した文も一緒に空になる（サーバの決まり）ので、押す前に知らせる */}
               {!exp.trim() && row.status !== "dropped" && <p className="mt-1 text-[12px] text-warm leading-relaxed">この欄が空のままでは、20組・30組の数に入りません。</p>}
               {!exp.trim() && row.experience_value_v1 && row.experience_value && nl(row.experience_value).trim() !== nl(row.experience_value_v1).trim() && <p className="mt-1 text-[12px] text-warm leading-relaxed">空で保存すると、STEP 5 で書き直した体験価値も消えます。</p>}

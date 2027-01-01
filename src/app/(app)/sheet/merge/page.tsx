@@ -56,7 +56,7 @@ export default async function Page() {
   const seals = await loadSeals(supabase, company.id);
   // STEP 1・2 で体験価値を直すと STEP 5 の体験価値（確認セッション②）にもそろうので、そちらの封も見る
   const sealLabel = (at: string, exp?: string | null) => { const x = sealOn(seals, "sheet_rows.value_raw", at) ?? (exp ? sealOn(seals, "sheet_rows.experience_value", at) : null); return x ? SEAL_LABEL[x.session] : null; };
-  const active = (rows ?? []).filter((r) => r.status === "active").map((r) => ({ ...r, sealed: sealLabel(r.created_at, r.experience_value) }));
+  const active = (rows ?? []).filter((r) => r.status === "active").map((r) => ({ ...r, sealed: sealLabel(r.created_at, r.experience_value), valueSealed: !!sealOn(seals, "sheet_rows.value_raw", r.created_at) }));
   const dropped = (rows ?? []).filter((r) => r.status === "dropped");
   // 保留にした組は、この画面の一覧には出ない（STEP 1 の一覧に「保留」として残る）。押したあと消えたように見えないよう、数と行き先を知らせる
   const heldCount = (rows ?? []).filter((r) => r.status === "held").length;

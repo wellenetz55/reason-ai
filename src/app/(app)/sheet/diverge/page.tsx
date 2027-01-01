@@ -159,7 +159,7 @@ export default async function DivergePage({ searchParams }: PageProps<"/sheet/di
           </p>
         )}
         {rowsErr && <LoadFailedNote />}
-        {!rowsErr && <RowList rows={(rows ?? []).map((r) => { const s = sealOn(seals, "sheet_rows.value_raw", r.created_at) ?? (r.experience_value ? sealOn(seals, "sheet_rows.experience_value", r.created_at) : null); return { ...r, sealed: s ? SEAL_LABEL[s.session] : null, statusSealed: !!sealOn(seals, "sheet_rows.status", r.created_at) }; })} facets={FACETS.map((f) => ({ key: f.key, label: f.label }))} />}
+        {!rowsErr && <RowList rows={(rows ?? []).map((r) => { const s = sealOn(seals, "sheet_rows.value_raw", r.created_at) ?? (r.experience_value ? sealOn(seals, "sheet_rows.experience_value", r.created_at) : null); return { ...r, sealed: s ? SEAL_LABEL[s.session] : null, valueSealed: !!sealOn(seals, "sheet_rows.value_raw", r.created_at), statusSealed: !!sealOn(seals, "sheet_rows.status", r.created_at) }; })} facets={FACETS.map((f) => ({ key: f.key, label: f.label }))} />}
       </section>
       {!loadFailed && <NextStepBar gate={gate} />}
     </div>
