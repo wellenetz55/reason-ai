@@ -27,7 +27,7 @@ export function ProgramStart({ company, chosenDate, dates, expiresAt, preview = 
             <p className="text-sm">お申し込みの期限（<span className="num">{fmtMeeting(expiresAt)}</span>）が過ぎたため、ここからのお申し込みは締め切りました。お申し込みを希望される場合は「ベレネッツに質問を残す」からご連絡ください。</p>
           ) : !applied ? (
             <>
-              <div className="rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 sm:px-8 py-7 text-center">
+              <div id="apply-now" className="scroll-mt-20 md:scroll-mt-6 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-6 sm:px-8 py-7 text-center">
                 <p data-member-only className="text-sm text-ink-2 max-w-[36em] mx-auto">お申し込みは、御社の担当者（主担当）が行います。診断結果を読んで「進めたい」と思われたら、主担当の方にお伝えください。</p>
                 <p data-admin-only className="text-sm text-ink-2 max-w-[36em] mx-auto">診断結果を読んで「進めたい」と思われたら、下のボタンを押してください。受付メールが届き、2営業日以内にベレネッツから申込書・契約書と請求書をメールでお送りします。</p>
                 <ApplyForm preview={preview} className="mt-5">

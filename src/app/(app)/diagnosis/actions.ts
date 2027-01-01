@@ -17,15 +17,15 @@ export async function applyProgram(): Promise<{ ok: boolean; error?: string }> {
   if (company.status !== "diagnosed") { revalidatePath("/diagnosis"); return { ok: false }; }
   const { data: dr, error: drErr } = await admin.from("diagnosis_results").select("published_at, expires_at").eq("company_id", company.id).maybeSingle();
   // 読めなかったとき：締め切り・非公開とは限らないので、黙って戻さず、申込の欄で知らせる（もう一度押せる）
-  if (drErr) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply"); }
+  if (drErr) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply-now"); }
   if (!dr?.published_at || (dr.expires_at && new Date(dr.expires_at) < new Date())) { revalidatePath("/diagnosis"); return { ok: false }; }
   // 判定が「適合」のときだけ受け付ける（公開後に判定を変えた場合の取りこぼしを止める）
   // ボタンは出たままになるので、黙って戻さず、受け付けられなかったことを申込の欄で知らせる
-  if (!(await inviteGate(company.id, company.status)).ok) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply"); }
+  if (!(await inviteGate(company.id, company.status)).ok) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply-now"); }
   // 二度押しでも1回だけ：まだ申込が入っていない行だけを更新し、更新できたときだけ知らせる
   const { data: won, error: applyErr } = await admin.from("companies").update({ applied_at: new Date().toISOString() }).eq("id", company.id).is("applied_at", null).select("id");
   // 保存に失敗したときは、申込の欄を残したままにする（もう一度押せる）。押しても何も起きなかったように見えないよう、欄に知らせを出す
-  if (applyErr) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply"); }
+  if (applyErr) { revalidatePath("/diagnosis"); redirect("/diagnosis?apply=failed#apply-now"); }
   if (!won?.length) {
     // すでに申込済み（二度押し）：受付の表示があるホームへ（画面側で開く）
     revalidatePath("/diagnosis");
