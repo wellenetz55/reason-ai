@@ -27,7 +27,8 @@ const VERDICT_JA: Record<string, string> = { fit: "適合", hold: "保留", unfi
  */
 export async function startDiagnosis(companyId: string): Promise<{ verdict: string; filled: string[]; note: string }> {
   const admin = createAdminClient();
-  const [{ data: c }, texts] = await Promise.all([admin.from("companies").select("name").eq("id", companyId).single(), loadDiagTexts()]);
+  const [{ data: c, error: cErr }, texts] = await Promise.all([admin.from("companies").select("name").eq("id", companyId).single(), loadDiagTexts(true)]); // 判定の手引きを読めないまま、手引きなしで判定させない
+  if (cErr) { console.error("diag_draft.company", cErr.code); throw new Error("会社の情報を読み込めませんでした。少し待って、もう一度お試しください"); }
   const name = c?.name ?? "";
   const [intake, docsRes] = await Promise.all([loadIntakeContext(companyId, name, 30_000), extractCompanyDocs(companyId).catch(() => ({ docs: [], skipped: [], errors: [] }))]);
   if (!intake.notes && !intake.transcript && !intake.memos) throw new Error("面談の記録がまだありません。7問の答え、書き起こし、面談メモのどれかを入れてから始めてください");
@@ -72,14 +73,19 @@ JSONのみで返す:
   if (!d || !["fit", "hold", "unfit"].includes(d.verdict)) throw new Error("AIの答えを読み取れませんでした。もう一度お試しください");
 
   // 1) 判定案 → 記録の判定メモ（AI案として。判定そのものは変えない）
-  const { data: cur } = await admin.from("diagnosis_intakes").select("verdict_note").eq("company_id", companyId).maybeSingle();
+  const [{ data: cur, error: curErr }, { data: r, error: rErr }] = await Promise.all([
+    admin.from("diagnosis_intakes").select("verdict_note").eq("company_id", companyId).maybeSingle(),
+    admin.from("diagnosis_results").select("published_at, summary, risk_line, one_liner_before, seeds, brakes, fit_reasons").eq("company_id", companyId).maybeSingle(),
+  ]);
+  // いま書いてあるものを読めなかったときは、何も書かない（空とみなすと、手で書いた判定メモや、公開中の結果を、AIの下書きで上書きするため）
+  if (curErr || rErr) { console.error("diag_draft.current", curErr?.code, rErr?.code); throw new Error("いまの判定メモと結果を読み込めなかったため、AIの判定案と下書きは入れていません。少し待って、もう一度お試しください"); }
   const prev = (cur?.verdict_note ?? "").replace(/^【AI判定案[^】]*】[\s\S]*?(?=\n\n(?!【AI)|$)/m, "").trim();
   const aiNote = `【AI判定案：${VERDICT_JA[d.verdict]}】${new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}\n${(d.verdict_reason ?? "").trim()}`;
-  await admin.from("diagnosis_intakes").update({ verdict_note: prev ? `${aiNote}\n\n${prev}` : aiNote, updated_at: new Date().toISOString() }).eq("company_id", companyId);
+  const { error: noteErr } = await admin.from("diagnosis_intakes").update({ verdict_note: prev ? `${aiNote}\n\n${prev}` : aiNote, updated_at: new Date().toISOString() }).eq("company_id", companyId);
+  if (noteErr) { console.error("diag_draft.note", noteErr.code); throw new Error("AIの判定案を保存できませんでした。少し待って、もう一度お試しください"); }
 
   // 2) 結果の下書き → 空いている欄にだけ
   const filled: string[] = [];
-  const { data: r } = await admin.from("diagnosis_results").select("published_at, summary, risk_line, one_liner_before, seeds, brakes, fit_reasons").eq("company_id", companyId).maybeSingle();
   if (r?.published_at) return { verdict: VERDICT_JA[d.verdict], filled, note: "結果は公開済みのため、下書きは入れていません（判定案だけ記録に書きました）" };
   const patch: Record<string, unknown> = { company_id: companyId, updated_at: new Date().toISOString() };
   const clean = (v: unknown) => String(v ?? "").trim();
