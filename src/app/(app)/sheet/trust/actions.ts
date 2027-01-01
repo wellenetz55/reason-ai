@@ -86,6 +86,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   const member = isMember(profile);
   // 見直しの記録は、保存できたあとに書く（保存に失敗したのに「直した」という記録だけが残らないように）
   let review: { action: string; after: string | null };
+  let expReview: { before: string; after: string } | null = null; // 体験価値を書き直したとき（「なぜなら」だけの記録だと、体験価値の直しが管理画面の「修正」で文字数0に見える）
   let recordSeal: (() => Promise<void>) | null = null; // 封の変更の記録も、保存できたあとに書く
   // メンバーの修正は承認待ち（because_by を "ai" のままにして「承認」ボタンを残す）。印を「事実」にするのは担当者だけ
   const patch: Record<string, unknown> = { because_by: member ? "ai" : "customer" };
@@ -134,6 +135,7 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
     patch.because_only_us = formData.get("only_us") === "1";
     patch.trust_axis = axisOf(formData.get("type"));
     review = { action: "fix", after: because };
+    if (nl(expNow).trim() !== exp) expReview = { before: expNow, after: exp };
   } else {
     // 画面で見ていた「なぜなら」と、いまの文が違う（別の画面でメンバーが直した等）ときは承認しない
     if (nl(String(formData.get("shown") ?? "")) !== nl(row.because_phrase)) { revalidatePath("/sheet/trust"); return { ok: false, error: "この「なぜなら」は、別の画面で先に直されていたため、承認していません。いま出ている文を確かめてから、もう一度「承認」を押してください。" }; }
@@ -146,7 +148,9 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update(patch).eq("id", rowId).select("id");
   if (saveErr || !saved?.length) { revalidatePath("/sheet/trust"); return { ok: false, error: SAVE_FAILED }; }
   if (recordSeal) await recordSeal();
-  await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "because_phrase", action: review.action, before_text: row.because_phrase, after_text: review.after, reviewer_id: user.id });
+  // 体験価値だけを書き直したときは、「なぜなら」の側の記録（同じ文のまま）は残さない
+  if (!expReview || nl(row.because_phrase).trim() !== review.after) await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "because_phrase", action: review.action, before_text: row.because_phrase, after_text: review.after, reviewer_id: user.id });
+  if (expReview) await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "experience_value", action: "fix", before_text: expReview.before, after_text: expReview.after, reviewer_id: user.id });
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "because.save" });
   revalidatePath("/sheet/trust");
   return { ok: true };

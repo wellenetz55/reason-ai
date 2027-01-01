@@ -194,7 +194,10 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
     await recordSeal(); // 封の変更の記録は、保存できたあとに書く
     // 御社が見て決めた組なので、「仮説（体験価値はAI下書き）」の印は外す（20組の数え方。SQL 0050）
     await supabase.from("sheet_rows").update({ target_tag: null }).eq("id", rowId).eq("target_tag", "仮説（体験価値はAI下書き）");
-    await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "value_raw", action: "fix", before_text: row.value_raw, after_text: after, reviewer_id: user.id });
+    // 変わった欄だけを1件ずつ（どちらも同じ文のまま決めたときは、これまでどおり提供価値の1件）
+    if (!expChanged || after !== cut(nl(row.value_raw).trim(), MAX.value)) await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "value_raw", action: "fix", before_text: row.value_raw, after_text: after, reviewer_id: user.id });
+    // 体験価値だけを書き直したときも記録する（残さないと、管理画面では「修正が句読点程度」、見直しで戻したあとは「AIが問題なしとした文」と取り違える）
+    if (expChanged) await supabase.from("sheet_row_reviews").insert({ row_id: rowId, column_key: "experience_value_v1", action: "fix", before_text: row.experience_value_v1, after_text: afterExp, reviewer_id: user.id });
     if (!(await setResolved({ resolved: "accepted", vague_score: 0 }))) { revalidatePath("/sheet/diverge"); return fail("文は保存しましたが、「決めた組」に移せませんでした。少し待って、もう一度押してください。"); }
   } else if (action === "drop") {
     // 却下：行は消さず status=dropped（組数からも外れる）。「却下した組」から戻せる
