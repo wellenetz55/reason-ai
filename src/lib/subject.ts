@@ -12,6 +12,11 @@ export const valueBody = (s: string | null | undefined): string => {
   const t = s ?? "";
   return t.replace(OWN, "") || t;
 };
+/** 「」で囲んで出す文（お客様の心の声）用：文の全体がもう1組のカギ括弧で囲まれていれば外す（「「…」」と二重に出るため）。文の中のカギ括弧は残す。保存した文は変えない */
+export const quoteBody = (s: string | null | undefined): string => {
+  const t = s ?? "";
+  return /^\s*「([^「」]*[^「」\s][^「」]*)」\s*$/.exec(t)?.[1] ?? t;
+};
 export const experienceBody = (s: string | null | undefined): string => {
   const t = s ?? "";
   return t.replace(CUSTOMER, "") || t;

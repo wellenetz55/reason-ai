@@ -1,5 +1,5 @@
 "use client";
-import { valueBody, experienceBody } from "@/lib/subject";
+import { valueBody, experienceBody, quoteBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
@@ -116,7 +116,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                   <li key={b.id} className="px-5 py-4 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
                     <div>
                       <p className="text-[11px] font-semibold tracking-[0.08em] text-ink-3">{k?.label ?? b.kind}<span className="font-normal ml-1.5">{k?.one}</span></p>
-                      <p className="text-[14px] leading-snug mt-1">「{b.customer_words}」</p>
+                      <p className="text-[14px] leading-snug mt-1">「{quoteBody(b.customer_words)}」</p>
                     </div>
                     <div className={`pl-3 tag-line ${b.counter_message ? tagCls[b.because_tag] ?? "tag-hypo" : "tag-none"}`}>
                       {open ? (

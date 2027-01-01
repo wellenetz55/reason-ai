@@ -1,5 +1,5 @@
 "use client";
-import { valueBody, experienceBody } from "@/lib/subject";
+import { valueBody, experienceBody, quoteBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { SealReason, SealBadge } from "@/components/SealReason";
@@ -109,7 +109,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                               </form>
                             ) : (
                               <>
-                                <p className="text-[14px] leading-snug">「{b.customer_words}」</p>
+                                <p className="text-[14px] leading-snug">「{quoteBody(b.customer_words)}」</p>
                                 <p className="text-[11px] mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
                                   <span className={tagText[b.evidence_tag] ?? "text-hypo"}>{EVIDENCE_TAG_LABEL[b.evidence_tag] ?? b.evidence_tag}</span>
                                   <span className="text-ink-3">{BRAKE_SOURCE_LABEL[b.source_tag ?? ""] ?? "出所なし"}</span>

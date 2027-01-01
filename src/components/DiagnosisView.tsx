@@ -1,5 +1,6 @@
 import { oneMonthLaterJst, fmtApplyBy } from "@/lib/applyBy";
 import Link from "next/link";
+import { valueBody, experienceBody, quoteBody } from "@/lib/subject";
 import { BRAKE_LABEL, TAG_LABEL } from "@/lib/diagnosis";
 import { fmtMeeting } from "@/lib/meetings";
 import { ProgramStart } from "@/components/ProgramStart";
@@ -132,7 +133,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <p className="text-[11px] text-ink-3">いま（面談でのお答え）</p>
-              <blockquote className="serif text-[20px] leading-snug mt-2 border-l-2 border-navy pl-4">「{d.one_liner_before}」</blockquote>
+              <blockquote className="serif text-[20px] leading-snug mt-2 border-l-2 border-navy pl-4">「{quoteBody(d.one_liner_before)}」</blockquote>
             </div>
             <div>
               <p className="text-[11px] text-ink-3">8週間後</p>
@@ -153,8 +154,8 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
           <ol className="mt-5 space-y-4">
             {seeds.map((s, i) => (
               <li key={i} className={`tag-line ${tagCls[s.tag] ?? "tag-hypo"} pl-5 py-1`}>
-                <p className="serif text-[17px] leading-snug">御社は、{s.feature}</p>
-                {s.experience && <p className="text-ink-2 mt-1">だから、お客様は {s.experience}</p>}
+                <p className="serif text-[17px] leading-snug">御社は、{valueBody(s.feature)}</p>
+                {s.experience && <p className="text-ink-2 mt-1">だから、お客様は {experienceBody(s.experience)}</p>}
                 <p className="text-[11px] text-ink-3 mt-1">{TAG_LABEL[s.tag] ?? "仮説"}</p>
               </li>
             ))}
@@ -179,7 +180,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
             {brakes.map((b, i) => (
               <li key={i} className="rounded-[var(--radius)] bg-paper-2 px-5 py-4">
                 <p className="text-[11px] text-ink-3">{BRAKE_LABEL[b.kind] ?? b.kind}</p>
-                <p className="serif text-[16px] mt-1">「{b.words}」</p>
+                <p className="serif text-[16px] mt-1">「{quoteBody(b.words)}」</p>
               </li>
             ))}
           </ul>

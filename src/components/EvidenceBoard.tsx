@@ -1,4 +1,4 @@
-import { valueBody, experienceBody } from "@/lib/subject";
+import { valueBody, experienceBody, quoteBody } from "@/lib/subject";
 import { decideEvidence, markClaimFact } from "@/app/(app)/sheet/evidence/actions";
 import { EvidenceAddForm } from "@/components/EvidenceAddForm";
 import { ResultForm } from "@/components/ResultForm";
@@ -89,7 +89,7 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
                         const n = adopted.filter((e) => e.claim_ref === claimKey(c.ref, c.text)).length;
                         return (
                           <li key={c.ref} className="text-[13px] leading-snug border-l-2 hairline pl-3">
-                            <span className="text-[11px] text-ink-3">{c.label}{c.brakeWords ? `　ブレーキ「${c.brakeWords}」` : ""}</span>
+                            <span className="text-[11px] text-ink-3">{c.label}{c.brakeWords ? `　ブレーキ「${quoteBody(c.brakeWords)}」` : ""}</span>
                             <span className="block">{c.show}</span>
                             <span className="text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
                               <span className={tagText[c.tag] ?? "text-hypo"}>{EVIDENCE_TAG_LABEL[c.tag] ?? c.tag}</span>
