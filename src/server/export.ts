@@ -5,6 +5,7 @@ import { STAGES } from "@/lib/stages";
 import { FACETS } from "@/lib/facets";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
 import { STRENGTH_LABEL } from "@/lib/evidence";
+import { q } from "@/lib/limits";
 
 /**
  * 「これまでのデータ」をExcelに書き出す。
@@ -32,6 +33,8 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
   wb.creator = "選ばれる理由AI";
   const stamp = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tokyo" }).format(new Date());
 
+  // ページの下の欄では「&」が書式の記号（&B＝太字、&D＝今日の日付 など）になる。社名の「&」は「&&」と書いて、そのまま印刷させる（この欄は255字まで）
+  const footerName = q(companyName, 100).replace(/&/g, "&&");
   const addSheet = (name: string, cols: { header: string; key: string; width?: number }[], rows: Record<string, unknown>[]) => {
     const ws = wb.addWorksheet(name, { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 }, views: [{ state: "frozen", ySplit: 1 }] });
     ws.columns = cols.map((c) => ({ header: c.header, key: c.key, width: c.width ?? 24 }));
@@ -39,7 +42,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
     ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE9ECF5" } };
     rows.forEach((r) => ws.addRow(r));
     ws.eachRow((row) => { row.alignment = { vertical: "top", wrapText: true }; });
-    ws.headerFooter.oddFooter = `&L${companyName}　提供価値シート&C&P / &N&R${stamp} 出力`;
+    ws.headerFooter.oddFooter = `&L${footerName}　提供価値シート&C&P / &N&R${stamp} 出力`;
     return ws;
   };
 
