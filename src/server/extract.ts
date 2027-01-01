@@ -401,6 +401,25 @@ export async function extractCompanyDocs(companyId: string, onlyIds?: string[]):
   return { docs: out, skipped, errors };
 }
 
+/** 文字の取り出しを試したのに、文字が入らなかった資料の記録（会社ごと。STEP 0 の一覧の「AIは文字を読み取れませんでした」に使う） */
+const UNREAD_EVENT = "docs.text.error"; // 「.error」で終わる名前は、毎朝の「7日操作なし」の判定で操作に数えない
+
+async function noteUnread(companyId: string, ids: string[]): Promise<void> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("company_documents").select("id").eq("company_id", companyId).in("id", ids).is("text_content", null);
+  if (error) { console.error("extract.unread", error.code); return; }
+  if (!data?.length) return;
+  const { error: insErr } = await admin.from("activity_log").insert({ company_id: companyId, user_id: null, event: UNREAD_EVENT, payload: { ids: data.map((d) => d.id) } });
+  if (insErr) console.error("extract.unread", insErr.code);
+}
+
+/** STEP 1 以降でAIに頼んだときに、文字を読み取れなかった資料の id（あとで読めた資料も残りうるので、いま文字が無いことは使う側で確かめる） */
+export async function loadUnreadDocIds(companyId: string): Promise<Set<string>> {
+  const { data, error } = await createAdminClient().from("activity_log").select("payload").eq("company_id", companyId).eq("event", UNREAD_EVENT).order("created_at", { ascending: false }).limit(50);
+  if (error) console.error("extract.unread", error.code);
+  return new Set((data ?? []).flatMap((r) => ((r.payload as { ids?: string[] } | null)?.ids ?? [])));
+}
+
 /** 文字の取り出しを試した資料（読めない資料やURLを、AIに頼むたびに開き直さない。同じサーバ内で30分） */
 const TRIED = new Map<string, number>();
 
@@ -426,6 +445,9 @@ export async function ensureDocTexts(companyId: string): Promise<boolean> {
   clearTimeout(timer);
   if (done === "failed") return false;
   // 途中で切り上げたときは、まだ開いていない資料もあるので「試した」にしない
-  if (done === "all") for (const d of todo) TRIED.set(d.id, Date.now());
+  if (done === "all") {
+    for (const d of todo) TRIED.set(d.id, Date.now());
+    await noteUnread(companyId, todo.map((d) => d.id));
+  }
   return true;
 }

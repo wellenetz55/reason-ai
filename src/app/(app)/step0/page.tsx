@@ -14,6 +14,7 @@ import { LIMITS } from "@/lib/limits";
 import { requestProfileDraft, reviewProfileItem } from "./actions";
 import { ProfileItems } from "@/components/ProfileItems";
 import { loadBQuestions } from "@/server/profile";
+import { loadUnreadDocIds } from "@/server/extract";
 import { lastAiError, lastProfileNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { LoadFailedNote } from "@/components/LoadFailed";
@@ -59,8 +60,10 @@ export default async function Page() {
   const doneAt = (runs ?? []).findIndex((r) => r.event === "profile.draft.done");
   const readAt = doneAt < 0 ? null : (runs ?? []).slice(doneAt + 1).find((r) => r.event === "profile.draft.start")?.created_at ?? null;
   const isImage = (d: { storage_path: string | null; mime_type: string | null }) => !!d.storage_path && String(d.mime_type ?? "").startsWith("image/");
-  const unread = (d: { storage_path: string | null; url: string | null; text_content: string | null; mime_type: string | null; created_at: string }) =>
-    !!readAt && (!!d.storage_path || !!d.url) && !isImage(d) && !d.text_content && new Date(d.created_at).getTime() < new Date(readAt).getTime();
+  // 下書きを作ったあとに足した資料は、STEP 1 以降でAIに頼むときに読む。そのとき読めなかった記録も見る（記録を見ないと、材料に入っていないことがどこにも出ない）
+  const unreadIds = await loadUnreadDocIds(company.id);
+  const unread = (d: { id: string; storage_path: string | null; url: string | null; text_content: string | null; mime_type: string | null; created_at: string }) =>
+    (!!d.storage_path || !!d.url) && !isImage(d) && !d.text_content && (unreadIds.has(d.id) || (!!readAt && new Date(d.created_at).getTime() < new Date(readAt).getTime()));
   const anyUnread = (docs ?? []).some(unread);
   const gate = stepGate("step0", ctx);
   const u = await getUsage();
