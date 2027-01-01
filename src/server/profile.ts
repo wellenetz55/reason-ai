@@ -19,6 +19,28 @@ const CORPUS_MAX = 120_000;
 
 type DraftItem = { key: string; draft: string; tag: "fact" | "verify" | "hypothesis"; source: string };
 
+/**
+ * AIが出所を「資料2」のような番号で書いたとき、資料の名前に直す（番号はAIに渡した順で、お客様の画面のどこにも出ていないため、どの資料か分からない）。
+ * 名前の中に同じ番号の文字がある資料（「資料2.pdf」など）があるときは、名前を書いたのかもしれないので、そのままにする
+ */
+function nameSources(source: string, records: string[], docs: string[]): string {
+  // 面談の記録などの題名に付けた（ ）の中は、AIへの断り書き。お客様の画面には出さない
+  const short = (s: string) => s.replace(/（[\s\S]*$/, "");
+  const titles = [...records.map(short), ...docs];
+  const half = (s: string) => s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  const names = titles.map(half);
+  // 文のはじめか区切りのすぐ後ろにあり、番号のあとも区切りになっている「資料2」「資料2・3」だけを直す（「営業資料 3ページ」「資料2件」などを、別の資料の名前に変えないように）
+  const NO = /(?<=^|[、，,／/；;。「（(\n]\s*)資料([0-9０-９]+(?:・[0-9０-９]+)*)(?=$|[\s、，,／/；;。：:」（()）]|の)/g;
+  return records.reduce((s, r) => s.split(r).join(short(r)), source).replace(NO, (m, nums: string) => {
+    const keys = (half(nums).match(/[0-9]+/g) ?? []).map(Number);
+    if (keys.some((n) => !titles[n - 1] || names.some((x) => x.includes(`資料${n}`)))) return m;
+    return keys.map((n) => {
+      const name = titles[n - 1].replace(/\s+/g, " ").trim();
+      return `「${name.length > 40 ? `${q(name, 40)}…` : name}」`;
+    }).join("・");
+  });
+}
+
 /** B の問いの文面（メソッド資産。DBから） */
 export async function loadBQuestions() {
   const entries = await Promise.all(PROFILE_ITEMS.filter((i) => i.group === "B").map(async (i) => [i.key, await loadFixedText(`step0_${i.key}`)] as const));
@@ -52,7 +74,7 @@ ${targetRule(intake.target)}
 A の項目は資料に書いてあることだけを、資料の言葉を生かして2〜4文で。書いていなければ draft は空文字。
 B の項目は「御社に答えてもらう問い」。資料から読み取れる範囲で仮説を1〜2文、必ず tag は "hypothesis"。読み取れなければ空文字。
 tag: 資料に明記＝"fact"／資料にあるが確認が要る（古い・曖昧）＝"verify"／推測＝"hypothesis"。
-source: どの資料のどこか（資料番号とページや見出し）。空の項目は source も空。
+source: どの資料のどこか（資料の名前と、ページや見出し。「資料1」のような番号は、お客様には分からないので書かない。名前の後ろの（ ）の中も書かない）。空の項目は source も空。
 
 項目:
 ${itemList}
@@ -60,13 +82,13 @@ ${itemList}
 資料:
 ${corpus}
 
-JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"資料1 会社概要"}, ...]`;
+JSONのみで返す: [{"key":"a1","draft":"...","tag":"fact","source":"会社案内 会社概要"}, ...]`;
   const text = await complete({ promptKey: "step0_summary", user, maxTokens: 8000 }); // 14項目を4文ずつ書いても途中で切れない長さ（切れると1項目も使えず、押し直しても同じになる）
   // 同じ項目を2回返したときは1つにまとめる（2つのまま保存すると、全項目の保存が失敗する）。先に出た文のあるほうを使う
   const byKey = new Map<string, DraftItem>();
   for (const x of arrayOrThrow(parseJson<DraftItem[]>(text), "profile_draft")) {
     if (!x || typeof x.key !== "string" || !PROFILE_ITEMS.some((i) => i.key === x.key && !i.fixed) || byKey.get(x.key)?.draft) continue;
-    byKey.set(x.key, { key: x.key, draft: aiText(x.draft, MAX.profile), tag: ["fact", "verify", "hypothesis"].includes(x.tag) ? x.tag : "hypothesis", source: aiText(x.source, 300, "、") });
+    byKey.set(x.key, { key: x.key, draft: aiText(x.draft, MAX.profile), tag: ["fact", "verify", "hypothesis"].includes(x.tag) ? x.tag : "hypothesis", source: q(nameSources(aiText(x.source, 1000, "、"), head.map((d) => d.title), docs.map((d) => d.title)), 300) });
   }
   const items = [...byKey.values()];
   return { items, skipped, errors, partial, docCount: docs.length, materialCount: all.length };

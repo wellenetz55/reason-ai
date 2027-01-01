@@ -61,7 +61,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true }: {
           <h3 className="serif text-[15px]">{def.label}</h3>
           <span className="text-[11px] text-ink-3">{status === "draft" && it?.source === "御社が書いた文" ? "御社の修正案（承認待ち）" : STATUS_LABEL_ITEM[status]}</span>
           {status !== "empty" && !def.fixed && <span className="text-[11px] text-ink-3">· {TAG[tag] ?? tag}</span>}
-          {it?.source && status !== "empty" && <span className="text-[11px] text-ink-3 truncate max-w-[40ch]">· {it.source}</span>}
+          {it?.source && status !== "empty" && <span className="text-[11px] text-ink-3 min-w-0 break-words">· {it.source}</span>}
         </div>
         {def.hint && <p className="text-[12px] text-ink-3 mt-0.5">{def.hint}</p>}
         {open ? (
