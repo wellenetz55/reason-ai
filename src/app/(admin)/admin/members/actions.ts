@@ -65,7 +65,8 @@ export async function resendInvite(formData: FormData) {
 
 /** 有効なスーパー管理者の人数 */
 async function superCount() {
-  const { data } = await createAdminClient().from("profiles").select("id, is_super_admin, disabled_at").eq("role", "operator");
+  const { data, error } = await createAdminClient().from("profiles").select("id, is_super_admin, disabled_at").eq("role", "operator");
+  if (error) { console.error("superCount", error.code); return null; } // 読めなかった（0人とは分ける）
   return (data ?? []).filter((p) => p.is_super_admin && !p.disabled_at).length;
 }
 
@@ -76,11 +77,15 @@ export async function removeOperator(formData: FormData) {
   if (!id) return;
   if (id === user.id) back(`error=${encodeURIComponent("自分自身は削除できません")}`);
   const admin = createAdminClient();
-  const { data: p } = await admin.from("profiles").select("role, is_super_admin").eq("id", id).maybeSingle();
+  const { data: p, error: pe } = await admin.from("profiles").select("role, is_super_admin").eq("id", id).maybeSingle();
+  if (pe) { console.error("removeOperator.read", pe.code); revalidatePath("/admin/members"); back(`error=${encodeURIComponent("メンバーの情報を読み込めなかったため、削除していません。この人は、まだ管理画面を使えます。少し待って、もう一度「削除する」を押してください")}`); }
   if (p?.role !== "operator") return;
-  await admin.from("profiles").update({ disabled_at: new Date().toISOString(), is_super_admin: false }).eq("id", id);
-  // 約100年サインインを止める（あとで「追加」し直せば戻せる）
-  await admin.auth.admin.updateUserById(id, { ban_duration: "876000h" });
+  const { data: saved, error } = await admin.from("profiles").update({ disabled_at: new Date().toISOString(), is_super_admin: false }).eq("id", id).select("id");
+  // 削除できていないのに「削除しました」と出すと、外したつもりの人が、全社の管理画面をそのまま使える
+  if (error || !saved?.length) { console.error("removeOperator", error?.code ?? "no row"); revalidatePath("/admin/members"); back(`error=${encodeURIComponent("削除できたことを確かめられませんでした。この人は、まだ管理画面を使えるかもしれません。一覧に残っているときは、少し待って、もう一度「削除する」を押してください")}`); }
+  // 約100年サインインを止める（あとで「追加」し直せば戻せる）。停止に失敗しても、削除の記録（disabled_at）があるので、アプリには入れない（requireUser が止める）
+  const { error: be } = await admin.auth.admin.updateUserById(id, { ban_duration: "876000h" });
+  if (be) console.error("removeOperator.ban", be.status);
   revalidatePath("/admin/members");
   back("ok=removed");
 }
@@ -92,11 +97,17 @@ export async function setOperatorRole(formData: FormData) {
   const toSuper = formData.get("role") === "super";
   if (!id) return;
   const admin = createAdminClient();
-  const { data: p } = await admin.from("profiles").select("role, is_super_admin, disabled_at").eq("id", id).maybeSingle();
+  const roleFailed = `error=${encodeURIComponent("権限を変えられたことを確かめられませんでした。一覧で、いまの権限を確かめてください。変わっていないときは、少し待って、もう一度お試しください")}`;
+  const { data: p, error: pe } = await admin.from("profiles").select("role, is_super_admin, disabled_at").eq("id", id).maybeSingle();
+  if (pe) { console.error("setOperatorRole.read", pe.code); revalidatePath("/admin/members"); back(roleFailed); }
   if (p?.role !== "operator" || p.disabled_at) return;
-  if (!toSuper && p.is_super_admin && (await superCount()) <= 1) back(`error=${encodeURIComponent("スーパー管理者が1人もいなくなるため、変更できません")}`);
-  await admin.from("profiles").update({ is_super_admin: toSuper }).eq("id", id);
+  const supers = !toSuper && p.is_super_admin ? await superCount() : undefined;
+  if (supers === null) { revalidatePath("/admin/members"); back(roleFailed); }
+  if (typeof supers === "number" && supers <= 1) back(`error=${encodeURIComponent("スーパー管理者が1人もいなくなるため、変更できません")}`);
+  const { data: saved, error } = await admin.from("profiles").update({ is_super_admin: toSuper }).eq("id", id).select("id");
   revalidatePath("/admin/members");
+  // 変えられていないのに「権限を変えました」と出さない（スーパー管理者から外したつもりの人が、そのまま権限を持ち続けるため）
+  if (error || !saved?.length) { console.error("setOperatorRole", error?.code ?? "no row"); back(roleFailed); }
   back("ok=role");
 }
 
