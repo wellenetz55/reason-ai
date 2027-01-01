@@ -59,19 +59,24 @@ export async function requestCounterDrafts() {
   const drafts = await aiGuard(supabase, company.id, user.id, "counter.draft", () => draftCounters({ companyName: company.name, profile, items: targets.map(toIn) }));
   if (!drafts) { revalidatePath("/sheet/counter"); return; }
   const ids = new Set(targets.map((t) => t.id));
-  let n = 0;
+  let n = 0, tried = 0, failed = 0;
   for (const d of drafts) {
     if (!ids.has(d.id)) continue;
+    tried++;
     // AIを待つ間にお客様が書いた答えは上書きしない（空のままのものだけに入れる）
     // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
-    const { count: upd } = await supabase.from("brakes")
+    const { count: upd, error: updErr } = await supabase.from("brakes")
       .update({ counter_message: d.counter, because: d.because || null, because_tag: d.tag, counter_by: "ai", counter_approved_at: null }, { count: "exact" })
       .eq("id", d.id).or("counter_message.is.null,counter_message.eq.");
-    if (upd) n++;
+    if (updErr) { console.error("counter.draft save", updErr.code); failed++; }
+    else if (upd) n++;
   }
   const got = new Set(drafts.map((d) => d.id));
   const skippedNow = targets.map((t) => t.id).filter((id) => !got.has(id));
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: n === 0 ? "counter.draft.error" : "counter.draft", payload: n === 0 ? { msg: "AIが答えを1件も返しませんでした", skipped: skippedNow } : { n, skipped: skippedNow } });
+  // 1件も入らなかったとき：AIが答えを返さなかった（empty）か、保存に失敗した（save）なら、画面で知らせる。
+  // AIを待つ間に御社がその答えを書いていただけのときは、失敗と出さない（一覧にはもう答えが入っている）
+  const bad = n === 0 && (tried === 0 || failed > 0);
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: bad ? "counter.draft.error" : "counter.draft", payload: bad ? { msg: tried === 0 ? "empty" : "save", skipped: skippedNow } : { n, skipped: skippedNow } });
   revalidatePath("/sheet/counter");
 }
 
