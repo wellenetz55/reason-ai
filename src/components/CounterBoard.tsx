@@ -11,6 +11,7 @@ import { BRAKE_KINDS, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
 import { hasHole, HOLE_SPLIT } from "@/lib/counter";
 import { becauseBody } from "@/lib/because";
 import { GrowText } from "@/components/GrowText";
+import { nl } from "@/lib/limits";
 
 export type CounterRow = { id: string; seq: number; value_raw: string | null; experience: string | null };
 export type CounterBrake = {
@@ -53,13 +54,30 @@ function HistoryPick({ b, act }: { b: CounterBrake; /** 「この答えに戻す
   );
 }
 
+/** ブレーキの言葉と、いま保存されている答え */
+type Now = { words: string; counter: string; because: string; tag: string };
+
 /** 「直す」の欄。中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文・選んだ印が消えないように。select は、失敗のたびに、選んだ値を初期値にして作り直す） */
-function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するたびに変わる数 */ rev: number }) {
+function EditFields({ b, rev, now }: { b: CounterBrake; /** 保存に失敗するたびに変わる数 */ rev: number; /** 開いているあいだに変わっていた、いまの内容 */ now?: Now }) {
   const [c, setC] = useState(b.counter_message ?? "");
   const [w, setW] = useState(b.because ?? "");
   const [t, setT] = useState(b.because_tag);
+  // 開いたときの内容。開いているあいだに変わっていないかを、サーバで確かめる
+  const [base, setBase] = useState<Now>({ words: b.customer_words ?? "", counter: c, because: w, tag: t });
+  const [seen, setSeen] = useState(rev);
+  // 変わっていて保存されなかったとき：書き換えていない欄だけ、いまの内容に入れ替える（書いた文は残す）
+  if (rev !== seen) {
+    setSeen(rev);
+    if (now) {
+      if (nl(c) === nl(base.counter)) setC(now.counter);
+      // 印は「なぜなら」の確かさ。「なぜなら」を入れ替えるときは一緒に入れ替え、書き換えていたら別の文の印を付けない
+      if (nl(w) === nl(base.because)) { setW(now.because); if (t === base.tag) setT(now.tag); }
+      setBase(now);
+    }
+  }
   return (
     <>
+      <input type="hidden" name="base_words" value={base.words} /><input type="hidden" name="base_counter" value={base.counter} /><input type="hidden" name="base_because" value={base.because} /><input type="hidden" name="base_tag" value={base.tag} />
       <LostText rev={rev} text={`⑤ 先回りの答え：${c}${w.trim() ? `　⑥ なぜなら：${w}` : ""}`} />
       <label className="block"><span className="text-[11px] text-ink-3">⑤ 先回りの答え</span>
         <GrowText multiline name="counter" data-sealed data-seal-base={b.counter_message ?? ""} value={c} onChange={(e) => setC(e.target.value)} rows={3} maxLength={500} required className="w-full border-b hairline py-1 text-[14px] bg-transparent" placeholder="お客様の言葉に、御社の言葉で答える（数字・条件・固有名詞を入れる）" /></label>
@@ -76,7 +94,7 @@ function EditFields({ b, rev }: { b: CounterBrake; /** 保存に失敗するた�
 
 /** 組ごとに、ブレーキ1枚ずつ ⑤先回りの答え と ⑥なぜなら を並べる。直す／承認／AIに別案 */
 export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: CounterBrake[] }) {
-  const edits = useEdits(); // 開いている「直す」の欄と、できなかった理由（答えごと。書きかけのまま別の答えを開いても消えない）
+  const edits = useEdits<Now>(); // 開いている「直す」の欄と、できなかった理由（答えごと。書きかけのまま別の答えを開いても消えない）
   edits.prune((id) => brakes.some((b) => b.id === id));
   // 「このままでよい」「承認を外す」：保存できなかったときだけ、その答えの下に知らせる
   const quick = (id: string) => async (fd: FormData) => { const res = await callAction(() => saveCounterWithResult(fd)); edits.setErr(id, res.ok || !res.error ? null : { text: res.error }); };
@@ -120,12 +138,12 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                     </div>
                     <div className={`pl-3 tag-line ${b.counter_message ? tagCls[b.because_tag] ?? "tag-hypo" : "tag-none"}`}>
                       {open ? (
-                        <form action={async (fd) => { const res = await callAction(() => saveCounterWithResult(fd)); if (res.ok) edits.close(b.id); else edits.setErr(b.id, { text: res.error ?? "保存できませんでした。" }); }} className="space-y-2">
+                        <form action={async (fd) => { const res = await callAction(() => saveCounterWithResult(fd)); if (res.ok) edits.close(b.id); else if ("gone" in res && res.gone) { edits.close(b.id); showResultNotice(`${res.error}\n書いた文（必要なら写しておいてください）：${String(fd.get("counter") ?? "")}${String(fd.get("because") ?? "").trim() ? `　なぜなら ${String(fd.get("because"))}` : ""}`); } else edits.setErr(b.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="space-y-2">
                           <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
-                          <EditFields b={b} rev={edits.err(b.id)?.n ?? 0} />
+                          <EditFields b={b} rev={edits.err(b.id)?.n ?? 0} now={edits.err(b.id)?.now} />
                           <p className="text-[11px] text-ink-3">分からない数字・固有名詞は「○」のまま残してください。○ が残っている答えは、まだ完成扱いになりません。</p>
                           {b.sealed && <SealReason adminOnly />}
-                          {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm">{edits.err(b.id)!.text}</p>}
+                          {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm whitespace-pre-line break-words">{edits.err(b.id)!.text}</p>}
                           <div className="flex gap-2"><button className="btn-primary" type="submit"><span data-admin-only>確定</span><span data-member-only>保存する（担当者の承認待ち）</span></button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(b.id)}>やめる</button></div>
                         </form>
                       ) : b.counter_message ? (

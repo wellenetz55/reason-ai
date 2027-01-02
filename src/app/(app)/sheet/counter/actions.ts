@@ -9,9 +9,10 @@ import { loadProfileContext } from "@/server/profile";
 import { aiGuard, lastAiError, noteReadFailure } from "@/server/aiGuard";
 import { MAX, cut, nl } from "@/lib/limits";
 import { decodeCounter, encodeCounter } from "@/lib/history";
-import { NO_CHANGE } from "@/lib/editBase";
+import { EVIDENCE_TAG_LABEL } from "@/lib/brakes";
+import { NO_CHANGE, movedUnder, unseen } from "@/lib/editBase";
 
-type Result = { ok: boolean; error?: string; /** その答えが一覧から消えている（知らせは画面の下に出す） */ gone?: boolean };
+type Result = { ok: boolean; error?: string; /** その答えが一覧から消えている（知らせは画面の下に出す） */ gone?: boolean; /** 「直す」を開いているあいだに変わっていて保存しなかったとき、いま保存されている内容 */ now?: { words: string; counter: string; because: string; tag: string } };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 const NOT_READ = "御社の内容を読み込めなかったため、AIに頼んでいません。いまの答えはそのままです。少し待って、もう一度お試しください。";
 const TAGS = ["fact", "verify", "hypothesis"];
@@ -161,13 +162,25 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
   const action = String(formData.get("action")); // fix | approve | reopen
   // メンバーは承認・承認を外すができない（直すだけ。直した答えは担当者の承認待ち）
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/counter"); return { ok: false, error: "承認・承認を外すは担当者が行います。" }; }
-  const { data: b } = await supabase.from("brakes").select("id, row_id, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  const { data: b } = await supabase.from("brakes").select("id, row_id, status, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
   if (!b) { revalidatePath("/sheet/counter"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
+  // 別の画面で外されたブレーキ・使う組から外れた組の答えは、保存しても一覧に出ない。黙って消えたように見せず、知らせる
+  if (action === "fix" && (b.status !== "active" || (b.sheet_rows as unknown as { status: string }).status !== "active")) { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: "このブレーキか組が、別の画面で先に外されていたため、答えは保存していません。" }; }
   if (action === "fix") {
     const counter = cut(String(formData.get("counter") || "").trim(), MAX.value);
     const because = cut(String(formData.get("because") || "").trim(), MAX.value);
     const tag = String(formData.get("tag") || "hypothesis");
     if (!counter) { revalidatePath("/sheet/counter"); return { ok: false, error: "先回りの答えを入力してください（空白だけでは保存できません）。" }; }
+    // 「直す」を開いているあいだに変わっていたら、そのまま保存しない（STEP 3 で言葉が直されると、前の言葉への答えが、新しい言葉への答えとして承認まで付くため。待つ間に付いたAIの答えや、別の人の直しも上書きしない）
+    const tagNow = b.because_tag ?? "hypothesis";
+    const wordsMoved = unseen(formData.get("base_words"), b.customer_words);
+    if (wordsMoved || movedUnder(formData.get("base_counter"), b.counter_message, counter) || movedUnder(formData.get("base_because"), b.because, because) || (unseen(formData.get("base_tag"), tagNow) && tag !== tagNow)) {
+      revalidatePath("/sheet/counter");
+      return {
+        ok: false, now: { words: b.customer_words ?? "", counter: b.counter_message ?? "", because: b.because ?? "", tag: tagNow },
+        error: `まだ保存していません。編集欄を開いているあいだに、${wordsMoved ? "ブレーキの言葉が、別の画面で直されました" : "この答えが変わりました（AIの下書きが付いた、または別の画面で直された）"}。\n${wordsMoved ? `いまのブレーキの言葉：「${b.customer_words ?? ""}」\n` : ""}いま保存されている答え：「${b.counter_message || "（空）"}」　なぜなら「${b.because || "（空）"}」${b.counter_message ? `（${EVIDENCE_TAG_LABEL[tagNow] ?? "仮説"}）` : ""}\n御社が書き換えた欄はそのまま残し、書き換えていない欄だけ、この内容に入れ替えました。もう一度押すと、上の欄の内容で保存します。`,
+      };
+    }
     // 実際に保存する根拠タグ（メンバーは「事実」を付けられず「確認中」になる）。封の確認もこの値で行う（事実→確認中の格下げを記録なしにしない）
     // メンバーが文も印も変えずに送ったときは、元の「事実」を保つ。文を変えた答えや、新しく「事実」にするのは担当者の確認が要るので「確認中」
     const textChanged = nl(counter) !== nl(b.counter_message) || nl(because) !== nl(b.because);
