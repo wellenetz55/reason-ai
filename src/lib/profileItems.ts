@@ -37,3 +37,13 @@ export function itemNow(def: ProfileItemDef, it: { draft: string | null; value: 
   if (value) return { text: value, pending: draft !== value ? draft : "" };
   return { text: def.group === "B" && it?.source !== OWN_SOURCE ? "" : draft, pending: "" };
 }
+
+/**
+ * 項目に付ける根拠の印（事実・要確認・仮説）。御社が書いた文は、確定していれば「事実」、承認を待つあいだは印なし（""）。
+ * 保存されている tag は、前にあったAIの下書きに付いた印なので、御社の文には使わない（使うと、御社が書いて承認した文に「仮説」と出る）
+ */
+export function itemTag(it: { value: string | null; status: string; tag: string | null; source: string | null } | null | undefined): string {
+  if (it?.status === "fixed") return "fact";
+  if (it?.source === OWN_SOURCE) return it.value ? "fact" : "";
+  return it?.tag ?? "hypothesis";
+}

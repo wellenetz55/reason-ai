@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { PROFILE_ITEMS, STATUS_LABEL_ITEM, itemNow } from "@/lib/profileItems";
+import { PROFILE_ITEMS, STATUS_LABEL_ITEM, itemNow, itemTag } from "@/lib/profileItems";
 import { nl } from "@/lib/limits";
 import { callAction } from "@/lib/callAction";
 import { useEdits } from "@/lib/useEdits";
@@ -59,14 +59,14 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
     const it = byKey.get(def.key);
     const status = def.fixed ? (oneLiner ? "approved" : "empty") : (it?.status ?? "empty");
     const shown = def.fixed ? oneLiner : (status === "approved" || status === "fixed" ? it?.value : status === "held" ? (it?.value ?? it?.draft) : it?.draft);
-    const tag = status === "fixed" ? "fact" : (it?.tag ?? "hypothesis");
+    const tag = itemTag(it);
     const open = edits.isOpen(def.key);
     return (
       <li key={def.key} className={`py-5 ${status === "held" ? "opacity-50" : ""}`}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <h3 className="serif text-[15px]">{def.label}</h3>
           <span className="text-[11px] text-ink-3">{status === "draft" && it?.source === "御社が書いた文" ? "御社の修正案（承認待ち）" : STATUS_LABEL_ITEM[status]}</span>
-          {status !== "empty" && !def.fixed && <span className="text-[11px] text-ink-3">· {TAG[tag] ?? tag}</span>}
+          {status !== "empty" && !def.fixed && tag && <span className="text-[11px] text-ink-3">· {TAG[tag] ?? tag}</span>}
           {it?.source && status !== "empty" && <span className="text-[11px] text-ink-3 min-w-0 break-words">· {it.source}</span>}
         </div>
         {def.hint && <p className="text-[12px] text-ink-3 mt-0.5">{def.hint}</p>}
@@ -90,7 +90,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
           </form>
         ) : (
           <>
-            <p className={`tag-line ${status === "empty" ? "tag-none" : tagCls[tag] ?? "tag-hypo"} pl-4 mt-2 text-sm leading-relaxed whitespace-pre-line ${shown ? "" : "text-ink-3"}`}>
+            <p className={`tag-line ${status === "empty" || !tag ? "tag-none" : tagCls[tag] ?? "tag-hypo"} pl-4 mt-2 text-sm leading-relaxed whitespace-pre-line ${shown ? "" : "text-ink-3"}`}>
               {shown || (def.fixed ? "適合診断の記録がまだありません" : drafted ? "資料に見つかりませんでした。「直す」から書けます" : "まだ下書きがありません。資料を登録して上の「資料から下書きを作る」を押すか、「直す」から書けます")}
             </p>
             {!def.fixed && (

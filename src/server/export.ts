@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { MARKET_AXES, MARK_LABEL, marketTotal, nicheAnswered, operatorScoreVisible } from "@/lib/litmus";
 import { STAGES } from "@/lib/stages";
 import { FACETS } from "@/lib/facets";
-import { PROFILE_ITEMS, OWN_SOURCE } from "@/lib/profileItems";
+import { PROFILE_ITEMS, OWN_SOURCE, itemTag } from "@/lib/profileItems";
 import { STRENGTH_LABEL } from "@/lib/evidence";
 import { q } from "@/lib/limits";
 
@@ -72,7 +72,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
     const rows = PROFILE_ITEMS.map((d) => {
       const it = byKey.get(d.key);
       const text = d.fixed ? (sum?.q1_after ?? sum?.q1_before ?? "") : (["approved", "fixed"].includes(it?.status ?? "") ? it?.value : it?.status === "held" ? (it?.value ?? it?.draft) : it?.draft) ?? "";
-      return { group: d.group === "A" ? "資料から" : "御社に聞く", item: d.label, value: text, status: d.fixed ? (text ? "適合診断の記録" : "") : it?.status === "draft" && it.source === OWN_SOURCE ? (d.group === "A" ? "御社の修正案（承認待ち）" : "御社の回答（承認待ち）") : STATUS_I[it?.status ?? "empty"], tag: d.fixed ? "" : TAG[it?.status === "fixed" ? "fact" : (it?.tag ?? "")] ?? "", /* 画面と同じ：御社が直した項目は事実 */ source: it?.source ?? "" };
+      return { group: d.group === "A" ? "資料から" : "御社に聞く", item: d.label, value: text, status: d.fixed ? (text ? "適合診断の記録" : "") : it?.status === "draft" && it.source === OWN_SOURCE ? (d.group === "A" ? "御社の修正案（承認待ち）" : "御社の回答（承認待ち）") : STATUS_I[it?.status ?? "empty"], tag: d.fixed ? "" : text ? TAG[itemTag(it)] ?? "" : "", /* 画面と同じ印 */ source: it?.source ?? "" };
     });
     addSheet("0 会社", [{ header: "区分", key: "group", width: 10 }, { header: "項目", key: "item", width: 26 }, { header: "内容", key: "value", width: 80 }, { header: "状態", key: "status", width: 14 }, { header: "根拠", key: "tag", width: 8 }, { header: "出所", key: "source", width: 24 }], rows);
     if (comps?.length) addSheet("0 競合", [{ header: "競合", key: "name", width: 30 }, { header: "商品・サービス名", key: "product", width: 30 }, { header: "Web", key: "website", width: 40 }, { header: "参考", key: "ref", width: 8 }], comps.map((c) => ({ name: c.name, product: c.product, website: c.website, ref: c.is_reference ? "○" : "" })));
