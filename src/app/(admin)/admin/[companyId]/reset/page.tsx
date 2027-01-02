@@ -23,12 +23,14 @@ export default async function ResetPage({ params, searchParams }: PageProps<"/ad
   const fileFail = typeof sp?.filefail === "string" ? sp.filefail : "";
   const { isSuper } = await requireOperator();
   const admin = createAdminClient();
-  const [{ data: c }, counts, { count: members }] = await Promise.all([
+  const [{ data: c, error: cErr }, counts, { count: members, error: membersErr }] = await Promise.all([
     admin.from("companies").select("id, name, status").eq("id", companyId).maybeSingle(),
     countResetTargets(admin, companyId),
     admin.from("profiles").select("id", { count: "exact", head: true }).eq("company_id", companyId),
   ]);
+  if (cErr) throw new Error("companies.select failed: " + cErr.code); // 読めなかっただけのときに「見つかりません」と出さない
   if (!c) notFound();
+  const noMembers = !membersErr && members === 0; // 人数を読めなかったときは、担当者がいるものとして注意を出す
   const inProgram = !["diagnosed"].includes(c.status);
 
   return (
@@ -49,9 +51,9 @@ export default async function ResetPage({ params, searchParams }: PageProps<"/ad
         <>
           <div className="mt-6 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-5 py-4 text-sm space-y-1.5">
             <p className="font-semibold text-warm">選んだ範囲のデータを消します。元に戻すボタンはありません。</p>
-            <p>テストで入れた情報を消して、会社を最初の状態に戻すための機能です。会社・会社名・担当者（サインインできる人 {members ?? 0} 人）は消しません。</p>
+            <p>テストで入れた情報を消して、会社を最初の状態に戻すための機能です。会社・会社名・担当者（{membersErr || members === null ? "人数は読み込めませんでした" : `サインインできる人 ${members} 人`}）は消しません。</p>
             <p>消す前に、この会社の全データの控えを自動で保存します。控えを保存できなかったときは、何も消しません。</p>
-            {inProgram && (members ?? 0) > 0 && <p className="font-semibold">この会社はいま「{STATUS_LABEL[c.status] ?? c.status}」で、担当者がいます。本番のお客様ではないか、もう一度確かめてください。</p>}
+            {inProgram && !noMembers && <p className="font-semibold">この会社はいま「{STATUS_LABEL[c.status] ?? c.status}」で、担当者が{membersErr || members === null ? "いるかを確かめられませんでした" : "います"}。本番のお客様ではないか、もう一度確かめてください。</p>}
           </div>
 
           <ResultForm action={resetCompany} className="mt-8 space-y-8">
@@ -61,6 +63,7 @@ export default async function ResetPage({ params, searchParams }: PageProps<"/ad
               <p className="text-xs text-ink-3 mt-1">最初はすべて選んであります。残したいものは外してください。</p>
               <div className="mt-4 space-y-4">
                 {RESET_PARTS.map((p) => {
+                  const unread = p.tables.filter((t) => counts[t] === null);
                   const items = p.tables.map((t) => ({ t, n: counts[t] ?? 0 })).filter((x) => x.n > 0);
                   return (
                     <label key={p.key} className="flex gap-3 items-start">
@@ -71,7 +74,7 @@ export default async function ResetPage({ params, searchParams }: PageProps<"/ad
                         {p.key === "status" ? (
                           <span className="block text-xs text-ink-2 mt-1">いま：{STATUS_LABEL[c.status] ?? c.status}</span>
                         ) : (
-                          <span className="block text-xs text-ink-2 mt-1 num">{items.length ? items.map((x) => `${TABLE_LABEL[x.t] ?? x.t} ${x.n}件`).join("・") : "消すデータはありません"}</span>
+                          <span className="block text-xs text-ink-2 mt-1 num">{items.length ? items.map((x) => `${TABLE_LABEL[x.t] ?? x.t} ${x.n}件`).join("・") : unread.length ? "" : "消すデータはありません"}{unread.length > 0 && <span className="block text-warm">件数を読み込めませんでした：{unread.map((t) => TABLE_LABEL[t] ?? t).join("・")}（データがあれば消えます。少し待って、画面を読み込み直してください）</span>}</span>
                         )}
                       </span>
                     </label>

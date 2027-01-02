@@ -15,12 +15,13 @@ export const PART_KEYS = RESET_PARTS.map((p) => p.key) as ResetPart[];
 /** 行（sheet_rows）にひもづく表。会社IDを持たないので、行IDで集める */
 const ROW_TABLES = ["sheet_row_reviews", "row_diagnoses", "brakes", "evidences", "litmus_market", "litmus_niche", "member_notes", "competitor_comparisons", "sheet_lock_history"];
 
-/** 範囲ごとの件数（確認画面に出す） */
-export async function countResetTargets(admin: SupabaseClient, companyId: string): Promise<Record<string, number>> {
+/** 範囲ごとの件数（確認画面に出す）。読めなかった表は null（0件とは分ける） */
+export async function countResetTargets(admin: SupabaseClient, companyId: string): Promise<Record<string, number | null>> {
   const tables = RESET_PARTS.flatMap((p) => p.tables);
   const counts = await Promise.all(tables.map(async (t) => {
-    const { count } = await admin.from(t).select("*", { count: "exact", head: true }).eq("company_id", companyId);
-    return [t, count ?? 0] as const;
+    const { count, error } = await admin.from(t).select("*", { count: "exact", head: true }).eq("company_id", companyId);
+    if (error) console.error("countResetTargets", t, error.code);
+    return [t, error ? null : count] as const;
   }));
   return Object.fromEntries(counts);
 }
