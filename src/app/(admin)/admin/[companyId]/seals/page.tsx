@@ -25,7 +25,7 @@ export default async function SealsAdmin({ params, searchParams }: PageProps<"/a
   const { supabase } = await requireOperator();
   const [{ data: c }, { data: locks, error: locksErr }, { data: top, error: topErr }] = await Promise.all([
     supabase.from("companies").select("id, name, status").eq("id", companyId).maybeSingle(),
-    supabase.from("sheet_locks").select("id, session, locked_at, is_provisional, columns").eq("company_id", companyId),
+    supabase.from("sheet_locks").select("id, session, locked_at, is_provisional, columns").eq("company_id", companyId).order("locked_at"),
     supabase.from("sheet_rows").select("id, seq, value_raw, because_phrase, because_tag, rank").eq("company_id", companyId).eq("status", "active").eq("rank", 1).maybeSingle(),
   ]);
   if (!c) notFound();
@@ -81,12 +81,12 @@ export default async function SealsAdmin({ params, searchParams }: PageProps<"/a
               )}
               <div className="mt-3 flex flex-wrap gap-3 items-center">
                 <form action={sealSession}>
-                  <input type="hidden" name="company_id" value={c.id} /><input type="hidden" name="session" value={s.key} />
+                  <input type="hidden" name="company_id" value={c.id} /><input type="hidden" name="session" value={s.key} /><input type="hidden" name="seen" value={l?.locked_at ?? ""} />
                   <button className="btn-primary" type="submit" data-confirm={l ? "いまの内容で封をし直します。前回の封のあとに増えた組・ブレーキも封の対象に入り、以後は理由なしに変えられなくなります。よろしいですか？" : undefined}>{l ? "いまの内容で封をし直す" : `${s.label}の封をする`}</button>
                 </form>
                 {l && (
                   <form action={unsealSession} className="flex flex-wrap items-center gap-2">
-                    <input type="hidden" name="company_id" value={c.id} /><input type="hidden" name="session" value={s.key} />
+                    <input type="hidden" name="company_id" value={c.id} /><input type="hidden" name="session" value={s.key} /><input type="hidden" name="seen" value={l?.locked_at ?? ""} />
                     <label className="text-[11px] text-ink-3 flex items-center gap-1"><input type="checkbox" name="confirm" value="yes" required />封を解くことを確認しました（変更の記録は残ります）</label>
                     <button className="btn-text text-xs" type="submit">封を解く</button>
                   </form>
