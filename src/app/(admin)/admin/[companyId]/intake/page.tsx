@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requireOperator } from "@/lib/session";
-import { ClearQuery } from "@/components/ClearQuery";
+import { DiagnosisForm } from "@/components/DiagnosisForm";
 import { FilePicker } from "@/components/FilePicker";
 import { IntakeFiles } from "@/components/IntakeFiles";
 import { DiagTabs } from "@/components/DiagTabs";
@@ -10,16 +10,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { loadIntake, loadDiagTexts, Q_KEYS, TARGET_KIND_LABEL, VERDICT_LABEL } from "@/server/intake";
 import { saveIntake } from "./actions";
 
-const OK: Record<string, string> = { saved: "保存しました。対象と聞き取りは、次のAI下書きから使われます。", saved_tr: "記録と書き起こしを保存しました。次のAI下書きから使われます。", removed: "記録を保存し、書き起こしを外しました。" };
-
 /** 「適合診断を始める」はAIを呼ぶので長めに */
 export const maxDuration = 300; // 適合診断の下書き（資料・URLの読み込みを含む）が、途中で打ち切られないように
 
-export default async function IntakePage({ params, searchParams }: PageProps<"/admin/[companyId]/intake">) {
+export default async function IntakePage({ params }: PageProps<"/admin/[companyId]/intake">) {
   const { companyId } = await params;
-  const sp = await searchParams;
-  const err = typeof sp?.error === "string" ? sp.error : null;
-  const ok = typeof sp?.ok === "string" ? OK[sp.ok] ?? null : null;
   const { supabase } = await requireOperator();
   const [{ data: c }, loaded, texts, { data: urls }, memoRes] = await Promise.all([
     supabase.from("companies").select("id, name, status").eq("id", companyId).single(),
@@ -40,16 +35,35 @@ export default async function IntakePage({ params, searchParams }: PageProps<"/a
 
   return (
     <div>
-      <ClearQuery keys={["error", "ok"]} />
       <p className="text-xs text-ink-3"><Link href={`/admin/${c.id}`} className="hover:text-ink">{c.name}</Link> / 適合診断の記録</p>
       <h1 className="serif text-[28px] leading-tight mt-1">適合診断の記録<span className="text-[14px] text-ink-3 font-normal ml-3">ベレネッツだけが見ます。お客様には出ません</span></h1>
       <div className="mt-4"><DiagTabs companyId={c.id} current="intake" /></div>
       <p className="text-sm text-ink-2 mt-2 max-w-[44em]">45分の診断で聞いたことを、ここに残します。AIはこの記録（対象・7問の答え・書き起こし）と会社資料から、STEP 0 と STEP 1 の下書きを作ります。お客様に見せる結果は「<Link href={`/admin/${c.id}/diagnosis`} className="underline underline-offset-4">適合診断の結果を書く</Link>」で別に書きます。</p>
-      {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
-      {ok && <p className="mt-4 text-sm text-navy">{ok}</p>}
 
       {loaded.failed ? <RecordLoadFailed what="適合診断の記録" /> : <>
-      <form id="intake-form" action={saveIntake} data-busy-timeout="300000" className="mt-8 space-y-10 max-w-[880px]">
+      <DiagnosisForm id="intake-form" action={saveIntake} base={intake?.updated_at ?? null} busyTimeout="300000" className="mt-8 space-y-10 max-w-[880px]" footer={
+        <div className="flex flex-wrap items-center gap-3"><button className="btn-primary" type="submit">保存</button><span className="text-xs text-ink-3">下の「録音の書き起こし」でファイルを選んでいれば、それもいっしょに保存します。</span></div>
+      } after={
+      <section className="mt-16 border-t hairline pt-8 max-w-[880px]">
+        <h2 className="serif text-[17px]">録音の書き起こし<span className="text-[13px] text-ink-3 font-normal ml-2">上の記録といっしょに保存します（入力中の内容は消えません）</span></h2>
+        <p className="text-xs text-ink-3 mt-1">録音の文字起こしファイルを、ここから登録します。新しく登録すると前のものは置き換わります。AIには、ベレネッツ側が読み上げた冒頭の説明と7問を除いて、約4万字を渡します。</p>
+        {intake?.transcript ? (
+          <div className="mt-3 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-sm">
+            <p>登録済み：<span className="font-medium">{intake.transcript_name || "書き起こし"}</span><span className="num text-ink-3 ml-2">{intake.transcript.length.toLocaleString()} 字</span></p>
+            <p className="text-[12px] text-ink-2 mt-2 whitespace-pre-line line-clamp-6">{intake.transcript.slice(0, 600)}{intake.transcript.length > 600 ? "…" : ""}</p>
+            <button form="intake-form" name="remove_transcript" value="1" formNoValidate className="btn-text text-xs mt-2" type="submit">外す（上の記録は保存されます）</button>
+          </div>
+        ) : <p className="mt-3 text-sm text-ink-3">まだ登録されていません。</p>}
+        <div className="mt-4 space-y-3">
+          <FilePicker form="intake-form" name="transcript_file" accept=".txt,.md,.vtt,.pdf,text/plain,text/markdown,text/vtt,application/pdf" hint="対応：.txt / .md / .vtt / .pdf（4MBまで）。Zoomや文字起こしアプリの書き出しをそのまま" />
+          <details className="text-[13px]">
+            <summary className="cursor-pointer text-ink-3">ファイルでなく、テキストを貼り付ける場合</summary>
+            <textarea form="intake-form" name="transcript_text" rows={6} className={ta + " mt-2"} placeholder="ここに貼り付け" />
+          </details>
+          <button form="intake-form" className="btn-primary" type="submit">書き起こしを登録（上の記録もいっしょに保存）</button>
+        </div>
+      </section>
+      }>
         <input type="hidden" name="company_id" value={c.id} />
 
         <section className="rounded-[var(--radius)] bg-paper-2 px-5 py-4">
@@ -120,29 +134,7 @@ export default async function IntakePage({ params, searchParams }: PageProps<"/a
           <textarea name="verdict_note" rows={3} defaultValue={intake?.verdict_note ?? ""} className={ta + " mt-3"} placeholder="素材・言語化・姿勢のそれぞれについて一言。保留なら、時期を改める理由" />
           <p className="text-xs text-ink-3 mt-1">この欄はAIに渡しません。判定を「適合」にして保存すると、会社ページと「適合診断の結果を書く」で、お客様のメールアドレスを登録して招待できるようになります。それまではメールアドレスを入れる欄が出ません。</p>
         </section>
-
-        <div className="flex flex-wrap items-center gap-3"><button className="btn-primary" type="submit">保存</button><span className="text-xs text-ink-3">下の「録音の書き起こし」でファイルを選んでいれば、それもいっしょに保存します。</span></div>
-      </form>
-
-      <section className="mt-16 border-t hairline pt-8 max-w-[880px]">
-        <h2 className="serif text-[17px]">録音の書き起こし<span className="text-[13px] text-ink-3 font-normal ml-2">上の記録といっしょに保存します（入力中の内容は消えません）</span></h2>
-        <p className="text-xs text-ink-3 mt-1">録音の文字起こしファイルを、ここから登録します。新しく登録すると前のものは置き換わります。AIには、ベレネッツ側が読み上げた冒頭の説明と7問を除いて、約4万字を渡します。</p>
-        {intake?.transcript ? (
-          <div className="mt-3 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-sm">
-            <p>登録済み：<span className="font-medium">{intake.transcript_name || "書き起こし"}</span><span className="num text-ink-3 ml-2">{intake.transcript.length.toLocaleString()} 字</span></p>
-            <p className="text-[12px] text-ink-2 mt-2 whitespace-pre-line line-clamp-6">{intake.transcript.slice(0, 600)}{intake.transcript.length > 600 ? "…" : ""}</p>
-            <button form="intake-form" name="remove_transcript" value="1" formNoValidate className="btn-text text-xs mt-2" type="submit">外す（上の記録は保存されます）</button>
-          </div>
-        ) : <p className="mt-3 text-sm text-ink-3">まだ登録されていません。</p>}
-        <div className="mt-4 space-y-3">
-          <FilePicker key={intake?.updated_at ?? "new"} form="intake-form" name="transcript_file" accept=".txt,.md,.vtt,.pdf,text/plain,text/markdown,text/vtt,application/pdf" hint="対応：.txt / .md / .vtt / .pdf（4MBまで）。Zoomや文字起こしアプリの書き出しをそのまま" />
-          <details className="text-[13px]">
-            <summary className="cursor-pointer text-ink-3">ファイルでなく、テキストを貼り付ける場合</summary>
-            <textarea form="intake-form" name="transcript_text" rows={6} className={ta + " mt-2"} placeholder="ここに貼り付け" />
-          </details>
-          <button form="intake-form" className="btn-primary" type="submit">書き起こしを登録（上の記録もいっしょに保存）</button>
-        </div>
-      </section>
+      </DiagnosisForm>
 
       <section className="mt-12 border-t hairline pt-8 max-w-[880px]">
         <h2 className="serif text-[17px]">面談メモ・資料<span className="text-[13px] text-ink-3 font-normal ml-2">複数登録できます</span></h2>
