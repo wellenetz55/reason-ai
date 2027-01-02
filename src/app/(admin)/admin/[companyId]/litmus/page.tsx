@@ -1,7 +1,7 @@
 import { valueBody, experienceBody } from "@/lib/subject";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ClearQuery } from "@/components/ClearQuery";
+import { ResultForm } from "@/components/ResultForm";
 import { requireOperator } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
 import { MARKET_AXES, MARKS, MARK_LABEL, NICHE_QUESTIONS, marketTotal, opNow, rankKey } from "@/lib/litmus";
@@ -20,11 +20,8 @@ const yn = (b: boolean | null | undefined) => (b === true ? "はい" : b === fal
 const AXES_MAX = MARKET_AXES.length * 3;
 
 /** STEP 6 ベレネッツ側の採点：組ごとに ◎○△×・大きさ・回天のステップ・手の入れ方・仮順位。確定するとお客様のシートに順位が出る */
-export default async function LitmusAdmin({ params, searchParams }: PageProps<"/admin/[companyId]/litmus">) {
+export default async function LitmusAdmin({ params }: PageProps<"/admin/[companyId]/litmus">) {
   const { companyId } = await params;
-  const sp = await searchParams;
-  const err = typeof sp?.error === "string" ? sp.error : null;
-  const notice = typeof sp?.notice === "string" ? sp.notice : null;
   const { supabase } = await requireOperator();
   const { data: rankLock } = await supabase.from("sheet_locks").select("id").eq("company_id", companyId).contains("columns", ["sheet_rows.rank"]).limit(1).maybeSingle();
   const [{ data: c }, { data: rows, error: rErr }, { data: niche, error: nErr }, { data: market, error: mErr }, kaitenText] = await Promise.all([
@@ -57,7 +54,6 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
 
   return (
     <div>
-      <ClearQuery keys={["error", "notice"]} />
       <p className="text-xs text-ink-3"><Link href={`/admin/${c.id}`} className="hover:text-ink">{c.name}</Link> / 選ばれる理由を見極める（ベレネッツの採点）</p>
       <h1 className="serif text-[28px] leading-tight mt-1">選ばれる理由を見極める：ベレネッツの採点</h1>
       <p className="text-sm text-ink-2 mt-2 max-w-[44em]">
@@ -67,8 +63,6 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
         {before ? "ベレネッツの点数・回天のステップ・仮順位は、確認セッション②で状態が「仕上げ」になるまでお客様に見えません。" : "状態が「仕上げ」以降なので、ベレネッツの◎○△×はお客様の画面にも出ています（回天のステップと仮順位は出ません）。"}
         回天のステップはお客様には一切出ません。
       </p>
-      {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
-      {notice && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
 
       {loadErr ? <RecordLoadFailed what="組と採点" /> : <>
       {/* 順位の一覧 */}
@@ -110,17 +104,17 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
         </div>
         <p className="text-[11px] text-ink-3 mt-2">ベレネッツの合計＝{MARKET_AXES.length}軸（各◎3〜×0）＋大きさ（◎3〜×0）。御社は{MARKET_AXES.length}軸のみ。2問が「はい／いいえ」の順は、切実さ／自分から探しているか。</p>
         <div className="mt-4 flex flex-wrap gap-3 items-start">
-          <form action={autoRank}>
+          <ResultForm action={autoRank}>
             <input type="hidden" name="company_id" value={c.id} />
             <button type="submit" className="rounded-[var(--radius)] border-2 border-navy bg-paper text-navy px-4 py-2 text-[14px] font-semibold hover:bg-navy-soft transition-colors">合計点の高い順に仮順位を入れる</button>
             <p className="text-[11px] text-ink-3 mt-1 max-w-[22em]">保留候補と未採点の組は順位から外します。入れたあと、組ごとに手で直せます。</p>
-          </form>
-          <form action={confirmRanking} data-confirm={rankLock ? "順位に封をしたあとです（確認セッション②または③）。順位を確定し直すと、変わった順位は封の変更の記録に残ります。よろしいですか？" : undefined}>
+          </ResultForm>
+          <ResultForm action={confirmRanking}>
             <input type="hidden" name="company_id" value={c.id} />
             <input type="hidden" name="seen_ranks" value={rankKey(list.flatMap((r): [string, number][] => { const n = num(op.get(r.id)?.rank); return n === null ? [] : [[r.id, n]]; }))} />
-            <button type="submit" className="btn-primary">仮順位をお客様のシートに確定する</button>
+            <button type="submit" data-confirm={rankLock ? "順位に封をしたあとです（確認セッション②または③）。順位を確定し直すと、変わった順位は封の変更の記録に残ります。よろしいですか？" : undefined} className="btn-primary">仮順位をお客様のシートに確定する</button>
             <p className="text-[11px] text-ink-3 mt-1 max-w-[26em]">確認セッション②で順位を決めてから押してください。「この組の採点を保存」で保存した仮順位だけが入ります。押すと、お客様のシートとExcel出力に「順位」が出て、1位が主役の組になります。何度でも押し直せます。</p>
-          </form>
+          </ResultForm>
         </div>
       </section>
 
