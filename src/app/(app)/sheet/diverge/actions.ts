@@ -10,7 +10,7 @@ import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { loadProfileContext } from "@/server/profile";
 import type { KeepResult } from "@/components/KeepForm";
 import { EXPERIENCE_BY_AI } from "@/server/reviewedText";
-import { movedUnder } from "@/lib/editBase";
+import { movedUnder, NO_CHANGE } from "@/lib/editBase";
 import { valueBody } from "@/lib/subject";
 
 type Sb = Awaited<ReturnType<typeof requireStage>>["supabase"];
@@ -93,6 +93,8 @@ async function doReviewRow(formData: FormData): Promise<ReviewResult> {
     const now = { value: row.value_raw ?? "", experience: row.experience_value_v1 ?? "" };
     return { ok: false, now, error: `編集欄を開いているあいだに、この組の文が変わっていたため（AIの下書きが付いた、または別の画面で直された）、まだ保存していません。\nいま保存されている文：御社は「${now.value}」　だから、お客様は「${now.experience || "（空）"}」\n御社が書き換えた欄はそのまま残し、書き換えていない欄だけ、この文に入れ替えました。もう一度押すと、上の欄の内容で保存します。` };
   }
+  // メンバーが何も書き換えずに保存したときは、担当者の「確定」を外さない・AIの下書きを御社の組に変えない（承認なしで20組・30組に数えられるため）
+  if (member && after === cut(nl(row.value_raw).trim(), MAX.value) && (afterExp === null || afterExp === cut(nl(row.experience_value_v1).trim(), MAX.value))) { revalidatePath("/sheet/diverge"); return { ok: false, error: NO_CHANGE }; }
   // 封（確認セッション①）：封の時点であった組は、保留にできず、直すときは理由が要る（理由と変更前後を記録）
   // 封の時点で保留・却下だった組も、承認・確定で戻せない（封をした状態を理由なしに変えない）
   const statusSealed = (action === "hold" || row.status !== "active") && (await isSealed(supabase, company.id, "sheet_rows.status", row.created_at));

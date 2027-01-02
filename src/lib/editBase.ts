@@ -12,6 +12,9 @@ export function movedUnder(base: FormDataEntryValue | null, now: string | null |
 /** 画面で見ていた内容（shown）と、いま保存されている内容が違うか。shown が無い（更新前の画面から届いた）ときは確かめない */
 export const unseen = (shown: FormDataEntryValue | null, now: string | null | undefined): boolean => shown !== null && nl(String(shown)) !== nl(now);
 
+/** メンバーが「直す」を開き、何も書き換えずに保存を押したとき（保存すると、担当者の確定・承認が外れたり、AIの下書きが御社の文に変わったりするため、何も変えずに知らせる） */
+export const NO_CHANGE = "何も書き換えられていないため、保存していません（確定・承認の状態も、そのままです）。直すところが無ければ「やめる」を押してください。";
+
 /** STEP 3 のブレーキに付く、出所と根拠の印を1つの文字にまとめる（見ていた内容と、いまを比べるため） */
 export const brakeMark = (source: string | null, tag: string | null) => `${source ?? ""}|${tag ?? "hypothesis"}`;
 
