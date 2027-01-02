@@ -120,7 +120,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-paper text-navy num font-bold text-[16px] shrink-0">{decided.length}</span>
         <span className="flex-1 min-w-[200px]">
           <span className="serif block text-[18px] leading-tight">決めた組</span>
-          <span className="block text-[12px] text-on-accent/80 mt-0.5">御社が選択を済ませた組。シートには残っています。開くと一覧と「もう一度見直す」</span>
+          <span className="block text-[12px] text-on-accent/80 mt-0.5">御社が選択を済ませた組。シートには残っています。開くと一覧が出ます<span data-edit><span data-admin-only>（「もう一度見直す」で決める前に戻せます）</span><span data-member-only>（見直しは担当者が行います）</span></span></span>
         </span>
         <span className="text-[12px] text-on-accent/80 shrink-0">▼ 開く／閉じる</span>
       </summary>
@@ -143,7 +143,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
         <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-paper border hairline text-ink-3 num font-bold text-[14px] shrink-0">{dropped.length}</span>
         <span className="flex-1 min-w-[200px]">
           <span className="serif block text-[16px] leading-tight">却下した組</span>
-          <span className="block text-[12px] text-ink-3 mt-0.5">使わないと決めた組。組数には数えません。シートには残っていて、ここから戻せます</span>
+          <span className="block text-[12px] text-ink-3 mt-0.5">使わないと決めた組。組数には数えません。シートには残っています<span data-edit><span data-admin-only>（ここから戻せます）</span><span data-member-only>（担当者がここから戻せます）</span></span></span>
         </span>
         <span className="text-[12px] text-ink-3 shrink-0">▼ 開く／閉じる</span>
       </summary>
