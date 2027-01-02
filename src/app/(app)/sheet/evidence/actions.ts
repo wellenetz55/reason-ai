@@ -12,7 +12,7 @@ import { cut, oneLine, q } from "@/lib/limits";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BATCH = 6;
 const back = () => revalidatePath("/sheet/evidence");
-type Result = { ok: boolean; error?: string; /** 足した証拠が、担当者の採用待ちになった（メンバーが足したとき） */ waiting?: boolean; /** できたことの文（押す前には決まらないとき） */ done?: string };
+type Result = { ok: boolean; error?: string; /** 足した証拠が、担当者の採用待ちになった（メンバーが足したとき） */ waiting?: boolean; /** できたことの文（押す前には決まらないとき） */ done?: string; /** 組が別の画面で保留・却下になり、書いた欄ごと一覧から消えるとき */ moved?: boolean };
 /** できなかった操作の終わり方：画面を描き直し（送信中の表示を残さない）、理由を返す */
 const failed = (error: string): Result => { back(); return { ok: false, error }; };
 const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
@@ -28,32 +28,42 @@ async function ownRow(supabase: Sb, companyId: string, rowId: string) {
 }
 
 /** その組の、いまの主張（ref → 文）。ブレーキは、その組のものだけ。withDropped：STEP 3 で外したブレーキも入れる */
-async function claimsOf(supabase: Sb, companyId: string, rowId: string, withDropped = false) {
-  const [{ data: row }, { data: brakes }] = await Promise.all([
+async function claimsOf(supabase: Sb, companyId: string, rowId: string, withDropped = false) { return (await readClaims(supabase, companyId, rowId, withDropped)).claims; }
+
+/** claimsOf と同じ。読めなかったか（readFailed）も返す */
+async function readClaims(supabase: Sb, companyId: string, rowId: string, withDropped = false) {
+  const [{ data: row, error: rowErr }, { data: brakes, error: bErr }] = await Promise.all([
     supabase.from("sheet_rows").select("because_phrase, because_tag").eq("id", rowId).eq("company_id", companyId).maybeSingle(),
     supabase.from("brakes").select("id, customer_words, counter_message, because, because_tag").eq("row_id", rowId).in("status", withDropped ? ["active", "dropped"] : ["active"]),
   ]);
-  return row ? buildClaims(row, brakes ?? []) : [];
+  return { claims: row ? buildClaims(row, brakes ?? []) : [], readFailed: !!(rowErr || bErr) };
 }
 
 /** 証拠を自分で入れる（採用済みとして保存）。保存できなかったときは理由を返す（フォームは書いた文を残して知らせる） */
 export async function addEvidence(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("evidence");
   const rowId = String(formData.get("row_id") ?? "");
-  // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残る）
-  if (!(await ownRow(supabase, company.id, rowId))) { back(); return { ok: false, error: "この組は、別の画面で保留・却下になったか、いまの内容を確かめられなかったため、まだ足していません。画面を確かめてから、もう一度お試しください。" }; }
+  if (!UUID.test(rowId)) return failed("この組が見つかりませんでした。画面を読み込み直してください。");
+  const { data: row, error: rowErr } = await supabase.from("sheet_rows").select("status").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  // 読み書きに失敗したときは、画面を描き直さない（描き直しでも読めないと、書いた文ごと欄が消えるため）
+  if (rowErr) { console.error("evidence.add read", rowErr.code); return { ok: false, error: NOT_SAVED }; }
+  if (!row) return failed("この組が見つかりませんでした。画面を読み込み直してください。");
+  // 組が別の画面で保留・却下になっていると、欄ごと一覧から消える。書いた文は画面の下に残す（EvidenceAddForm）
+  if (row.status !== "active") return { ...failed("この組は、別の画面で先に保留か却下になっていたため、証拠は足していません。組は、STEP 1 の一覧に残っています。"), moved: true };
   const content = cut(String(formData.get("content") ?? "").trim(), 2000);
   const kind = String(formData.get("kind") ?? "");
   if (!content || !KIND_SET.has(kind)) { back(); return { ok: false, error: "証拠の内容を入力してください（空白だけでは足せません）。" }; }
   const ref = String(formData.get("claim_ref") ?? "");
   const what = oneLine(formData.get("what"), 600);
   // どの主張かは、その組のいまの主張から決める（他の組のブレーキは選べない。主張の文の指紋もつける）
-  const claim = CLAIM_RE.test(ref) ? (await claimsOf(supabase, company.id, rowId)).find((c) => c.ref === ref) : undefined;
+  const now = CLAIM_RE.test(ref) ? await readClaims(supabase, company.id, rowId) : null;
+  if (now?.readFailed) return { ok: false, error: NOT_SAVED };
+  const claim = now?.claims.find((c) => c.ref === ref);
   // 選んだ「なぜなら」が外された・書き直されたときは、黙って「その他」や、見ていない文への証拠として足さない
   const seenKey = formData.get("claim_key");
   if (ref && (!claim || (seenKey && String(seenKey) !== claimKey(claim.ref, claim.text)))) {
     back();
-    return { ok: false, error: "選んだ「なぜなら」が別の画面で変わっていたか、いまの内容を確かめられなかったため、まだ足していません。書いた文は残しています。「どの『なぜなら』を裏づけるか」を確かめてから、もう一度押してください。" };
+    return { ok: false, error: "選んだ「なぜなら」が別の画面で変わっていたため、まだ足していません。書いた文は残しています。「どの『なぜなら』を裏づけるか」を確かめてから、もう一度押してください。" };
   }
   const { error } = await supabase.from("evidences").insert({
     row_id: rowId, content, kind, strength: STRENGTH_OF[kind], status: isMember(profile) ? "candidate" : "adopted", created_by: "customer", // メンバーが足した証拠は担当者の採用待ち
@@ -63,8 +73,7 @@ export async function addEvidence(formData: FormData): Promise<Result> {
   // 保存できなかったときは、足したことにしない（記録も残さない）。DBのエラー文はお客様に見せず、サーバのログにだけ残す
   if (error) {
     console.error("evidence.add save", error.code, error.message);
-    back();
-    return { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" };
+    return { ok: false, error: NOT_SAVED };
   }
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.add" });
   back();
@@ -82,7 +91,7 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残り、別のタブで先に見送った候補も消えない）
   if (!UUID.test(id)) return failed(CHANGED);
   const { data: ev, error: evErr } = await supabase.from("evidences").select("id, row_id, status, claim_ref, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
-  if (evErr) { console.error("evidence.resolve read", evErr.code); return failed(NOT_SAVED); } // 読めなかっただけのときに「別の画面で変わっていた」と言わない
+  if (evErr) { console.error("evidence.resolve read", evErr.code); return { ok: false, error: NOT_SAVED }; } // 読めなかっただけのときに「別の画面で変わっていた」と言わない
   if (!ev) return failed(CHANGED);
   // 画面で見ていた状態と違う（候補を別の画面で先に採用した）ときは、古い画面の「見送る」で採用済みの証拠を消さない
   if (String(formData.get("seen") ?? "") !== ev.status) return failed(CHANGED);

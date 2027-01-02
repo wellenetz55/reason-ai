@@ -4,7 +4,7 @@ import { addEvidence } from "@/app/(app)/sheet/evidence/actions";
 import { EVIDENCE_KINDS, claimKey } from "@/lib/evidence";
 import { GrowText } from "@/components/GrowText";
 import { callAction } from "@/lib/callAction";
-import { showDoneNotice, showResultNotice } from "@/components/ResultForm";
+import { keepLostText, showDoneNotice, showResultNotice } from "@/components/ResultForm";
 
 /** STEP 7：組ごとの「証拠を足す」フォーム */
 export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { ref: string; label: string; text: string; show: string }[] }) {
@@ -29,6 +29,10 @@ export function EvidenceAddForm({ rowId, claims }: { rowId: string; claims: { re
       if (res.ok) { setErr(null); setWhat(""); setContent(""); setSource(""); setClaim(claims[0]?.ref ?? ""); setKind("own_fact");
         // 足した証拠はこの欄より上に並び、欄は空に戻るので、足せたことと行き先を知らせる（待つ間に別の画面へ移っていたら出さない）
         if (window.location.pathname === from) showDoneNotice("waiting" in res && res.waiting ? "候補として足しました。担当者が採用すると、証拠になります。" : "証拠を足しました。この組の「ついている証拠」に入っています。");
+      }
+      else if ("moved" in res && res.moved) {
+        showResultNotice(res.error ?? null);
+        keepLostText(`証拠の内容：${content}${what.trim() ? `　何を裏づけるか：${what}` : ""}${source.trim() ? `　出所：${source}` : ""}`);
       }
       else setErr(res.error ?? "保存できませんでした。少し待って、もう一度お試しください。");
       setRev((n) => n + 1);
