@@ -266,12 +266,28 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
   const rec = {
     row_id: row.id, vague_score: Math.max(1, Math.min(3, Number(r.vague_score) || 1)), issues: (r.issues ?? []).slice(0, 3),
     suggestion_value: r.suggestion_value || (edited ? null : d?.suggestion_value) || null, suggestion_experience: r.suggestion_experience || (edited ? null : d?.suggestion_experience) || null,
-    resolved: null, checked_at: readAt, redraft_history: prev,
+    resolved: null, checked_at: readAt,
   };
-  // AIを待つ間に別の画面でこの組を決めていたら、決定を「未決」に戻さない
-  const { data: saved, error: saveErr } = d
-    ? await supabase.from("row_diagnoses").update(rec).eq("row_id", row.id).is("resolved", null).select("row_id")
-    : await supabase.from("row_diagnoses").upsert(rec, { onConflict: "row_id" }).select("row_id");
+  // AIを待つ間（1分ほど）に、別の画面で決めた・文を直した・別の案が入ったことがあるので、書く直前に読み直す
+  const [{ data: nowRow, error: nowRowErr }, { data: now, error: nowErr }] = await Promise.all([
+    supabase.from("sheet_rows").select("value_raw, status").eq("id", row.id).maybeSingle(),
+    supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history, resolved").eq("row_id", row.id).maybeSingle(),
+  ]);
+  if (nowErr || nowRowErr || !nowRow) return failed(NOT_SAVED);
+  if (now?.resolved == null) {
+    // STEP 1 の「保留」は、レビューの記録には残らない。一覧から外れた組に「案が入りました」と出さない
+    if (nowRow.status !== "active") return failed("AIを待つ間に、この組は別の画面で保留か却下になっていたため、AIの案は入れていません。");
+    // 直す前の文への案は入れない
+    if (nl(nowRow.value_raw) !== nl(row.value_raw)) return failed("AIを待つ間に、この組の文が別の画面で変わっていたため、AIの案は入れていません。いまの文でよければ、もう一度お試しください。");
+    // こちらに新しい案が無いときは、待つ間に別の画面で入った案を消さない
+    if (!isNew && now?.suggestion_value && !sameText(now.suggestion_value, d?.suggestion_value)) return failed(`${noNew}\nこの組の文は変えていません。`);
+  }
+  // 待つ間に入った案も「前に出た案」に残す
+  const fresh = { ...rec, redraft_history: histWithCurrent(now?.redraft_history, now?.suggestion_value as string | null, now?.suggestion_experience as string | null) };
+  // 決定を「未決」に戻さない：記録があれば未決のときだけ書き、無ければ新しく足す（その間に記録ができていたら足さない）
+  const { data: saved, error: saveErr } = now
+    ? await supabase.from("row_diagnoses").update(fresh).eq("row_id", row.id).is("resolved", null).select("row_id")
+    : await supabase.from("row_diagnoses").upsert(fresh, { onConflict: "row_id", ignoreDuplicates: true }).select("row_id");
   // 保存できなかったときは、案を出したことにしない（操作の記録も残さない）
   if (saveErr) return failed(NOT_SAVED);
   if (!saved?.length) return failed("AIを待つ間に、この組は別の画面で先に決められていました。AIの案は入れていません。");
