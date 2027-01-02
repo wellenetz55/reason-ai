@@ -2,8 +2,8 @@ import Link from "next/link";
 import { STAGES } from "@/lib/stages";
 import { StepGuide } from "@/components/StepGuide";
 
-/** まだ開いていない段階に直接アクセスしたときの画面（説明は見せる。操作はさせない） */
-export function ClosedStage({ stageKey, status, note }: { stageKey: string; status: string; note?: string }) {
+/** まだ開いていない段階に直接アクセスしたときの画面（説明は見せる。操作はさせない）。go：開くために進める画面が決まっているとき、そこへ直接進むボタンを出す */
+export function ClosedStage({ stageKey, status, note, go }: { stageKey: string; status: string; note?: string; go?: { href: string; label: string } }) {
   const s = STAGES.find((x) => x.key === stageKey);
   if (!s) return null;
   if (status === "locked" || status === "cancelled") {
@@ -30,9 +30,9 @@ export function ClosedStage({ stageKey, status, note }: { stageKey: string; stat
         <p className="font-semibold text-warm">この段階はまだ開いていません</p>
         <p className="text-sm text-ink-2 mt-1 leading-relaxed">
           {note ?? "前の段階をベレネッツとの面談で確認したあとに開きます。"}
-          ホームの「いま進めること」から続けてください。
+          {go ? null : "ホームの「いま進めること」から続けてください。"}
         </p>
-        <Link href="/" className="btn-primary inline-block mt-4">ホームへ</Link>
+        <Link href={go?.href ?? "/"} className="btn-primary inline-block mt-4">{go?.label ?? "ホームへ"}</Link>
       </section>
     </div>
   );

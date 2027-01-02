@@ -35,7 +35,7 @@ export default async function Page() {
     const { count: started, error: startedErr } = n < 20 ? await supabase.from("row_diagnoses").select("row_id, sheet_rows!inner(company_id)", { count: "exact", head: true }).eq("sheet_rows.company_id", company.id) : { count: 1, error: null };
     // 組の数を読めなかっただけのときに「あと20組」「まだ開いていません」と出さない
     if (n < 20 && !started && (pgErr || startedErr)) { console.error("sheet/merge gate", pgErr?.code, startedErr?.code); return <LoadFailed stageKey="merge" />; }
-    if (n < 20 && !started) return <ClosedStage stageKey="merge" status={company.status} note={`STEP 1 で、提供価値と体験価値の組があと${20 - n}組そろうと開きます（いま${n}組）。`} />;
+    if (n < 20 && !started) return <ClosedStage stageKey="merge" status={company.status} note={`STEP 1 で、提供価値と体験価値の組があと${20 - n}組そろうと開きます（いま${n}組）。`} go={{ href: "/sheet/diverge", label: "STEP 1 で組を足す →" }} />;
   }
   const [{ data: rows, error: rowsErr }, { data: diags, error: diagsErr }, ctx, meeting] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, facet, target, value_raw, experience_value_v1, experience_value, status, created_at, created_by, target_tag").eq("company_id", company.id).in("status", ["active", "dropped", "held"]).order("seq"),
