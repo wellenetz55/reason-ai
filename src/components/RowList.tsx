@@ -39,6 +39,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
   const [exp, setExp] = useState(row.experience_value_v1 ?? "");
   const [base, setBase] = useState({ v: "", e: "" }); // 編集欄を開いたときの文（開いているあいだに保存済みの文が変わっていないかを、サーバで確かめる）
   const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false); // 「直す」で保存できた直後か（メンバーの直しには「確定」の印が付かず、保存できたか分からないため）
   const hasExp = !!row.experience_value_v1;
   // 開くたびに最新の行の内容で入力欄を埋める（AIの下書きが後から付いた場合に空欄で上書きしないため）
   const startEdit = () => {
@@ -46,11 +47,12 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
     setExp(row.experience_value_v1 ?? "");
     setBase({ v: row.value_raw ?? "", e: row.experience_value_v1 ?? "" });
     setErr(null);
+    setSaved(false);
     setEditing(true);
   };
   const save = async (fd: FormData) => {
     const r = await callAction(() => reviewRowWithResult(fd));
-    if (r.ok) { setErr(null); setEditing(false); return; }
+    if (r.ok) { setErr(null); setEditing(false); setSaved(true); return; }
     // 開いているあいだに文が変わっていたとき：書き換えていない欄だけ、いまの文に入れ替える（書いた文は残す）
     const now = "now" in r ? r.now : undefined;
     if (now) {
@@ -122,6 +124,7 @@ function RowItem({ row, facetLabel }: { row: Row; facetLabel: string }) {
           </p>
           {!editing && !held && blank && <p className="text-[12px] text-warm mt-1.5 leading-relaxed">「{blank}」の空欄が残っています。<span data-edit>「直す」を押して、御社の数字や言葉に書き換えてください。</span></p>}
           {row.one_liner && <p className="text-sm text-ink-2 mt-1">一言で：{row.one_liner}</p>}
+          {!editing && saved && !confirmed && <p role="status" data-member-only className="mt-2 text-[13px] text-navy">保存しました。{stays ? `「${statusLabel}」のまま残ります。` : held ? "使う組に戻すのは、御社の担当者（主担当）が行います。" : "この文でよいかは、御社の担当者（主担当）が見て確定します。"}</p>}
           {!editing && err && <p role="alert" className="mt-2 text-[13px] text-warm">{err}</p>}
         </div>
         {!editing && (
