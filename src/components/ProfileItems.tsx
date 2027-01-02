@@ -69,7 +69,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
           {status !== "empty" && !def.fixed && tag && <span className="text-[11px] text-ink-3">· {TAG[tag] ?? tag}</span>}
           {it?.source && status !== "empty" && <span className="text-[11px] text-ink-3 min-w-0 break-words">· {it.source}</span>}
         </div>
-        {def.hint && <p className="text-[12px] text-ink-3 mt-0.5">{def.hint}</p>}
+        {(def.guide ?? def.hint) && <p className="text-[12px] text-ink-3 mt-0.5">{def.guide ?? def.hint}</p>}
         {(status === "approved" || status === "fixed" || (status === "held" && !!it?.value)) && it?.draft && it.draft !== it.value && (
           <div className="mt-2 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm">
             <p className="text-[11px] font-semibold text-navy">メンバーの修正案（担当者の承認待ち）</p>
