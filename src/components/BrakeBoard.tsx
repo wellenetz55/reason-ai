@@ -127,7 +127,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                         );
                       })}
                       {edits.isOpen(addKey) ? (
-                        <form action={async (fd) => { const r = await callAction(() => addBrake(fd)); if (r.ok) edits.close(addKey); else edits.setErr(addKey, { text: r.error ?? "保存できませんでした。" }); }} className="pl-3 border-l-2 border-dashed border-ink-3">
+                        <form action={async (fd) => { showResultNotice(null); const r = await callAction(() => addBrake(fd)); if (r.ok) edits.close(addKey); else if ("moved" in r && r.moved) { edits.close(addKey); showResultNotice(r.error ?? null); keepLostText(`お客様の心の声：${String(fd.get("words") ?? "")}`); } else edits.setErr(addKey, { text: r.error ?? "保存できませんでした。" }); }} className="pl-3 border-l-2 border-dashed border-ink-3">
                           <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="kind" value={k.key} />
                           <Fields rev={edits.err(addKey)?.n ?? 0} />
                           {edits.err(addKey) && <p role="alert" className="mt-2 text-[13px] text-warm">{edits.err(addKey)!.text}</p>}

@@ -85,7 +85,8 @@ export async function requestBecauseDrafts() {
 }
 
 /** now：「直す」を開いているあいだに文が変わっていて保存しなかったとき、いま保存されている内容 */
-type Result = { ok: boolean; error?: string; now?: { experience: string; because: string; tag: string; type: string; only: boolean } };
+/** moved：組が別の画面で保留・却下になり、編集欄ごと一覧から消えるとき */
+type Result = { ok: boolean; error?: string; moved?: boolean; now?: { experience: string; because: string; tag: string; type: string; only: boolean } };
 const TAG_LABEL: Record<string, string> = { fact: "事実", verify: "要確認", hypothesis: "仮説" };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 
@@ -97,8 +98,10 @@ async function doSaveTriple(formData: FormData): Promise<Result> {
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // fix | approve
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/trust"); return { ok: false, error: "承認は担当者が行います。" }; } // 承認は担当者だけ
-  const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value, experience_value_v1, because_phrase, because_tag, because_by, because_only_us, trust_axis, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value, experience_value_v1, because_phrase, because_tag, because_by, because_only_us, trust_axis, status, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   if (!row) { revalidatePath("/sheet/trust"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
+  // 組が別の画面で保留・却下になっていたら、変えずに知らせる（変えても一覧に出ず、できたのか分からないまま消えるため）
+  if (row.status !== "active") { revalidatePath("/sheet/trust"); return { ok: false, moved: true, error: `この組は、別の画面で先に保留か却下になっていたため、${action === "fix" ? "保存" : "承認"}していません。組は、STEP 1 の一覧に残っています。` }; }
   const member = isMember(profile);
   // 見直しの記録は、保存できたあとに書く（保存に失敗したのに「直した」という記録だけが残らないように）
   let review: { action: string; after: string | null };

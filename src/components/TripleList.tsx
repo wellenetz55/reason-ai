@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { saveTripleWithResult } from "@/app/(app)/sheet/trust/actions";
 import { callAction } from "@/lib/callAction";
-import { ResultForm, LostText } from "@/components/ResultForm";
+import { ResultForm, LostText, keepLostText, showResultNotice } from "@/components/ResultForm";
 import { BECAUSE_TYPES, becauseBody } from "@/lib/because";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { Blanks } from "@/components/Blanks";
@@ -102,7 +102,7 @@ export function TripleList({ rows }: { rows: Row[] }) {
               <div className="flex-1 min-w-0">
                 <p className="serif text-[17px] leading-snug"><span className="text-[11px] text-ink-3 font-normal mr-1.5">御社は</span>{valueBody(r.value_raw)}</p>
                 {open ? (
-                  <form action={async (fd) => { const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) edits.close(r.id); else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 space-y-3">
+                  <form action={async (fd) => { showResultNotice(null); const res = await callAction(() => saveTripleWithResult(fd)); if (res.ok) edits.close(r.id); else if ("moved" in res && res.moved) { edits.close(r.id); const bec = String(fd.get("because") ?? "").trim(); showResultNotice(res.error ?? null); keepLostText(`だから、お客様は ${String(fd.get("experience") ?? "")}${bec ? `　なぜなら ${bec}` : ""}`); } else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 space-y-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="fix" />
                     <EditFields r={r} rev={edits.err(r.id)?.n ?? 0} now={edits.err(r.id)?.now} />
                     {r.sealed && <SealReason adminOnly />}
