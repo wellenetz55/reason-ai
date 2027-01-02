@@ -4,12 +4,13 @@ import Link from "next/link";
 import { ClearQuery } from "@/components/ClearQuery";
 import { requireOperator } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
-import { MARKET_AXES, MARKS, MARK_LABEL, NICHE_QUESTIONS, marketTotal } from "@/lib/litmus";
+import { MARKET_AXES, MARKS, MARK_LABEL, NICHE_QUESTIONS, marketTotal, opNow } from "@/lib/litmus";
 import { STATUS_LABEL } from "@/lib/stages";
 import { becauseBody } from "@/lib/because";
 import { RecordLoadFailed } from "@/components/LoadFailed";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { saveOperatorScore, confirmRanking, autoRank } from "./actions";
+import { ScoreForm, ScoreText, ScoreArea, ScoreRank, ScoreSelect } from "@/components/ScoreForm";
+import { confirmRanking, autoRank } from "./actions";
 
 type M = Record<string, unknown> & { row_id: string; scored_by: string; total: number | null; rank?: number | null; kaiten_step?: number | null; magnitude_score?: number | null; magnitude_text?: string | null; zougenjofu?: string | null };
 type N = { row_id: string; judged_by: string | null; q1_pain_urgency: boolean | null; q2_actively_seeking: boolean | null; ai_q1: boolean | null; ai_q2: boolean | null; ai_note: string | null };
@@ -24,7 +25,6 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
   const sp = await searchParams;
   const err = typeof sp?.error === "string" ? sp.error : null;
   const notice = typeof sp?.notice === "string" ? sp.notice : null;
-  const at = typeof sp?.at === "string" ? sp.at : null; // 「この組の採点を保存」を押した組。結果は画面のいちばん上ではなく、その組の所に出す
   const { supabase } = await requireOperator();
   const { data: rankLock } = await supabase.from("sheet_locks").select("id").eq("company_id", companyId).contains("columns", ["sheet_rows.rank"]).limit(1).maybeSingle();
   const [{ data: c }, { data: rows, error: rErr }, { data: niche, error: nErr }, { data: market, error: mErr }, kaitenText] = await Promise.all([
@@ -54,11 +54,10 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
     return (num(op.get(b.id)?.total) ?? -1) - (num(op.get(a.id)?.total) ?? -1) || (num(mine.get(b.id)?.total) ?? -1) - (num(mine.get(a.id)?.total) ?? -1) || a.seq - b.seq;
   });
   const before = !["week6_8", "extended", "grace", "advisor", "locked"].includes(c.status);
-  const inp = "border-b hairline py-1 bg-transparent";
 
   return (
     <div>
-      <ClearQuery keys={["error", "notice", "at"]} />
+      <ClearQuery keys={["error", "notice"]} />
       <p className="text-xs text-ink-3"><Link href={`/admin/${c.id}`} className="hover:text-ink">{c.name}</Link> / 選ばれる理由を見極める（ベレネッツの採点）</p>
       <h1 className="serif text-[28px] leading-tight mt-1">選ばれる理由を見極める：ベレネッツの採点</h1>
       <p className="text-sm text-ink-2 mt-2 max-w-[44em]">
@@ -68,8 +67,8 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
         {before ? "ベレネッツの点数・回天のステップ・仮順位は、確認セッション②で状態が「仕上げ」になるまでお客様に見えません。" : "状態が「仕上げ」以降なので、ベレネッツの◎○△×はお客様の画面にも出ています（回天のステップと仮順位は出ません）。"}
         回天のステップはお客様には一切出ません。
       </p>
-      {err && (loadErr || !list.some((r) => r.id === at)) && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
-      {notice && (loadErr || !list.some((r) => r.id === at)) && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
+      {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
+      {notice && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
 
       {loadErr ? <RecordLoadFailed what="組と採点" /> : <>
       {/* 順位の一覧 */}
@@ -139,12 +138,7 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
                   {exp && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span>{experienceBody(exp)}</p>}
                   {r.because_phrase && <p className="text-[13px] text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">なぜなら</span>{becauseBody(r.because_phrase)}</p>}
                 </div>
-                {/* 保存すると組の先頭へ送るので、結果はここに出す（下のボタンのそばだと、狭い画面で外に出る） */}
-                {at === r.id && err && <p role="alert" className="px-5 pt-3 text-[13px] text-warm break-words">{err}</p>}
-                {at === r.id && notice && <p role="status" className="px-5 pt-3 text-[13px] text-navy">No.{r.seq} の採点を{notice}</p>}
-                <form action={saveOperatorScore} className="px-5 py-4 grid gap-6 lg:grid-cols-[1fr_1fr]">
-                  <input type="hidden" name="company_id" value={c.id} />
-                  <input type="hidden" name="row_id" value={r.id} />
+                <ScoreForm companyId={c.id} rowId={r.id} now={opNow(o)} className="px-5 py-4 grid gap-6 lg:grid-cols-[1fr_1fr]">
                   <div className="space-y-4">
                     <div>
                       <p className="text-[12px] font-semibold text-ink-2">見込み客の切実さ（2問・御社の答え）</p>
@@ -165,9 +159,9 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
                       <p className="mt-0.5"><span className="text-[11px] text-ink-3">手の入れ方：</span>{m?.zougenjofu || <span className="text-ink-3">—</span>}</p>
                     </div>
                     <label className="block text-[13px]"><span className="text-[11px] text-ink-3">ベレネッツの見立て：大きさ（金額か件数）</span>
-                      <input name="magnitude_text" defaultValue={o?.magnitude_text ?? ""} maxLength={500} className={`w-full ${inp}`} /></label>
+                      <ScoreText name="magnitude_text" maxLength={500} /></label>
                     <label className="block text-[13px]"><span className="text-[11px] text-ink-3">増減除付（増・減・除・付のどれか＋一言）</span>
-                      <textarea name="zougenjofu" defaultValue={o?.zougenjofu ?? ""} rows={2} maxLength={1000} className={`w-full ${inp}`} /></label>
+                      <ScoreArea name="zougenjofu" maxLength={1000} /></label>
                   </div>
 
                   <div className="space-y-3">
@@ -177,17 +171,14 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
                       </thead>
                       <tbody className="divide-y divide-hair">
                         {MARKET_AXES.map((ax) => {
-                          const av = num(a?.[ax.key]), mv = num(m?.[ax.key]), ov = num(o?.[ax.key]);
+                          const av = num(a?.[ax.key]), mv = num(m?.[ax.key]);
                           return (
                             <tr key={ax.key}>
                               <td className="py-1.5 pr-2"><span title={ax.hint}>{ax.label}</span></td>
                               <td className="py-1.5 text-center text-ink-3">{av === null ? "—" : MARK_LABEL[av]}</td>
                               <td className="py-1.5 text-center">{mv === null ? "—" : MARK_LABEL[mv]}</td>
                               <td className="py-1.5 text-center">
-                                <select key={`${ax.key}:${ov === null ? "" : String(ov)}`} name={ax.key} defaultValue={ov === null ? "" : String(ov)} className={inp}>
-                                  <option value="">—</option>
-                                  {MARKS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
-                                </select>
+                                <ScoreSelect name={ax.key} options={MARKS.map((x) => ({ v: x.v, label: x.label }))} />
                               </td>
                             </tr>
                           );
@@ -197,28 +188,22 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
                           <td className="py-1.5 text-center text-ink-3">—</td>
                           <td className="py-1.5 text-center text-ink-3 text-[11px]">メモのみ</td>
                           <td className="py-1.5 text-center">
-                            <select key={`magnitude_score:${num(o?.magnitude_score) === null ? "" : String(num(o?.magnitude_score))}`} name="magnitude_score" defaultValue={num(o?.magnitude_score) === null ? "" : String(num(o?.magnitude_score))} className={inp}>
-                              <option value="">—</option>
-                              {MARKS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
-                            </select>
+                            <ScoreSelect name="magnitude_score" options={MARKS.map((x) => ({ v: x.v, label: x.label }))} />
                           </td>
                         </tr>
                       </tbody>
                     </table>
                     <div className="flex flex-wrap gap-6 text-[13px]">
                       <label><span className="text-[11px] text-ink-3 block">回天のステップ（お客様には出ません）</span>
-                        <select key={`kaiten_step:${num(o?.kaiten_step) === null ? "" : String(num(o?.kaiten_step))}`} name="kaiten_step" defaultValue={num(o?.kaiten_step) === null ? "" : String(num(o?.kaiten_step))} className={inp}>
-                          <option value="">—</option>
-                          {kaiten.map((k) => <option key={k.n} value={k.n}>{`STEP ${k.n}${k.label ? `　${k.label}` : ""}`}</option>)}
-                        </select>
+                        <ScoreSelect name="kaiten_step" options={kaiten.map((k) => ({ v: k.n, label: `STEP ${k.n}${k.label ? `　${k.label}` : ""}` }))} />
                       </label>
                       <label><span className="text-[11px] text-ink-3 block">仮順位</span>
-                        <input name="rank" type="number" min={1} max={999} defaultValue={num(o?.rank) ?? ""} className={`${inp} w-20 num`} />
+                        <ScoreRank name="rank" />
                       </label>
                     </div>
                     <button type="submit" className="btn-primary">この組の採点を保存</button>
                   </div>
-                </form>
+                </ScoreForm>
               </li>
             );
           })}

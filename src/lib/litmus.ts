@@ -49,3 +49,9 @@ export function marketScored(m: Partial<Record<AxisKey, number | string | null>>
 
 /** ベレネッツの点数をお客様に見せてよい状態か（確認セッション②のあと。DB の権限 cu_lm_sel と同じ並び） */
 export const operatorScoreVisible = (status: string): boolean => ["week6_8", "extended", "grace", "advisor", "locked"].includes(status);
+
+/** ベレネッツの採点（litmus_market の operator の行）を、画面の欄の文にしたもの。開いたときといまを、画面とサーバで同じ見方で比べるため */
+export function opNow(o: Record<string, unknown> | null | undefined): Record<string, string> {
+  const keys = [...MARKET_AXES.map((a) => a.key), "magnitude_score", "kaiten_step", "rank", "zougenjofu", "magnitude_text"];
+  return Object.fromEntries(keys.map((k) => [k, String(o?.[k] ?? "")]));
+}

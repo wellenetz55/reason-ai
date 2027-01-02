@@ -2,7 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
-import { MARKET_AXES, marketTotal, type AxisKey } from "@/lib/litmus";
+import { MARKET_AXES, MARK_LABEL, marketTotal, opNow, type AxisKey } from "@/lib/litmus";
+import { fateOf } from "@/lib/editBase";
 import { cut } from "@/lib/limits";
 import { sealOn, type Seal } from "@/lib/seals";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,43 +11,57 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const back = (companyId: string, q: string) => redirect(`/admin/${companyId}/litmus?${q}`);
 
-/** その行がその会社のものか（URLのcompany_idと行の会社を突き合わせる） */
-async function rowOf(supabase: Awaited<ReturnType<typeof requireOperator>>["supabase"], companyId: string, rowId: string) {
-  if (!UUID.test(companyId) || !UUID.test(rowId)) return null;
-  const { data } = await supabase.from("sheet_rows").select("id").eq("id", rowId).eq("company_id", companyId).maybeSingle();
-  return data;
-}
+const mark = (s: string) => (["0", "1", "2", "3"].includes(s) ? Number(s) : null);
 
-const mark = (raw: FormDataEntryValue | null) => { const s = String(raw ?? ""); return ["0", "1", "2", "3"].includes(s) ? Number(s) : null; };
+/** now：この画面を開いたあとに別の画面で変わっていて保存しなかったとき、いまの内容 */
+type ScoreResult = { ok: boolean; error?: string; done?: string; now?: Record<string, string> };
 
-/** ベレネッツの採点を1組ぶん保存（◎○△×・大きさ・回天のステップ・手の入れ方・仮順位） */
-export async function saveOperatorScore(formData: FormData) {
+/**
+ * ベレネッツの採点を1組ぶん保存（◎○△×・大きさ・回天のステップ・手の入れ方・仮順位）。
+ * 書き換えた欄だけを書く（開いたままの画面の古い内容で、別の画面で入れた点・仮順位を消さないため）。できなかったときは理由を返し、書いた内容は欄に残す（ScoreForm）
+ */
+export async function saveOperatorScore(formData: FormData): Promise<ScoreResult> {
   const { supabase, user } = await requireOperator();
   const companyId = String(formData.get("company_id") ?? "");
   const rowId = String(formData.get("row_id") ?? "");
-  if (!(await rowOf(supabase, companyId, rowId))) return back(companyId, "error=" + encodeURIComponent("この会社の組が見つかりませんでした"));
-  const rec: Record<string, unknown> = { row_id: rowId, scored_by: "operator", scored_at: new Date().toISOString() };
-  const marks: Partial<Record<AxisKey, number>> = {};
-  for (const a of MARKET_AXES) {
-    const n = mark(formData.get(a.key));
-    if (n !== null) marks[a.key] = n;
-    rec[a.key] = a.key === "common_sense" ? (n === null ? null : String(n)) : n;
+  const GONE = { ok: false, error: "この会社の組が見つかりませんでした。保存していません。" };
+  const NOT_SAVED = { ok: false, error: "採点を保存できませんでした。選んだ点と書いた文は欄に残しています。少し待って、もう一度お試しください。" };
+  if (!UUID.test(companyId) || !UUID.test(rowId)) return GONE;
+  // その行がその会社のものか（URLのcompany_idと行の会社を突き合わせる）
+  const { data: row, error: rowErr } = await supabase.from("sheet_rows").select("id, seq").eq("id", rowId).eq("company_id", companyId).maybeSingle();
+  if (rowErr) { console.error("saveOperatorScore.row", rowErr.code); return NOT_SAVED; }
+  if (!row) return GONE;
+  // 回天のステップ・仮順位はログイン中のロールからは読めない列なので、確かめたあとサーバ側で読み書きする
+  const admin = createAdminClient();
+  const { data: cur, error: curErr } = await admin.from("litmus_market").select("*").eq("row_id", rowId).eq("scored_by", "operator").maybeSingle();
+  if (curErr) { console.error("saveOperatorScore.read", curErr.code); return NOT_SAVED; }
+  const now = opNow(cur);
+  const keys = Object.keys(now);
+  const sent = (k: string) => String(formData.get(k) ?? "").trim();
+  const fate = Object.fromEntries(keys.map((k) => [k, fateOf(formData.get(`seen_${k}`), now[k], sent(k))]));
+  const moved = keys.filter((k) => fate[k] === "moved");
+  if (moved.length) {
+    const NAME: Record<string, string> = { ...Object.fromEntries(MARKET_AXES.map((a) => [a.key, a.label])), magnitude_score: "大きさ（マグニチュード）", kaiten_step: "回天のステップ", rank: "仮順位", zougenjofu: "増減除付", magnitude_text: "大きさ（金額か件数）" };
+    const show = (k: string) => !now[k] ? "（なし）" : k === "magnitude_score" || MARKET_AXES.some((a) => a.key === k) ? MARK_LABEL[Number(now[k])] ?? now[k] : now[k];
+    return { ok: false, now, error: `この画面を開いたあとに、No.${row.seq} の採点が別の画面で変わっていたため、まだ保存していません。\n${moved.map((k) => `いまの「${NAME[k]}」：${show(k)}`).join("\n")}\n選んだ点と書いた文は欄に残しています（手を付けていない欄は、いまの内容に入れ替えました）。欄の内容でよければ、もう一度押してください。` };
   }
-  const mag = mark(formData.get("magnitude_score"));
-  rec.magnitude_score = mag;
-  rec.total = marketTotal(marks).total + (mag ?? 0);
-  const k = Number(formData.get("kaiten_step"));
-  rec.kaiten_step = Number.isInteger(k) && k >= 1 && k <= 5 ? k : null;
-  const r = Number(formData.get("rank"));
-  rec.rank = String(formData.get("rank") ?? "").trim() !== "" && Number.isInteger(r) && r >= 1 && r <= 999 ? r : null;
-  rec.zougenjofu = cut(String(formData.get("zougenjofu") ?? "").trim(), 1000) || null;
-  rec.magnitude_text = cut(String(formData.get("magnitude_text") ?? "").trim(), 500) || null;
-  // 回天のステップ・仮順位はログイン中のロールからは読めない列なので、確かめたあとサーバ側で書く
-  const { error } = await createAdminClient().from("litmus_market").upsert(rec, { onConflict: "row_id,scored_by" });
-  if (error) return back(companyId, "error=" + encodeURIComponent(`保存できませんでした${/rank/.test(error.message) ? "（SQL 0039 が未実行の可能性があります）" : ""}：${error.message}`) + `&at=${rowId}#r-${rowId}`);
+  const parse = (k: string): string | number | null => {
+    const s = sent(k), n = Number(s);
+    if (k === "zougenjofu") return cut(s, 1000) || null;
+    if (k === "magnitude_text") return cut(s, 500) || null;
+    if (k === "kaiten_step") return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+    if (k === "rank") return s !== "" && Number.isInteger(n) && n >= 1 && n <= 999 ? n : null;
+    return k === "common_sense" && mark(s) !== null ? String(mark(s)) : mark(s);
+  };
+  const patch = Object.fromEntries(keys.filter((k) => fate[k] === "write").map((k) => [k, parse(k)]));
+  const url = `/admin/${companyId}/litmus`;
+  if (!Object.keys(patch).length) { revalidatePath(url); return { ok: true, done: `書き換えた所が無いため、No.${row.seq} の採点は変えていません。いまの内容を出しています。` }; }
+  const after = { ...(cur ?? {}), ...patch } as Partial<Record<AxisKey, number | string | null>> & { magnitude_score?: number | null };
+  const { error } = await admin.from("litmus_market").upsert({ row_id: rowId, scored_by: "operator", scored_at: new Date().toISOString(), ...patch, total: marketTotal(after).total + Number(after.magnitude_score ?? 0) }, { onConflict: "row_id,scored_by" });
+  if (error) { console.error("saveOperatorScore", error.message); return NOT_SAVED; }
   await supabase.from("activity_log").insert({ company_id: companyId, user_id: user.id, event: "admin.litmus.score", payload: { row_id: rowId } });
-  revalidatePath(`/admin/${companyId}/litmus`);
-  back(companyId, `notice=${encodeURIComponent("保存しました")}&at=${rowId}#r-${rowId}`);
+  revalidatePath(url);
+  return { ok: true, done: `No.${row.seq} の採点を保存しました。` };
 }
 
 /** 仮順位をお客様のシート（sheet_rows.rank）に確定する。仮順位の無い組は順位を外す。1位を主役（is_primary）にする */
