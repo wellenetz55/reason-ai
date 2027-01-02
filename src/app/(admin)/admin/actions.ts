@@ -1,7 +1,8 @@
 "use server";
 import { stripHonorific } from "@/lib/personName";
 import { listAllUsers } from "@/server/users";
-import { MEETING_LABEL, safeMeetingUrl } from "@/lib/meetings";
+import { MEETING_LABEL, fmtMeeting, safeMeetingUrl, toLocalInput } from "@/lib/meetings";
+import { fateOf } from "@/lib/editBase";
 import { STATUS_LABEL } from "@/lib/stages";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -229,42 +230,53 @@ export async function createMeeting(formData: FormData) {
   revalidatePath("/");
 }
 
-export async function updateMeeting(formData: FormData) {
+/** 面談の日時・会議URL・実施済を保存する。できなかったときは理由を返し、書いた内容は欄に残す（MeetingForm）。now：別の画面で変わっていて保存しなかったとき、いまの内容 */
+export async function updateMeeting(formData: FormData): Promise<Result & { now?: { at: string; url: string }; done?: string }> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("id"));
   // 会社はフォームの値ではなく、面談そのものの会社を使う（食い違ったフォームで別の会社の状態を進めない）
-  const { data: own } = await supabase.from("company_meetings").select("company_id, kind, scheduled_at").eq("id", id).maybeSingle();
-  if (!own) return;
+  const { data: own, error: ownErr } = await supabase.from("company_meetings").select("company_id, kind, scheduled_at, meeting_url").eq("id", id).maybeSingle();
+  const NOT_SAVED = "面談を保存できませんでした。何も変わっていません。少し待って、もう一度お試しください。";
+  if (ownErr) { console.error("updateMeeting.read", ownErr.code); return { ok: false, error: NOT_SAVED }; }
+  if (!own) return { ok: false, error: "この面談は、もう登録されていません（お客様がほかの候補日を選んだ・別日を希望したときは、選ばれなかった候補が外れます）。保存していません。画面を読み込み直して、いまの面談を確かめてください。" };
   const companyId = own.company_id as string;
+  const held = formData.get("held") === "1";
   const local = String(formData.get("scheduled_at") || "");
-  const url = safeMeetingUrl(String(formData.get("meeting_url") || "")) ?? "";
-  const patch: Record<string, unknown> = { meeting_url: url || null };
-  if (local) patch.scheduled_at = new Date(`${local}:00+09:00`).toISOString();
-  if (formData.get("held") === "1") patch.held_at = new Date().toISOString();
+  const rawUrl = String(formData.get("meeting_url") || "").trim();
+  const url = safeMeetingUrl(rawUrl) ?? "";
+  if (rawUrl && !url) return { ok: false, error: "会議URLは「https://」から始まるものを入れてください。まだ保存していません。" };
+  // 手を付けていない欄は書かない（開いたままの画面の古い日時・空のURLで、別の画面やお客様の操作のあとの内容を上書きしないため）
+  const now = { at: toLocalInput(own.scheduled_at as string), url: (own.meeting_url as string | null) ?? "" };
+  const atFate = local ? fateOf(formData.get("seen_at"), now.at, local) : "keep";
+  const urlFate = fateOf(formData.get("seen_url"), now.url, url);
+  if (atFate === "moved" || urlFate === "moved") return { ok: false, now, error: `この画面を開いたあとに、この面談が別の画面で変わっていたため、まだ保存していません。\nいまの日時：${fmtMeeting(own.scheduled_at as string)}　いまの会議URL：${now.url || "（なし）"}\n書いた内容は欄に残しています（手を付けていない欄は、いまの内容に入れ替えました）。欄の内容でよければ、もう一度押してください。` };
+  const patch: Record<string, unknown> = {};
+  if (urlFate === "write") patch.meeting_url = url || null;
+  if (atFate === "write") patch.scheduled_at = new Date(`${local}:00+09:00`).toISOString();
+  if (held) patch.held_at = new Date().toISOString();
   if (formData.get("unheld") === "1") patch.held_at = null; // 押し間違いを戻す（記録はそのまま残る）
-  const { error } = await supabase.from("company_meetings").update(patch).eq("id", id);
-  // 保存できていないのに、要対応を済みにしたり会社の状態を進めたりしない
-  if (error) { console.error("updateMeeting", error.message); redirect(`/admin/${companyId}?status_error=${encodeURIComponent("面談を保存できませんでした。何も変わっていません。少し待って、もう一度お試しください")}`); }
+  if (Object.keys(patch).length) {
+    const { data: saved, error } = await supabase.from("company_meetings").update(patch).eq("id", id).select("id");
+    // 保存できていないのに、要対応を済みにしたり会社の状態を進めたりしない
+    if (error || !saved?.length) { console.error("updateMeeting", error?.message ?? "no row"); return { ok: false, error: NOT_SAVED }; }
+  }
   // キックオフの日時を動かしたら、お客様が選んだ日（診断結果の chosen_date）も新しい日時にそろえる（ホームと次の面談の表示が食い違わないように）
   if (own.kind === "kickoff" && patch.scheduled_at && new Date(patch.scheduled_at as string).getTime() !== new Date(own.scheduled_at as string).getTime()) {
     await supabase.from("diagnosis_results").update({ chosen_date: patch.scheduled_at }).eq("company_id", companyId).eq("chosen_date", own.scheduled_at as string); // 選んだ日がこの面談の日だったときだけ
   }
-  // URLを入れた／実施済みにしたら「日程が選ばれました」のアラートは済み
-  if (url || formData.get("held") === "1") {
-    const { data: mk } = await supabase.from("company_meetings").select("kind").eq("id", id).maybeSingle();
-    if (mk?.kind) await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "meeting_chosen", kind: mk.kind });
-  }
-  if (formData.get("held") === "1") {
-    const { data: m } = await supabase.from("company_meetings").select("kind").eq("id", id).maybeSingle();
-    const to = m?.kind ? await advanceAfterMeeting(supabase, companyId, m.kind) : null;
+  // URLが入っている／実施済みにしたら「日程が選ばれました」のアラートは済み
+  if ((urlFate === "write" ? url : now.url) || held) await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "meeting_chosen", kind: own.kind });
+  if (held) {
+    const to = await advanceAfterMeeting(supabase, companyId, own.kind);
     if (to) {
       revalidatePath(`/admin/${companyId}`);
       revalidatePath("/", "layout");
-      redirect(`/admin/${companyId}?status_ok=${encodeURIComponent(`${MEETING_LABEL[m!.kind] ?? "面談"}を実施済にしたので、状態を「${STATUS_LABEL[to]}」に進めました。お客様側に次のステップが開きます`)}`);
+      redirect(`/admin/${companyId}?status_ok=${encodeURIComponent(`${MEETING_LABEL[own.kind] ?? "面談"}を実施済にしたので、状態を「${STATUS_LABEL[to]}」に進めました。お客様側に次のステップが開きます`)}`);
     }
   }
   revalidatePath(`/admin/${companyId}`);
   revalidatePath("/");
+  return { ok: true, done: Object.keys(patch).length ? "面談を保存しました。" : "書き換えた所が無いため、面談は変えていません。いまの内容を出しています。" };
 }
 
 /** ボタン1つの操作の結果。できなかったときは画面の下に理由を出し、書いた文は欄に残す（ResultForm） */

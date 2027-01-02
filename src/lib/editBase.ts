@@ -20,3 +20,15 @@ export const brakeMark = (source: string | null, tag: string | null) => `${sourc
 
 /** STEP 5 の「なぜなら」に付く、根拠の印・種類・「当社しか」を1つの文字にまとめる（開いたときと、いまを比べるため） */
 export const markOf = (tag: string | null, type: string | null, only: boolean | null) => `${tag ?? "hypothesis"}|${type ?? ""}|${only ? 1 : 0}`;
+
+/**
+ * 1つの欄を保存してよいか。seen＝欄の元になった文（開いたときの文）、now＝いま保存されている文、after＝送られた文。
+ * keep：手を付けていない（または、いまの文と同じ）ので書かない／write：書く／moved：書き換えたが、開いたあとに別の画面でも変わっていた。
+ * seen が無い（更新前の画面から届いた）ときは確かめずに書く
+ */
+export function fateOf(seen: FormDataEntryValue | null, now: string | null | undefined, after: string): "keep" | "write" | "moved" {
+  const t = (s: string | null | undefined) => nl(s).trim();
+  if (seen === null) return "write";
+  if (t(after) === t(String(seen)) || t(after) === t(now)) return "keep";
+  return t(String(seen)) === t(now) ? "write" : "moved";
+}

@@ -6,10 +6,11 @@ import { startView } from "@/app/(admin)/admin/view-actions";
 import { ClearIssuedLink } from "@/components/ClearIssuedLink";
 import { requireOperator } from "@/lib/session";
 import { STATUS_LABEL } from "@/lib/stages";
-import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, updateMeeting, answerQuestion, resolveErrorReport, issueSignInLink, setContractStep, inviteCustomer, disableCustomer, setMainContact } from "../actions";
+import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, answerQuestion, resolveErrorReport, issueSignInLink, setContractStep, inviteCustomer, disableCustomer, setMainContact } from "../actions";
 import { MEETING_LABEL, ADVANCE_AFTER_MEETING, fmtMeeting, toLocalInput } from "@/lib/meetings";
 import { createHomework, updateHomework, withdrawHomework, reopenHomework } from "./homework-actions";
 import { ResultForm } from "@/components/ResultForm";
+import { MeetingForm } from "@/components/MeetingForm";
 import { becauseBody } from "@/lib/because";
 import { ClearQuery } from "@/components/ClearQuery";
 import { loadKickoff } from "@/server/kickoff";
@@ -352,18 +353,9 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
         <ul className="mt-2 divide-y divide-hair text-sm">
           {(meetings ?? []).map((m) => (
             <li key={m.id} className={`py-3 ${m.held_at ? "text-ink-3" : ""}`}>
-              <form action={updateMeeting} className="flex flex-wrap gap-3 items-center">
-                <input type="hidden" name="id" value={m.id} />
-                <input type="hidden" name="company_id" value={c.id} />
-                <span className="w-32">{MEETING_LABEL[m.kind] ?? m.kind}</span>
-                <input type="datetime-local" name="scheduled_at" defaultValue={toLocalInput(m.scheduled_at)} className="border-b hairline py-1 num" />
-                <input type="url" name="meeting_url" defaultValue={m.meeting_url ?? ""} placeholder="会議URL（Zoom / Meet など）" className="border-b hairline py-1 flex-1 min-w-[260px]" />
-                <button className="btn-text" type="submit">保存</button>
-                {m.held_at ? <span className="text-xs inline-flex items-center gap-2">実施済 {fmtMeeting(m.held_at)}<button className="btn-text text-xs" type="submit" name="unheld" value="1" title="押し間違いのとき。記録は残ります" data-confirm="実施済を戻します。面談で自動で進んだ会社の状態は戻りません（必要なら下の「状態を変える」で戻してください）。よろしいですか？">戻す</button></span> : (
-                  <button className="btn-text" type="submit" name="held" value="1" data-confirm="実施済にすると、会社の状態が次の段階に進み、お客様の画面で次のステップが開くことがあります。よろしいですか？">実施済にする</button>
-                )}
+              <MeetingForm id={m.id} label={MEETING_LABEL[m.kind] ?? m.kind} at={toLocalInput(m.scheduled_at)} url={m.meeting_url ?? ""} held={m.held_at ? fmtMeeting(m.held_at) : null}>
                 <Link href={`/admin/${c.id}/meetings/${m.id}`} className={`rounded-[var(--radius)] border px-3 py-1 text-xs ${recordIds.has(m.id) ? "border-navy text-navy hover:bg-navy-soft" : "border-warm text-warm hover:bg-warm-soft"}`}>{recordIds.has(m.id) ? "記録を見る・直す" : "記録を書く"}</Link>
-              </form>
+              </MeetingForm>
             </li>
           ))}
         </ul>
