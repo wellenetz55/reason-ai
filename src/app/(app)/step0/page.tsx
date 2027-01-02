@@ -64,7 +64,8 @@ export default async function Page() {
   const unreadIds = await loadUnreadDocIds(company.id);
   const unread = (d: { id: string; storage_path: string | null; url: string | null; text_content: string | null; mime_type: string | null; created_at: string }) =>
     (!!d.storage_path || !!d.url) && !isImage(d) && !d.text_content && (unreadIds.has(d.id) || (!!readAt && new Date(d.created_at).getTime() < new Date(readAt).getTime()));
-  const anyUnread = (docs ?? []).some(unread);
+  const unreadDocs = (docs ?? []).filter(unread);
+  const anyUnread = unreadDocs.length > 0;
   const gate = stepGate("step0", ctx);
   const u = await getUsage();
   // 数を読めなかったときは、件数の案内を出さない（「あと20件」と違う数を出さないため）。上限は、登録するときにサーバでもう一度確かめる
@@ -186,6 +187,8 @@ export default async function Page() {
         {!docsErr && !docs?.length && !hasIntake && <p className="text-[12px] text-warm mt-2">まず資料を1つ以上登録してください。</p>}
         <AiNotice message={aiErr} />
         {draftDone && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em] whitespace-pre-line break-words">{draftDone}</p>}
+        {/* 「下書きを入れました」だけだと、登録したWebサイトなども使われたと思える。一覧の印は画面のずっと上にあり、スマホでは見えない */}
+        {draftDone && anyUnread && <p className="mt-2 text-[13px] text-warm leading-relaxed max-w-[40em] break-words">次の資料は、AIが文字を読み取れなかったため、下書きに使っていません：{unreadDocs.slice(0, 3).map((d) => `「${[...d.title].length > 40 ? `${[...d.title].slice(0, 40).join("")}…` : d.title}」`).join("")}{unreadDocs.length > 3 ? ` ほか${unreadDocs.length - 3}件` : ""}。その文章を「テキストを貼る」で登録してから、下書きを作り直すと使えます。<a href="#docs" className="ml-1 underline underline-offset-4 whitespace-nowrap">登録した資料を見る</a></p>}
         {drafted && <p className="text-[12px] text-ink-3 mt-2">作り直しても、承認済み・直した・保留の項目と、「戻す」で直し中の御社の文は変わりません。画像の資料は読めないので、文字はテキストで貼ってください。</p>}
         <div className="mt-6 max-w-[880px]">
           {itemsErr ? <LoadFailedNote what="説明" /> : <ProfileItems items={items ?? []} bq={bq ?? {}} bqFailed={!bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} member={isMember(profile)} />}
