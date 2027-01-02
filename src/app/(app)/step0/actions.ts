@@ -9,7 +9,7 @@ const short = (s: string, n = 40) => (cut(s, n).length < s.length ? `${cut(s, n)
 import { randomUUID } from "node:crypto";
 import { requireCustomer, isMember } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { LIMITS, MAX, cut, nl, isOwnDocPath } from "@/lib/limits";
+import { LIMITS, MAX, cut, nl, oneLine, isOwnDocPath } from "@/lib/limits";
 import { normalizeWebUrl } from "@/lib/url";
 import { PROFILE_ITEMS, OWN_SOURCE, itemNow } from "@/lib/profileItems";
 import { unseen } from "@/lib/editBase";
@@ -173,7 +173,8 @@ export async function addText(formData: FormData): Promise<KeepResult> {
   const u = await usage(supabase, company.id);
   if (!u) return fail(NO_COUNT);
   if (u.texts >= LIMITS.texts) return fail("登録できるテキストの数の上限に達しています。");
-  const title = cut(String(formData.get("title") || text.slice(0, 30)).trim() || "テキスト", MAX.title);
+  // 名前が空（空白だけも）なら冒頭30字。改行は空白にし、続きがあるときは「…」を付ける（語の途中で終わった、意味の分からない名前に見えないように）
+  const title = oneLine(formData.get("title"), MAX.title) || short(oneLine(text, MAX.title), 30);
   const { error: insErr } = await supabase.from("company_documents").insert({
     company_id: company.id,
     kind: kindOf(formData.get("kind")),
