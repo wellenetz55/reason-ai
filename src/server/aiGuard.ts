@@ -77,13 +77,14 @@ export async function lastAiError(supabase: SupabaseClient, companyId: string, e
 
 /**
  * STEP 1 で、いま自分がした操作の結果を1行で返す（足した行・AIの下書きは一覧のいちばん下に入り、押したあと画面に変化が見えないため）。
- * 2分たったら出さない。addOnly: AIのエラー文が出ているときは、AIの下書きのお知らせは出さず「1組足す」の結果だけを返す。
+ * 2分たったら出さない。addOnly: AIのエラー文が出ているときは、AIの下書きのお知らせは出さず、そのエラーより後の「1組足す」の結果だけを返す（AIに頼んで失敗したのに、前に足した行の「足しました」が並ぶのを防ぐ）。
  */
 export async function lastRowNotice(supabase: SupabaseClient, companyId: string, userId: string, opts?: { addOnly?: boolean }): Promise<{ text: string; seq?: number } | null> {
   const since = new Date(Date.now() - 2 * 60_000).toISOString();
-  const { data } = await supabase.from("activity_log").select("event, payload").eq("company_id", companyId).eq("user_id", userId).in("event", opts?.addOnly ? ["row.add"] : ["row.draft", "row.add"]).gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data } = await supabase.from("activity_log").select("event, payload").eq("company_id", companyId).eq("user_id", userId).in("event", opts?.addOnly ? ["row.draft.error", "row.add"] : ["row.draft", "row.add"]).gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
   const p = (data.payload ?? {}) as { n?: unknown; kind?: unknown; first?: unknown; seq?: unknown; half?: unknown; moved?: unknown };
+  if (data.event === "row.draft.error") return null;
   if (data.event === "row.add") {
     const seq = Number(p.seq) || 0;
     if (!seq) return null; // 足せなかったときの理由は、入力欄の下に出している（addRow・KeepForm）
