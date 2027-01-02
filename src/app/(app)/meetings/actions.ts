@@ -99,7 +99,7 @@ export async function requestOtherDates(formData: FormData): Promise<Result> {
   }
   // 面談のあとに消す。候補が結果ページに無いときは触らない（ここで失敗しても、候補が残っているので押し直せる）
   if (clearResults) {
-    const { error } = await admin.from("diagnosis_results").update({ candidate_dates: [] }).eq("company_id", company.id);
+    const { error } = await admin.from("diagnosis_results").update({ candidate_dates: [], updated_at: new Date().toISOString() }).eq("company_id", company.id); // 時刻も変える（管理画面で「結果を書く」を開いたままのベレネッツが、断られた候補日を保存し直さないように。saveDiagnosis で比べる）
     if (error) return failed(NOT_SAVED);
   }
   const label = MEETING_LABEL[kind] ?? kind;
