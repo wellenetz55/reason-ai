@@ -3,7 +3,7 @@ import { valueBody, experienceBody, quoteBody } from "@/lib/subject";
 import { useState } from "react";
 import { useEdits } from "@/lib/useEdits";
 import { saveCounterWithResult, redraftCounter, restoreCounter } from "@/app/(app)/sheet/counter/actions";
-import { LostText, showResultNotice } from "@/components/ResultForm";
+import { LostText, keepLostText, showDoneNotice, showResultNotice } from "@/components/ResultForm";
 import { callAction } from "@/lib/callAction";
 import { decodeCounter } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
@@ -96,12 +96,28 @@ function EditFields({ b, rev, now }: { b: CounterBrake; /** 保存に失敗す�
 export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: CounterBrake[] }) {
   const edits = useEdits<Now>(); // 開いている「直す」の欄と、できなかった理由（答えごと。書きかけのまま別の答えを開いても消えない）
   edits.prune((id) => brakes.some((b) => b.id === id));
-  // 「このままでよい」「承認を外す」：保存できなかったときだけ、その答えの下に知らせる
-  const quick = (id: string) => async (fd: FormData) => { const res = await callAction(() => saveCounterWithResult(fd)); edits.setErr(id, res.ok || !res.error ? null : { text: res.error }); };
-  // 「この答えに戻す」も同じ（保存できなかったときだけ、その答えの下に知らせる）
-  const restore = (id: string) => async (fd: FormData) => { const res = await callAction(() => restoreCounter(fd)); edits.setErr(id, res.ok || !res.error ? null : { text: res.error }); };
+  // 「このままでよい」「承認を外す」：保存できなかったときだけ、その答えの下に知らせる（その答えが一覧から消えるときは画面の下に）
+  const quick = (id: string) => async (fd: FormData) => {
+    showResultNotice(null);
+    const from = window.location.pathname;
+    const res = await callAction(() => saveCounterWithResult(fd));
+    const gone = "gone" in res && res.gone; // 答えの下には残さない（あとで一覧に戻したときに、前の理由が出たままになるため）
+    edits.setErr(id, res.ok || !res.error || gone ? null : { text: res.error });
+    if (gone && res.error && window.location.pathname === from) showResultNotice(res.error);
+  };
+  // 「この答えに戻す」：できなかったときはその答えの下に、できたとき・その答えが一覧から消えるときは画面の下に知らせる
+  const restore = (id: string) => async (fd: FormData) => {
+    showResultNotice(null);
+    const from = window.location.pathname;
+    const res = await callAction(() => restoreCounter(fd));
+    const gone = "gone" in res && res.gone; // 答えの下には残さない（あとで一覧に戻したときに、前の理由が出たままになるため）
+    edits.setErr(id, res.ok || !res.error || gone ? null : { text: res.error });
+    if (window.location.pathname !== from) return; // 待つ間に別の画面へ移っていたら、前の画面の知らせは出さない
+    if (gone && res.error) showResultNotice(res.error);
+    else if ("done" in res && res.done) showDoneNotice(res.done);
+  };
   // 「AIに別の答えを頼む」も同じ（答えが返らなかったときも、その答えの下に知らせる）
-  const redraft = (id: string) => async (fd: FormData) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftCounter(fd)); if ("gone" in res && res.gone && res.error && window.location.pathname === from) showResultNotice(res.error); edits.setErr(id, res.ok || !res.error ? null : { text: res.error }); };
+  const redraft = (id: string) => async (fd: FormData) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => redraftCounter(fd)); const gone = "gone" in res && res.gone; if (gone && res.error && window.location.pathname === from) showResultNotice(res.error); edits.setErr(id, res.ok || !res.error || gone ? null : { text: res.error }); };
   const byRow = new Map<string, CounterBrake[]>();
   for (const b of brakes) { const l = byRow.get(b.row_id) ?? []; l.push(b); byRow.set(b.row_id, l); }
   const shown = rows.filter((r) => byRow.has(r.id));
@@ -138,7 +154,7 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                     </div>
                     <div className={`pl-3 tag-line ${b.counter_message ? tagCls[b.because_tag] ?? "tag-hypo" : "tag-none"}`}>
                       {open ? (
-                        <form action={async (fd) => { const res = await callAction(() => saveCounterWithResult(fd)); if (res.ok) edits.close(b.id); else if ("gone" in res && res.gone) { edits.close(b.id); showResultNotice(`${res.error}\n書いた文（必要なら写しておいてください）：${String(fd.get("counter") ?? "")}${String(fd.get("because") ?? "").trim() ? `　なぜなら ${String(fd.get("because"))}` : ""}`); } else edits.setErr(b.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="space-y-2">
+                        <form action={async (fd) => { showResultNotice(null); const res = await callAction(() => saveCounterWithResult(fd)); if (res.ok) edits.close(b.id); else if ("gone" in res && res.gone) { edits.close(b.id); showResultNotice(res.error ?? null); keepLostText(`⑤ 先回りの答え：${String(fd.get("counter") ?? "")}${String(fd.get("because") ?? "").trim() ? `　⑥ なぜなら：${String(fd.get("because"))}` : ""}`); } else edits.setErr(b.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="space-y-2">
                           <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
                           <EditFields b={b} rev={edits.err(b.id)?.n ?? 0} now={edits.err(b.id)?.now} />
                           <p className="text-[11px] text-ink-3">分からない数字・固有名詞は「○」のまま残してください。○ が残っている答えは、まだ完成扱いになりません。</p>

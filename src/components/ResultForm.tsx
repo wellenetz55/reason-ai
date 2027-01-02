@@ -23,6 +23,8 @@ export const showResultNotice = (text: string | null) => set(text);
 // 画面の描き直しで欄ごと消えた、書きかけの文。次の操作では消さず、「閉じる」か、別の画面へ移るまで出しておく
 let lost: string | null = null;
 const setLost = (text: string | null) => { lost = text; listeners.forEach((f) => f()); };
+/** 編集欄ごと一覧から消える答えの、保存できなかった文を出す（ほかの操作をしても、「閉じる」か、別の画面へ移るまで残す） */
+export const keepLostText = (text: string) => setLost(lost ? `${lost}\n${text}` : text);
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
 /**
@@ -76,7 +78,7 @@ export function LostText({ text, rev }: { text: string; rev: number }) {
       const t = now.current;
       if (leaving.current || t === opened) return;
       // 別の画面へ移ったときは出さない
-      timer.current = setTimeout(() => { if (window.location.pathname === from) setLost(lost ? `${lost}\n${t}` : t); }, 0);
+      timer.current = setTimeout(() => { if (window.location.pathname === from) keepLostText(t); }, 0);
     };
   }, []);
   return <span ref={at} hidden />;

@@ -10,9 +10,10 @@ import { aiGuard, lastAiError, noteReadFailure } from "@/server/aiGuard";
 import { MAX, cut, nl } from "@/lib/limits";
 import { decodeCounter, encodeCounter } from "@/lib/history";
 import { EVIDENCE_TAG_LABEL } from "@/lib/brakes";
+import { hasHole } from "@/lib/counter";
 import { NO_CHANGE, movedUnder, unseen } from "@/lib/editBase";
 
-type Result = { ok: boolean; error?: string; /** その答えが一覧から消えている（知らせは画面の下に出す） */ gone?: boolean; /** 「直す」を開いているあいだに変わっていて保存しなかったとき、いま保存されている内容 */ now?: { words: string; counter: string; because: string; tag: string } };
+type Result = { ok: boolean; error?: string; /** できたことの文（画面の下に出す） */ done?: string; /** その答えが一覧から消えている（知らせは画面の下に出す） */ gone?: boolean; /** 「直す」を開いているあいだに変わっていて保存しなかったとき、いま保存されている内容 */ now?: { words: string; counter: string; because: string; tag: string } };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
 const NOT_READ = "御社の内容を読み込めなかったため、AIに頼んでいません。いまの答えはそのままです。少し待って、もう一度お試しください。";
 const TAGS = ["fact", "verify", "hypothesis"];
@@ -162,10 +163,11 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
   const action = String(formData.get("action")); // fix | approve | reopen
   // メンバーは承認・承認を外すができない（直すだけ。直した答えは担当者の承認待ち）
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/counter"); return { ok: false, error: "承認・承認を外すは担当者が行います。" }; }
-  const { data: b } = await supabase.from("brakes").select("id, row_id, status, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  const { data: b, error: readErr } = await supabase.from("brakes").select("id, row_id, status, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  if (readErr) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; } // 読めなかっただけのときに「見つかりませんでした」と言わない
   if (!b) { revalidatePath("/sheet/counter"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
   // 別の画面で外されたブレーキ・使う組から外れた組の答えは、保存しても一覧に出ない。黙って消えたように見せず、知らせる
-  if (action === "fix" && (b.status !== "active" || (b.sheet_rows as unknown as { status: string }).status !== "active")) { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: "このブレーキか組が、別の画面で先に外されていたため、答えは保存していません。" }; }
+  if (b.status !== "active" || (b.sheet_rows as unknown as { status: string }).status !== "active") { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: `このブレーキか組が、別の画面で先に外されていたため、${action === "fix" ? "答えは保存していません" : action === "approve" ? "承認していません" : "承認はそのままです"}。` }; }
   if (action === "fix") {
     const counter = cut(String(formData.get("counter") || "").trim(), MAX.value);
     const because = cut(String(formData.get("because") || "").trim(), MAX.value);
@@ -231,8 +233,13 @@ export async function restoreCounter(formData: FormData): Promise<Result> {
   const id = String(formData.get("id"));
   // 位置ではなく中身で探す（別のタブでAIの別案を頼むと履歴の並びがずれるため）
   const entry = String(formData.get("entry") ?? "");
-  const { data: b } = await supabase.from("brakes").select("id, row_id, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  const { data: b, error: readErr } = await supabase.from("brakes").select("id, row_id, status, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status, seq)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  // 読めなかっただけのときに「見つかりませんでした」と言わない
+  if (readErr) { revalidatePath("/sheet/counter"); return { ok: false, error: "答えを戻せませんでした。少し待って、もう一度お試しください。" }; }
   if (!b) { revalidatePath("/sheet/counter"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
+  // 別の画面で外されたブレーキ・使う組から外れた組は、戻しても一覧に出ない（「直す」と同じ）
+  const row = b.sheet_rows as unknown as { status: string; seq: number };
+  if (b.status !== "active" || row.status !== "active") { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: "このブレーキか組が、別の画面で先に外されていたため、答えは戻していません。" }; }
   if (b.counter_message && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return { ok: false, error: "確認セッションで封をした答えは、前の答えに戻せません。" }; } // 封をした答えは戻さない
   const hist = ((b.counter_history as string[] | null) ?? []).slice();
   const idx = hist.lastIndexOf(entry);
@@ -251,5 +258,7 @@ export async function restoreCounter(formData: FormData): Promise<Result> {
   await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "fix", before_text: b.counter_message, after_text: picked.c, reviewer_id: user.id });
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "counter.save", payload: { action: "restore" } });
   revalidatePath("/sheet/counter");
-  return { ok: true };
+  // 答えは選んだ場所より上で入れ替わり、承認も外れる。何が起きて、次に何をすればよいかを知らせる
+  const next = hasHole(picked.c) || hasHole(picked.b) ? "空欄（○ など）が残っているので、「穴を埋める・直す」から埋めてください。" : isMember(profile) ? "この答えでよいかは、御社の担当者（主担当）が見て承認します。" : "この答えでよければ「このままでよい」を押してください。";
+  return { ok: true, done: `No.${row.seq} の組の答えを、選んだ答えに入れ替えました${b.counter_approved_at ? "（承認は外れました）" : ""}。${next}${b.counter_message ? "いままでの答えは、「前に出た答えから選ぶ」に残っています。" : ""}` };
 }
