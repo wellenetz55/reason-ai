@@ -9,6 +9,7 @@ import { loadProfileContext } from "@/server/profile";
 import { aiGuard, lastAiError, noteReadFailure } from "@/server/aiGuard";
 import { MAX, cut, nl } from "@/lib/limits";
 import { decodeCounter, encodeCounter } from "@/lib/history";
+import { NO_CHANGE } from "@/lib/editBase";
 
 type Result = { ok: boolean; error?: string; /** その答えが一覧から消えている（知らせは画面の下に出す） */ gone?: boolean };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
@@ -170,6 +171,8 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
     // 実際に保存する根拠タグ（メンバーは「事実」を付けられず「確認中」になる）。封の確認もこの値で行う（事実→確認中の格下げを記録なしにしない）
     // メンバーが文も印も変えずに送ったときは、元の「事実」を保つ。文を変えた答えや、新しく「事実」にするのは担当者の確認が要るので「確認中」
     const textChanged = nl(counter) !== nl(b.counter_message) || nl(because) !== nl(b.because);
+    // メンバーが何も書き換えずに保存したときは、担当者の承認を外さない・「AIの下書き」の印を消さない
+    if (isMember(profile) && counter === cut(nl(b.counter_message).trim(), MAX.value) && because === cut(nl(b.because).trim(), MAX.value) && tag === (b.because_tag ?? "hypothesis")) { revalidatePath("/sheet/counter"); return { ok: false, error: NO_CHANGE }; }
     const savedTag = isMember(profile) && tag === "fact" ? (sealTag(b) === "fact" && b.because_tag === "fact" && !textChanged ? "fact" : "verify") : TAGS.includes(tag) ? tag : "hypothesis";
     // メンバーの修正は担当者の承認待ちに戻るため、封をした答えをメンバーが変えると記録なしで封が外れる。封をした答えはメンバーには変えさせない
     if (isMember(profile) && (textChanged || savedTag !== (b.because_tag ?? "hypothesis")) && (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b)))) { revalidatePath("/sheet/counter"); return { ok: false, error: SEAL_ADMIN_ONLY }; }

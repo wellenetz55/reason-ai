@@ -8,7 +8,7 @@ import { draftBrakes } from "@/server/brakes";
 import { loadProfileContext } from "@/server/profile";
 import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
-import { brakeMark, movedUnder, unseen } from "@/lib/editBase";
+import { NO_CHANGE, brakeMark, movedUnder, unseen } from "@/lib/editBase";
 import { encodeCounter } from "@/lib/history";
 import { cut, nl } from "@/lib/limits";
 
@@ -123,6 +123,9 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
         error: `編集欄を開いているあいだに、このブレーキが別の画面で変わっていたため、まだ保存していません。\nいま保存されている内容：「${b.customer_words ?? ""}」（${BRAKE_SOURCE_LABEL[b.source_tag ?? ""] ?? "出所なし"}・${EVIDENCE_TAG_LABEL[b.evidence_tag ?? ""] ?? "仮説"}）\n御社が言葉を書き換えていたときは、上の欄をそのまま残しています（書き換えていなかったときは、この内容に入れ替えました）。もう一度押すと、上の欄の内容で保存します。`,
       };
     }
+    // メンバーが何も書き換えずに保存したときは、担当者の承認を外さない・AIの下書きの印を消さない（編集欄の出所は「AIの推測」を「自社の実感」と出すので、その違いは数えない）
+    const sourceShown = !b.source_tag || b.source_tag === "ai" ? "own" : b.source_tag;
+    if (isMember(profile) && words === cut(nl(b.customer_words).trim(), 400) && String(formData.get("source") || "own") === sourceShown && String(formData.get("tag") || "hypothesis") === (b.evidence_tag ?? "hypothesis")) { revalidatePath("/sheet/brakes"); return { ok: false, error: NO_CHANGE }; }
     // 言葉が変わると STEP 4 の答え（④⑥）も外れるので、答えの封も一緒に確かめ、変更の記録に残す
     const clears = words !== nl(b.customer_words) && !!b.counter_message?.trim();
     const t = sealTag(b);

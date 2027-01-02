@@ -12,7 +12,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { LIMITS, MAX, cut, nl, oneLine, isOwnDocPath } from "@/lib/limits";
 import { normalizeWebUrl } from "@/lib/url";
 import { PROFILE_ITEMS, OWN_SOURCE, itemNow } from "@/lib/profileItems";
-import { unseen } from "@/lib/editBase";
+import { NO_CHANGE, unseen } from "@/lib/editBase";
 import { draftProfile } from "@/server/profile";
 import { aiGuard } from "@/server/aiGuard";
 
@@ -321,6 +321,8 @@ async function doReviewProfileItem(formData: FormData): Promise<ItemResult> {
   if (isMember(profile)) {
     if (action !== "fix" && action !== "answer") return { ok: true };
     if (!after) return EMPTY_TEXT;
+    // AIの下書きを何も書き換えずに保存したときは、「御社の修正案」に変えない（御社が書いていない文が、承認のあと「事実」になるため）
+    if (!cur?.value && cur?.draft && cur.source !== OWN_SOURCE && def.group === "A" && after === cut(nl(cur.draft).trim(), MAX.profile)) return { ok: false, error: NO_CHANGE };
     const settled = ["approved", "fixed"].includes(cur?.status ?? "") || !!cur?.value; // 保留中でも確定した文があれば消さない
     const { error } = await supabase.from("profile_items").upsert(settled
       ? { ...(cur ?? {}), ...patch, draft: after }
