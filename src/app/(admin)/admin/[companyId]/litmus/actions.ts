@@ -130,7 +130,7 @@ export async function autoRank(formData: FormData) {
   if (!UUID.test(companyId)) return;
   const [{ data: rows, error: re }, { data: market, error: me }, { data: niche, error: ne }] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq").eq("company_id", companyId).eq("status", "active"),
-    supabase.from("litmus_market").select("row_id, scored_by, total, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
+    supabase.from("litmus_market").select("row_id, scored_by, total, common_sense, investment, strength_asset, feasibility, beat_competitor, internal_passion, brand_purpose_fit, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
     supabase.from("litmus_niche").select("row_id, q1_pain_urgency, q2_actively_seeking, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId),
   ]);
   if (re || me || ne) return back(companyId, "error=" + encodeURIComponent("採点を読み込めませんでした。仮順位は変えていません。もう一度ボタンを押してください"));
@@ -138,7 +138,9 @@ export async function autoRank(formData: FormData) {
   const cu = new Map((market ?? []).filter((m) => m.scored_by === "customer").map((m) => [m.row_id as string, (m.total as number | null) ?? 0]));
   const hold = new Set((niche ?? []).filter((n) => n.q1_pain_urgency === false && n.q2_actively_seeking === false).map((n) => n.row_id as string));
   const ranked = (rows ?? [])
-    .filter((r) => op.has(r.id) && op.get(r.id) != null && !hold.has(r.id))
+    .filter((r) => scored.has(r.id) && op.get(r.id) != null && !hold.has(r.id))
+  // 点を1つも入れずに文や仮順位だけを保存した組は、合計が0点で残っている。画面の一覧で「未」と出る組と同じ見方で、未採点として外す
+  const scored = new Set((market ?? []).filter((m) => m.scored_by === "operator" && marketTotal(m).filled > 0).map((m) => m.row_id as string));
     .sort((a, b) => (op.get(b.id)! - op.get(a.id)!) || ((cu.get(b.id) ?? 0) - (cu.get(a.id) ?? 0)) || a.seq - b.seq);
   if (!ranked.length) return back(companyId, "error=" + encodeURIComponent("ベレネッツの採点が入った組がまだありません"));
   const pos = new Map(ranked.map((r, i) => [r.id, i + 1]));

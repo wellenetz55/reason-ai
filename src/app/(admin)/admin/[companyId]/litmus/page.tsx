@@ -44,7 +44,7 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
   const mk = (who: string) => new Map(((market ?? []) as unknown as M[]).filter((m) => m.scored_by === who).map((m) => [m.row_id, m]));
   const mine = mk("customer"), ai = mk("ai"), op = mk("operator");
   const hold = (id: string) => { const n = nBy.get(id); return !!n && n.q1_pain_urgency === false && n.q2_actively_seeking === false; };
-  const opScored = list.filter((r) => op.has(r.id)).length;
+  const opScored = list.filter((r) => marketTotal((op.get(r.id) ?? {}) as never).filled > 0).length;
   const cuScored = list.filter((r) => mine.has(r.id)).length;
   const confirmed = list.filter((r) => r.rank != null).length;
   // 一覧：仮順位 → ベレネッツ合計 → 御社合計 の順

@@ -163,7 +163,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
     ], [...ids].map((id) => { const n = (ln ?? []).find((x) => x.row_id === id); const s = m.get(id); return {
       seq: byId.get(id)?.seq, raw: byId.get(id)?.value_final ?? byId.get(id)?.value_raw, rstatus: rowStatus(id), q1: yn(n?.q1_pain_urgency, nicheAnswered(n)), q2: yn(n?.q2_actively_seeking, nicheAnswered(n)),
       ...Object.fromEntries(MARKET_AXES.map((a) => [a.key, mk(s?.[a.key])])),
-      mag: s?.magnitude_text, adj: s?.zougenjofu, total: s ? marketTotal(s).total : "", op: op.get(id)?.total ?? "",
+      mag: s?.magnitude_text, adj: s?.zougenjofu, total: s ? marketTotal(s).total : "", op: marketTotal(op.get(id) ?? {}).filled > 0 ? op.get(id)?.total ?? "" : "", // 点の入っていない組（文や仮順位だけ）は0点と出さず空に
     }; }).sort((x, y) => (Number(x.seq) || 0) - (Number(y.seq) || 0)));
   }
 
