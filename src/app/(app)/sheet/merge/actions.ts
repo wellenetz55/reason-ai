@@ -236,12 +236,15 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
   const readAt = new Date().toISOString(); // 文を読んだ時刻（runVagueCheck と同じ理由で、レビューの時刻はこれで残す）
   const [summary, { data: row, error: rowErr }, { data: d, error: dErr }] = await Promise.all([
     loadProfileContext(supabase, company.id),
-    supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target").eq("id", rowId).eq("company_id", company.id).maybeSingle(),
+    supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, target, status").eq("id", rowId).eq("company_id", company.id).maybeSingle(),
     supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history, checked_at, resolved, vague_score").eq("row_id", rowId).maybeSingle(),
   ]);
   if (!row?.value_raw && !rowErr) return failed(NOT_FOUND);
   // 御社の説明・組・レビューの記録を読めなかったときは、AIに頼まない（記録が無い組として扱い、決めた組を「未決」に戻し、前の案の履歴も消してしまうため）
   if (dErr || rowErr || !row || !summary) { console.error("vague_check.redraft read", dErr?.code, rowErr?.code); return failed("いまの内容を読み込めなかったため、AIに頼んでいません。少し待って、もう一度お試しください。"); }
+  // 開いたままの画面で、先に決められていた・外されていた組は、AIに頼む前に知らせる（1分ほど待たせたうえで案を捨て、AIの回数も使ってしまうため）
+  if (row.status !== "active") return failed("この組は、別の画面で先に保留か却下になっていたため、AIに頼んでいません。");
+  if (d?.resolved != null) return failed("この組は、別の画面で先に決められていたため、AIに頼んでいません。下の「決めた組」で、決めた内容を確かめてください。");
   // 前のレビューのあとで文が直されていた組か（そのときの案は、直す前の文へのもの）
   const edited = d && Number(d.vague_score) >= 1 ? (await editedAfterReview(supabase, [row], [{ row_id: row.id, checked_at: d.checked_at as string, resolved: d.resolved as string | null }])).has(row.id) : false;
   const prev = histWithCurrent(d?.redraft_history, d?.suggestion_value as string | null, d?.suggestion_experience as string | null);
