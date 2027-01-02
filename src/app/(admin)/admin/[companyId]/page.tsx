@@ -9,6 +9,7 @@ import { STATUS_LABEL } from "@/lib/stages";
 import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, answerQuestion, resolveErrorReport, issueSignInLink, setContractStep, inviteCustomer, disableCustomer, setMainContact } from "../actions";
 import { MEETING_LABEL, ADVANCE_AFTER_MEETING, fmtMeeting, toLocalInput } from "@/lib/meetings";
 import { createHomework, withdrawHomework, reopenHomework } from "./homework-actions";
+import { KeepForm } from "@/components/KeepForm";
 import { ResultForm } from "@/components/ResultForm";
 import { MeetingForm } from "@/components/MeetingForm";
 import { HomeworkEdit } from "@/components/HomeworkEdit";
@@ -18,7 +19,6 @@ import { loadKickoff } from "@/server/kickoff";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadIntake, describeTarget, VERDICT_LABEL, inviteGate } from "@/server/intake";
 
-const HW_OK: Record<string, string> = { created: "宿題を出しました。お客様の左メニューと「宿題」画面に表示されます。", withdrawn: "宿題を取り下げました。", reopened: "宿題をもう一度出しました（前の回答は残しています）。" };
 const toDateInput = (iso: string) => toLocalInput(iso).slice(0, 10);
 
 export default async function CompanyAdmin({ params, searchParams }: PageProps<"/admin/[companyId]">) {
@@ -30,10 +30,8 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
   const memberError = typeof sp?.member_error === "string" ? sp.member_error : null;
   const memberOk = sp?.member_ok === "1";
   const linkError = typeof sp?.link_error === "string" ? sp.link_error : null;
-  const hwOk = typeof sp?.hw_ok === "string" ? HW_OK[sp.hw_ok] ?? null : null;
   const statusError = typeof sp?.status_error === "string" ? sp.status_error : null;
   const statusOk = typeof sp?.status_ok === "string" ? sp.status_ok : null;
-  const hwError = typeof sp?.hw_error === "string" ? sp.hw_error : null;
   const { supabase, isSuper } = await requireOperator();
   const [{ data: c }, { data: rows }, { data: reviews }, { data: hw }, { data: qs }, { data: progress }, { data: meetings }, { data: errs }] = await Promise.all([
     supabase.from("companies").select("*").eq("id", companyId).single(),
@@ -85,7 +83,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
 
   return (
     <div>
-      <ClearQuery keys={["member_ok", "member_error", "link_error", "hw_ok", "hw_error", "status_error", "status_ok"]} />
+      <ClearQuery keys={["member_ok", "member_error", "link_error", "status_error", "status_ok"]} />
       {statusError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{statusError}</p>}
       {statusOk && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{statusOk}</p>}
       {Object.entries(ADVANCE_AFTER_MEETING).map(([kind, rule]) => rule.from.includes(c.status) && (meetings ?? []).some((m) => m.kind === kind && m.held_at) ? (
@@ -174,7 +172,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
         <h2 className="text-sm text-ink-2">宿題（未回答 {openHw}）</h2>
         <p className="text-xs text-ink-3 mt-1">出すとすぐ、お客様の左メニュー（フェーズの下）と「宿題」画面に出ます。お客様は「誰に聞いたか」を必ず書いて回答するか、理由を書いてパスします。期限はその日の23:59（日本時間）です。</p>
         {["diagnosed", "locked", "cancelled"].includes(c.status) && <p className="text-xs text-warm mt-1">いまの状態（{STATUS_LABEL[c.status]}）では、お客様の左メニューに宿題は出ません。</p>}
-        <form action={createHomework} className="mt-3 grid gap-2 max-w-[44em] text-sm">
+        <KeepForm action={createHomework} className="mt-3 grid gap-2 max-w-[44em] text-sm">
           <input type="hidden" name="company_id" value={c.id} />
           <input name="title" required placeholder="宿題（例：最近の受注3件、決め手を営業担当に聞いてください）" className="border-b hairline py-1" />
           <input name="why" placeholder="効く場所（任意。例：STEP 5 の「なぜなら」の裏づけ）" className="border-b hairline py-1" />
@@ -188,9 +186,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
             </label>
             <button className="btn-primary" type="submit">宿題を出す</button>
           </div>
-        </form>
-        {hwError && <p className="text-xs text-warm mt-2">{hwError}</p>}
-        {hwOk && <p className="text-xs text-navy mt-2">{hwOk}</p>}
+        </KeepForm>
         {(hw ?? []).length > 0 && (
           <ul className="mt-4 divide-y divide-hair text-sm">
             {(hw ?? []).map((h) => {
@@ -206,10 +202,10 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
                         <span className="text-xs text-ink-3">未回答 · 直す ▾</span>
                       </summary>
                       <HomeworkEdit id={h.id} companyId={c.id} now={{ title: h.title, why: h.why ?? "", ask_whom_hint: h.ask_whom_hint ?? "", due_at: h.due_at ? toDateInput(h.due_at) : "", priority: String(h.priority) }} />
-                      <form action={withdrawHomework} className="mt-2">
+                      <ResultForm action={withdrawHomework} className="mt-2">
                         <input type="hidden" name="id" value={h.id} /><input type="hidden" name="company_id" value={c.id} />
                         <button className="btn-text text-xs text-ink-3" type="submit" data-confirm="この宿題を取り下げます（元に戻せません）。よろしいですか？">この宿題を取り下げる</button>
-                      </form>
+                      </ResultForm>
                     </details>
                   ) : (
                     <div className="text-ink-2">
@@ -220,10 +216,10 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
                       </p>
                       {(h.answer || h.pass_reason) && <p className="mt-1 whitespace-pre-line">{h.status === "passed" ? `パスの理由：${h.pass_reason ?? ""}` : h.answer}</p>}
                       {h.asked_whom && <p className="text-xs text-ink-3 mt-1">聞いた相手：{h.asked_whom}</p>}
-                      <form action={reopenHomework} className="mt-1">
+                      <ResultForm action={reopenHomework} className="mt-1">
                         <input type="hidden" name="id" value={h.id} /><input type="hidden" name="company_id" value={c.id} />
                         <button className="btn-text text-xs" type="submit">もう一度出す（回答が足りないとき）</button>
-                      </form>
+                      </ResultForm>
                     </div>
                   )}
                 </li>
