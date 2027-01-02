@@ -43,8 +43,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
       </dl>
       <p className="mt-3 text-[13px]">あなたの権限：<span className="font-semibold">{isSuper ? "スーパー管理者" : "管理者"}</span></p>
       {roleMissing && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">権限の設定（SQL 0017）がまだ実行されていません。実行するまで、メンバーの追加・削除はできません。</p>}
-      {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{err}</p>}
-      {ok && <p className="mt-4 text-sm text-navy">{ok}</p>}
+      {err && !isSuper && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em]">{err}</p>}
 
       <ul className="mt-8 divide-y divide-hair max-w-[880px] text-sm">
         {active.map((p) => {
@@ -111,6 +110,9 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
       {isSuper && (
         <section id="backup" className="mt-16 border-t hairline pt-8 max-w-[880px] scroll-mt-6">
           <h2 className="text-sm text-ink-2">全データのバックアップ（スーパー管理者のみ）</h2>
+          {/* スーパー管理者に戻ってくる知らせは、バックアップと Dropbox の結果だけ。画面はこの場所（#backup）から開くので、ここに出す（画面の上に出すと、下へ送った位置で開いて見えない） */}
+          {err && <p role="alert" className="mt-3 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[40em] break-words">{err}</p>}
+          {ok && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[40em]">{ok}</p>}
           <p className="text-[13px] text-ink-2 mt-2 max-w-[44em]">全社のデータ（会社・シート・宿題・質問・面談・診断結果・メソッド資産など）と、お客様がアップロードした資料を、1つのZIPファイルにまとめてダウンロードします。中に復元用のデータ（JSON）と、見るためのExcelが入っています。</p>
           <DownloadButton href="/api/admin/backup" method="post" className="btn-primary inline-block mt-4">全データをダウンロード</DownloadButton>
           <p className="text-xs text-ink-3 mt-2">作るのに数十秒かかることがあります。ファイル名に「一部欠け」と付いたときは、読めなかったデータがあります（中の README.txt に一覧があります。少し待って、もう一度お試しください。何度も同じものが欠けるときは、一時的なものではありません）。メソッド資産を含むため、社外に出さないでください。</p>
