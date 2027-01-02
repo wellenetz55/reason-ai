@@ -311,8 +311,14 @@ export async function resolveErrorReport(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("id"));
   const companyId = String(formData.get("company_id"));
-  const { data: saved, error } = await supabase.from("error_reports").update({ resolved_at: new Date().toISOString(), resolved_note: String(formData.get("note") || "").trim() || null }).eq("id", id).select("id");
+  const note = String(formData.get("note") || "").trim();
+  // まだ「対応済み」になっていないときだけ書く（開いたままの画面から押すと、別の画面で書いた、お客様に出ている対応内容が消えるため）
+  const { data: saved, error } = await supabase.from("error_reports").update({ resolved_at: new Date().toISOString(), resolved_note: note || null }).eq("id", id).is("resolved_at", null).select("id");
   revalidatePath(`/admin/${companyId}`);
+  if (!error && !saved?.length) {
+    const { data: now } = await supabase.from("error_reports").select("resolved_at, resolved_note").eq("id", id).maybeSingle();
+    if (now?.resolved_at) return { ok: false, error: `このエラーレポートは、別の画面で先に「対応済み」になっていたため、変えていません。\nいまお客様に出ている対応内容：${now.resolved_note ? `「${now.resolved_note}」` : "（なし）"}${note ? `\n保存していない対応内容：「${note}」` : ""}` };
+  }
   if (error || !saved?.length) {
     console.error("resolveErrorReport", error?.message ?? "no row");
     return { ok: false, error: "「対応済み」を保存できませんでした。書いた対応内容は欄に残しています。少し待って、もう一度押してください。" };
