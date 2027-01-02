@@ -333,7 +333,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
           const kinds = [...SEQ.filter((k) => !heldKinds.has(k)), "advisor_monthly", "internal"];
           const defaultKind = SEQ.find((k) => !anyKinds.has(k)) ?? (c.status === "advisor" ? "advisor_monthly" : "internal");
           return (
-        <form action={createMeeting} className="mt-4 flex flex-wrap gap-3 items-center text-sm">
+        <KeepForm action={createMeeting} className="mt-4 flex flex-wrap gap-3 items-center text-sm" noticeClassName="basis-full">
           <input type="hidden" name="company_id" value={c.id} />
           <select key={`kind:${defaultKind}`} name="kind" className="border-b hairline py-1" defaultValue={defaultKind}>
             {kinds.map((k) => <option key={k} value={k}>{MEETING_LABEL[k]}</option>)}
@@ -341,7 +341,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
           <input type="datetime-local" name="scheduled_at" required className="border-b hairline py-1 num" />
           <input type="url" name="meeting_url" placeholder="会議URL（任意・後から追加可）" className="border-b hairline py-1 flex-1 min-w-[260px]" />
           <button className="btn-primary" type="submit">面談を追加</button>
-        </form>
+        </KeepForm>
           );
         })()}
         <p className="text-xs text-ink-3 mt-2">日時は日本時間。URLが空のままだと顧客側に「会議URL未設定」と出ます。面談が終わったら「記録を書く」で聞いたこと・書き起こし・メモを残してください（AIの下書きの材料になります）。</p>

@@ -207,15 +207,18 @@ export async function setContractStep(formData: FormData) {
 
 const MEETING_KINDS = ["kickoff", "session1", "midcheck", "session2", "session3", "advisor_monthly", "internal"] as const;
 
-/** 面談を登録。日時はJSTで入力されたものをUTCに変換して保存 */
-export async function createMeeting(formData: FormData) {
+/** 面談を登録。日時はJSTで入力されたものをUTCに変換して保存。できなかったときは理由を返し、書いた内容は欄に残す（KeepForm） */
+export async function createMeeting(formData: FormData): Promise<KeepResult> {
   const { supabase, user } = await requireOperator();
   const companyId = String(formData.get("company_id"));
   const kind = String(formData.get("kind"));
   const local = String(formData.get("scheduled_at") || ""); // "2026-10-13T14:00"（JST）
-  const url = safeMeetingUrl(String(formData.get("meeting_url") || "")) ?? "";
-  if (!companyId || !local || !(MEETING_KINDS as readonly string[]).includes(kind)) return;
-  const scheduledAt = new Date(`${local}:00+09:00`).toISOString();
+  const rawUrl = String(formData.get("meeting_url") || "").trim();
+  const url = safeMeetingUrl(rawUrl) ?? "";
+  const at = new Date(`${local}:00+09:00`);
+  if (!companyId || !(MEETING_KINDS as readonly string[]).includes(kind) || Number.isNaN(at.getTime())) return { ok: false, error: "面談の種類と日時を確かめてください。まだ登録していません。" };
+  if (rawUrl && !url) return { ok: false, error: "会議URLは「https://」から始まるものを入れてください。まだ登録していません。" };
+  const scheduledAt = at.toISOString();
   const { error } = await supabase.from("company_meetings").insert({
     company_id: companyId,
     kind,
@@ -224,13 +227,14 @@ export async function createMeeting(formData: FormData) {
     created_by: user.id,
   });
   // 登録できていないのに要対応を済みにすると、日程を決める番だと気づけなくなる
-  if (error) { console.error("createMeeting", error.message); redirect(`/admin/${companyId}?status_error=${encodeURIComponent("面談を登録できませんでした。少し待って、もう一度「面談を追加」を押してください")}`); }
+  if (error) { console.error("createMeeting", error.message); return { ok: false, error: "面談を登録できませんでした。入れた内容は欄に残しています。少し待って、もう一度「面談を追加」を押してください。" }; }
   // 確認セッション①を登録したら「日程を決める番」のアラートは済み
   if (kind === "session1") await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "step2_done" });
   // 同じ種類の「別日を希望」は、新しい候補を登録した時点で済み
   await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "dates_declined", kind });
   revalidatePath(`/admin/${companyId}`);
   revalidatePath("/");
+  return { ok: true, notice: `${MEETING_LABEL[kind]}（${fmtMeeting(scheduledAt)}）を追加しました。上の一覧に入っています。` };
 }
 
 /** 面談の日時・会議URL・実施済を保存する。できなかったときは理由を返し、書いた内容は欄に残す（MeetingForm）。now：別の画面で変わっていて保存しなかったとき、いまの内容 */
