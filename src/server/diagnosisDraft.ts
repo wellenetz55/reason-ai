@@ -80,7 +80,8 @@ JSONのみで返す:
   ]);
   // いま書いてあるものを読めなかったときは、何も書かない（空とみなすと、手で書いた判定メモや、公開中の結果を、AIの下書きで上書きするため）
   if (curErr || rErr) { console.error("diag_draft.current", curErr?.code, rErr?.code); throw new Error("いまの判定メモと結果を読み込めなかったため、AIの判定案と下書きは入れていません。少し待って、もう一度お試しください"); }
-  const prev = (cur?.verdict_note ?? "").replace(/^【AI判定案[^】]*】[\s\S]*?(?=\n\n(?!【AI)|$)/m, "").trim();
+  // 前のAIの理由は、手で書き足した文と見分けて消せないので、消さずに「前のAI判定案」と分かる見出しにして残す（見出しだけを外すと、ベレネッツが書いた理由に見える）
+  const prev = (cur?.verdict_note ?? "").trim().replace(/^【AI判定案/gm, "【前のAI判定案");
   const aiNote = `【AI判定案：${VERDICT_JA[d.verdict]}】${new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}\n${(d.verdict_reason ?? "").trim()}`;
   const { error: noteErr } = await admin.from("diagnosis_intakes").update({ verdict_note: prev ? `${aiNote}\n\n${prev}` : aiNote, updated_at: new Date().toISOString() }).eq("company_id", companyId);
   if (noteErr) { console.error("diag_draft.note", noteErr.code); throw new Error("AIの判定案を保存できませんでした。少し待って、もう一度お試しください"); }
