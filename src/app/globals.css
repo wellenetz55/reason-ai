@@ -139,6 +139,13 @@ input, textarea {
 }
 textarea:focus-visible, input:focus-visible { box-shadow: 0 1px 0 0 var(--navy); }
 
+/* iPhone は、文字が16pxより小さい欄を押すと画面ごと拡大し、書き終えても戻らない（文が画面の外へはみ出す）。スマホの幅では、欄の文字を16pxにそろえて防ぐ（18pxの欄はそのまま） */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 950px) {
+    input:not(.text-\[18px\]), textarea:not(.text-\[18px\]), select { font-size: 16px; }
+  }
+}
+
 /* 「いま進める段階」の点。静かに脈打つ（状態を伝えるためだけの動き） */
 .now-dot { position: relative; display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--warm); }
 .now-dot::after {
