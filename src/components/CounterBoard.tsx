@@ -141,10 +141,10 @@ export function CounterBoard({ rows, brakes }: { rows: CounterRow[]; brakes: Cou
                           <div className="flex flex-wrap gap-2 mt-2">
                             {!b.counter_approved_at && <form action={quick(b.id)}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="approve" /><input type="hidden" name="shown" value={b.counter_message ?? ""} /><input type="hidden" name="shown_because" value={b.because ?? ""} /><input type="hidden" name="shown_tag" value={b.because_tag} /><button className={OPT + " border-navy bg-navy text-on-accent font-semibold hover:brightness-110"} type="submit">このままでよい</button></form>}
                             <button type="button" data-edit className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} onClick={() => edits.open(b.id)}>{hole ? "穴を埋める・直す" : "直す"}</button>
-                            {!b.sealed && <form action={redraft(b.id)} data-busy-timeout="300000"><input type="hidden" name="id" value={b.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">AIに別の答えを頼む</button></form>}
+                            {!b.sealed && <form action={redraft(b.id)} data-busy-timeout="300000" data-busy-label="AIが別の答えを作っています。1分ほどかかることがあります。このままお待ちください…"><input type="hidden" name="id" value={b.id} /><button className={OPT + " border-navy bg-paper text-navy hover:bg-navy-soft"} type="submit">AIに別の答えを頼む</button></form>}
                             {b.counter_approved_at && !b.sealed && <form action={quick(b.id)}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="reopen" /><button className="btn-text text-xs" type="submit">承認を外す</button></form>}
                           </div>
-                          {edits.err(b.id) && <p role="alert" className="text-[13px] text-warm mt-2">{edits.err(b.id)!.text}</p>}
+                          {edits.err(b.id) && <p role="alert" data-retry-notice className="text-[13px] text-warm mt-2">{edits.err(b.id)!.text}</p>}
                           {!b.sealed && <HistoryPick b={b} act={restore(b.id)} />}
                         </>
                       ) : (

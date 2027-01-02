@@ -89,7 +89,7 @@ export default async function Page() {
         <AiNotice message={aiErr} />
         {drafted && <p role="status" className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{drafted}</p>}
         {empty > 0 && (
-          <form action={requestCounterDrafts} className="mt-4" data-busy-timeout="300000">
+          <form action={requestCounterDrafts} className="mt-4" data-busy-timeout="300000" data-busy-label="AIが下書きを作っています。数分かかることがあります。このままお待ちください…">
             <button className="btn-primary" type="submit">{empty > 8 ? `答えが無い${empty}件のうち、まず8件にAIの下書きを付ける` : `答えが無い${empty}件に、AIの下書きを付ける`}</button>
             <p className="text-[12px] text-ink-3 mt-2">{empty > 8 ? "AIは一度に8件ずつ進めます。押すたびに次の8件に下書きが付きます。" : ""}御社の説明・聞き取り・面談記録から答えと根拠を拾います。分からない数字は「○」の穴のまま出します。直すかどうかは御社が決めます。</p>
           </form>

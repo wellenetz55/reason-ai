@@ -203,6 +203,10 @@ button[data-busy]::after {
   white-space: nowrap; font-size: inherit;
 }
 button[data-busy="short"]::after { content: "…"; }
+/* AIに頼み直しているあいだは、前の失敗の知らせを見せない（待っている最中に「下書きを作れませんでした」と出たままだと、いまの依頼が失敗したように見えるため）。場所は空けておき、画面を動かさない */
+section:has(form[data-busy][data-busy-label]:not(li form)) [data-ai-notice] { visibility: hidden; }
+/* 1組・1件だけ頼み直すとき（STEP 2・4）は、その組・その件の知らせだけを見せない */
+div:has(> form[data-busy][data-busy-label]) ~ [data-retry-notice] { visibility: hidden; }
 
 /* 猶予期間（grace）は閲覧のみ：本文の中の編集フォームを隠す（data-keep のフォームは残す） */
 [data-readonly] form:not([data-keep]) { display: none !important; }

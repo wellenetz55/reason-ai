@@ -85,7 +85,7 @@ export default async function Page() {
         <AiNotice message={aiErr} />
         {evNotice && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed whitespace-pre-line break-words max-w-[40em]">{evNotice}</p>}
         {searchable > 0 ? (
-          <form action={requestEvidenceCandidates} className="mt-5" data-busy-timeout="300000">
+          <form action={requestEvidenceCandidates} className="mt-5" data-busy-timeout="300000" data-busy-label="AIが資料や面談の記録から探しています。数分かかることがあります。このままお待ちください…">
             <button className="btn-primary" type="submit">{searchable > 6 ? `証拠がまだ無い${searchable}組のうち、まず6組の候補をAIに探してもらう` : `証拠がまだ無い${searchable}組の候補を、AIに探してもらう`}</button>
             <p className="text-[12px] text-ink-3 mt-2">会社の資料・面談の記録・適合診断の中から、「なぜなら」を裏づけそうな箇所をそのまま抜き出します。材料に無いことは作りません。採用するかどうかは御社が決めます。</p>
           </form>
