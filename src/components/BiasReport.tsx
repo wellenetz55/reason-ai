@@ -22,7 +22,10 @@ export function BiasReport({ rows, setAside = [] }: { rows: Row[]; /** 保留・
   // 保留の組しか無い面は、STEP 1 では組があると数える（却下の組も、STEP 1 の一覧には出る）。「まだ0組」だけだと、書いた組が消えたように見える
   const asideOnly = empty.filter((f) => setAside.some((r) => r.facet === f.key));
   const thin = byFacet.filter((f) => f.n > 0 && f.n / n < 0.08);
-  const emo = rows.filter((r) => r.facet === "emotional" || FEELING.test(r.experience_value_v1 ?? "")).length;
+  // 体験価値が空の行は、機能寄りか情緒寄りかを決められない（機能寄りに数えると「気持ちの変化を書いた組が少なめ」と出てしまう）
+  const written = rows.filter((r) => r.experience_value_v1?.trim());
+  const blank = n - written.length;
+  const emo = written.filter((r) => r.facet === "emotional" || FEELING.test(r.experience_value_v1 ?? "")).length;
   const targets = new Map<string, number>();
   rows.forEach((r) => { const t = (r.target ?? "").trim(); targets.set(t, (targets.get(t) ?? 0) + 1); });
   const noTarget = targets.get("") ?? 0;
@@ -37,14 +40,15 @@ export function BiasReport({ rows, setAside = [] }: { rows: Row[]; /** 保留・
   else lines.push({ text: `面の偏りは大きくありません（最多は「${top.label}」${Math.round((top.n / n) * 100)}%）。`, warn: false });
   if (empty.length) lines.push({ text: `使っている組が0の面：${empty.map((f) => f.label).join("・")}。`, href: `/sheet/diverge?facet=${empty[0].key}`, linkLabel: `「${empty[0].label}」の問いを開く`, warn: true }); // 名前を挙げた面（先頭）の問いを開く
   if (thin.length) lines.push({ text: `薄い面：${thin.map((f) => `${f.label}（${f.n}）`).join("・")}。`, href: `/sheet/diverge?facet=${thin[0].key}`, linkLabel: `「${thin[0].label}」の問いを開く`, warn: true });
-  lines.push({ text: `機能寄り ${n - emo}組／情緒寄り ${emo}組。${emo / n < 0.25 ? "お客様の気持ちの変化を書いた組が少なめです。" : ""}`, warn: emo / n < 0.25 });
+  if (written.length) lines.push({ text: `機能寄り ${written.length - emo}組／情緒寄り ${emo}組。${emo / written.length < 0.25 ? "お客様の気持ちの変化を書いた組が少なめです。" : ""}`, warn: emo / written.length < 0.25 });
+  if (blank) lines.push({ text: `体験価値が空の行が${blank}行あります。体験価値を書くまで、20組・30組の数には入りません。`, how: "STEP 1 で、その行の「直す」から書けます。", warn: true });
   if (noTarget / n > 0.6) lines.push({ text: `「誰向け」が空の組が${noTarget}組。相手を決めると言葉が具体的になります。`, how: "これから組を足すときに、STEP 1 の「誰向け（任意）」の欄へ書いてください。", warn: true });
   if (dup) lines.push({ text: `同じ提供価値の組が${dup}通りあります（体験価値違い）。統合のときに束ねます。`, warn: false });
 
   return (
     <section>
       <h2 className="serif text-[20px]">偏り診断</h2>
-      {setAside.length > 0 && <p className="text-[12px] text-ink-3 mt-1 max-w-[40em]">いま使っている <span className="num">{n}</span> 組で数えています。保留・却下にした <span className="num">{setAside.length}</span> 組は入れていません{asideOnly.length > 0 ? `（${asideOnly.map((f) => `「${f.label}」`).join("・")}には、保留・却下の組だけがあります）` : ""}。</p>}
+      {setAside.length > 0 && <p className="text-[12px] text-ink-3 mt-1 max-w-[40em]">いま使っている <span className="num">{n}</span> 組{blank > 0 ? `（体験価値が空の行${blank}行を含みます）` : ""}で数えています。保留・却下にした <span className="num">{setAside.length}</span> 組は入れていません{asideOnly.length > 0 ? `（${asideOnly.map((f) => `「${f.label}」`).join("・")}には、保留・却下の組だけがあります）` : ""}。</p>}
       <div className="mt-3 flex gap-3 items-end">
         {byFacet.map((f) => (
           <div key={f.key} className="flex flex-col items-center w-12" title={`${f.label} ${f.n}組`}>
