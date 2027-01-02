@@ -27,11 +27,11 @@ async function ownRow(supabase: Sb, companyId: string, rowId: string) {
   return data;
 }
 
-/** その組の、いまの主張（ref → 文）。ブレーキは、その組のものだけ */
-async function claimsOf(supabase: Sb, companyId: string, rowId: string) {
+/** その組の、いまの主張（ref → 文）。ブレーキは、その組のものだけ。withDropped：STEP 3 で外したブレーキも入れる */
+async function claimsOf(supabase: Sb, companyId: string, rowId: string, withDropped = false) {
   const [{ data: row }, { data: brakes }] = await Promise.all([
     supabase.from("sheet_rows").select("because_phrase, because_tag").eq("id", rowId).eq("company_id", companyId).maybeSingle(),
-    supabase.from("brakes").select("id, customer_words, counter_message, because, because_tag").eq("row_id", rowId).eq("status", "active"),
+    supabase.from("brakes").select("id, customer_words, counter_message, because, because_tag").eq("row_id", rowId).in("status", withDropped ? ["active", "dropped"] : ["active"]),
   ]);
   return row ? buildClaims(row, brakes ?? []) : [];
 }
@@ -103,7 +103,8 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
     const ref = claimRefOf(ev.claim_ref);
     if (ev.status === "adopted" && ref && ev.claim_ref) {
       // いまの主張の文につけた証拠が残っていれば戻さない（書き直す前の文の証拠を取り下げただけのときは「事実」のまま）
-      const cur = (await claimsOf(supabase, company.id, ev.row_id)).find((c) => c.ref === ref);
+      // 外したブレーキも見る（見ないと、証拠を取り下げてからブレーキを戻したとき、証拠が無いのに「事実」のまま戻る）
+      const cur = (await claimsOf(supabase, company.id, ev.row_id, true)).find((c) => c.ref === ref);
       const { count, error: countErr, status: countStatus } = cur ? await supabase.from("evidences").select("id", { count: "exact", head: true }).eq("row_id", ev.row_id).eq("claim_ref", claimKey(cur.ref, cur.text)).eq("status", "adopted") : { count: 0, error: null, status: 200 };
       const countFailed = !!countErr || count === null;
       if (countFailed) console.error("evidence.drop count", countStatus); // 数を読めなかったときは「証拠が無くなった」とみなさず、印を下げない
