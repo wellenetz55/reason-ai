@@ -15,7 +15,9 @@ function replaceClosed(s: string, close: RegExp, open: RegExp): string {
 /** HTML → テキスト（雑でよい。見出しと本文が残れば足りる） */
 function htmlToText(html: string) {
   const body = replaceClosed(replaceClosed(html, /<\/script>/gi, /<script[\s\S]*?<\/script>/gi), /<\/style>/gi, /<style[\s\S]*?<\/style>/gi);
-  return replaceClosed(body.replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>/gi, "\n"), />/g, /<[^>]+>/g)
+  // ページに出していない文（コメントにして残した古い実績・価格など）は、御社のいまの事実としてAIに渡さない
+  const visible = replaceClosed(body, /--!?>/g, /<!--(?:-?>|[\s\S]*?--!?>)/g);
+  return replaceClosed(visible.replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>/gi, "\n"), />/g, /<[^>]+>/g)
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 }
