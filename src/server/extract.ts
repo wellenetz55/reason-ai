@@ -12,13 +12,22 @@ function replaceClosed(s: string, close: RegExp, open: RegExp): string {
   return s.slice(0, end).replace(open, " ") + s.slice(end);
 }
 
+const ENTITY: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", hellip: "…", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", middot: "·", times: "×", yen: "¥", copy: "©", reg: "®", trade: "™" };
+/** 「&amp;」「&#8211;」「&#x3042;」の形で書かれた文字を、ふつうの文字に戻す（「5&#8211;10年」のまま、御社の数字や言葉としてAIに渡さない）。知らない名前・文字にならない番号はそのまま残す */
+function entity(m: string, dec?: string, hex?: string, name?: string): string {
+  if (name) return Object.hasOwn(ENTITY, name.toLowerCase()) ? ENTITY[name.toLowerCase()] : m;
+  const n = dec ? Number(dec) : parseInt(hex ?? "", 16);
+  if (n === 0xa0 || n === 9 || n === 10 || n === 13) return " ";
+  return n < 0x20 || (n >= 0x7f && n < 0xa0) || (n >= 0xd800 && n <= 0xdfff) || n > 0x10ffff ? m : String.fromCodePoint(n);
+}
+
 /** HTML → テキスト（雑でよい。見出しと本文が残れば足りる） */
 function htmlToText(html: string) {
   const body = replaceClosed(replaceClosed(html, /<\/script>/gi, /<script[\s\S]*?<\/script>/gi), /<\/style>/gi, /<style[\s\S]*?<\/style>/gi);
   // ページに出していない文（コメントにして残した古い実績・価格など）は、御社のいまの事実としてAIに渡さない
   const visible = replaceClosed(body, /--!?>/g, /<!--(?:-?>|[\s\S]*?--!?>)/g);
   return replaceClosed(visible.replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>/gi, "\n"), />/g, /<[^>]+>/g)
-    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(\w{2,8}));/gi, entity)
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 }
 
