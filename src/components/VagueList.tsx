@@ -6,7 +6,7 @@ import { findVague, vagueSplit, hasConcrete, findBlank } from "@/lib/vague";
 import { resolveDiagnosisWithResult, redraftDiagnosis, reopenDiagnosis, restoreDiagnosis } from "@/app/(app)/sheet/merge/actions";
 import { decodeVague, type VagueEntry } from "@/lib/history";
 import { SealReason, SealBadge } from "@/components/SealReason";
-import { ResultForm, LostText, showResultNotice, showDoneNotice } from "@/components/ResultForm";
+import { ResultForm, LostText, keepLostText, showResultNotice, showDoneNotice } from "@/components/ResultForm";
 import { MAX, cut, nl } from "@/lib/limits";
 import { Blanks } from "@/components/Blanks";
 import { callAction } from "@/lib/callAction";
@@ -224,7 +224,7 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
               </p>
               {(!d || d.resolved == null) && (
                 edits.isOpen(r.id) ? (
-                  <form action={async (fd) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => resolveDiagnosisWithResult(fd)); if (res.ok) { edits.close(r.id); if (window.location.pathname === from) showDoneNotice(DONE.accept(r.seq)); } else if ("moved" in res && res.moved) { edits.close(r.id); const e = String(fd.get("after_experience") ?? "").trim(); showResultNotice(`${res.error}\n書いた文（必要なら写しておいてください）：御社は ${String(fd.get("after") ?? "")}${e ? `　だから、お客様は ${e}` : ""}`); } else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
+                  <form action={async (fd) => { showResultNotice(null); const from = window.location.pathname; const res = await callAction(() => resolveDiagnosisWithResult(fd)); if (res.ok) { edits.close(r.id); if (window.location.pathname === from) showDoneNotice(DONE.accept(r.seq)); } else if ("moved" in res && res.moved) { edits.close(r.id); const e = String(fd.get("after_experience") ?? "").trim(); showResultNotice(res.error ?? null); keepLostText(`御社は ${String(fd.get("after") ?? "")}${e ? `　だから、お客様は ${e}` : ""}`); } else edits.setErr(r.id, { text: res.error ?? "保存できませんでした。", now: "now" in res ? res.now : undefined }); }} className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
                     <input type="hidden" name="row_id" value={r.id} /><input type="hidden" name="action" value="accept" /><input type="hidden" name="editing" value="1" />
                     <label className="block text-[11px] text-navy">{d?.suggestion_value && !stale && !edited ? "AIの案を元に、御社の言葉で直す（加筆・修正してから決定）" : "御社の言葉で直す（数字・固有名詞・条件を足すと強くなります）"}</label>
                     <EditFields r={r} initial={stale || edited ? { v: r.value_raw ?? "", e: r.experience_value_v1 ?? "" } : { v: d?.suggestion_value ?? r.value_raw ?? "", e: d?.suggestion_experience ?? r.experience_value_v1 ?? "" }} rev={edits.err(r.id)?.n ?? 0} now={edits.err(r.id)?.now} />

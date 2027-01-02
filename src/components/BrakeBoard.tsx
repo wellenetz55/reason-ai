@@ -5,7 +5,7 @@ import { useEdits } from "@/lib/useEdits";
 import { SealReason, SealBadge } from "@/components/SealReason";
 import { saveBrakeWithResult, addBrake } from "@/app/(app)/sheet/brakes/actions";
 import { callAction } from "@/lib/callAction";
-import { ResultForm, LostText, showResultNotice } from "@/components/ResultForm";
+import { ResultForm, LostText, keepLostText, showResultNotice } from "@/components/ResultForm";
 import { brakeMark } from "@/lib/editBase";
 import { nl } from "@/lib/limits";
 import { BRAKE_KINDS, BRAKE_SOURCES, BRAKE_SOURCE_LABEL, EVIDENCE_TAG_LABEL } from "@/lib/brakes";
@@ -102,7 +102,7 @@ export function BrakeBoard({ rows, brakes }: { rows: BrakeRow[]; brakes: Brake[]
                         return (
                           <div key={b.id} className={`pl-3 tag-line ${tagCls[b.evidence_tag] ?? "tag-hypo"}`}>
                             {open ? (
-                              <form action={async (fd) => { const r = await callAction(() => saveBrakeWithResult(fd)); if (r.ok) edits.close(b.id); else if ("moved" in r && r.moved) { edits.close(b.id); showResultNotice(`${r.error}\n書いた文（必要なら写しておいてください）：${String(fd.get("words") ?? "")}`); } else edits.setErr(b.id, { text: r.error ?? "保存できませんでした。", now: "now" in r ? r.now : undefined }); }}>
+                              <form action={async (fd) => { showResultNotice(null); const r = await callAction(() => saveBrakeWithResult(fd)); if (r.ok) edits.close(b.id); else if ("moved" in r && r.moved) { edits.close(b.id); showResultNotice(r.error ?? null); keepLostText(`お客様の心の声：${String(fd.get("words") ?? "")}`); } else edits.setErr(b.id, { text: r.error ?? "保存できませんでした。", now: "now" in r ? r.now : undefined }); }}>
                                 <input type="hidden" name="id" value={b.id} /><input type="hidden" name="action" value="fix" />
                                 <Fields words={b.customer_words ?? ""} source={pickSource(b.source_tag ?? "")} tag={b.evidence_tag} rev={edits.err(b.id)?.n ?? 0} opened={{ words: b.customer_words ?? "", source: b.source_tag ?? "", tag: b.evidence_tag }} now={edits.err(b.id)?.now} />
                                 {b.sealed && <SealReason />}{edits.err(b.id) && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{edits.err(b.id)!.text}</p>}<div className="flex gap-2 mt-2"><button className="btn-primary" type="submit"><span data-admin-only>確定</span><span data-member-only>直す（担当者の承認待ち）</span></button><button type="button" data-cancel className="btn-text" onClick={() => edits.close(b.id)}>やめる</button></div>
