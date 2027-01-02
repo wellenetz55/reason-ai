@@ -2,12 +2,16 @@
 import { useState } from "react";
 import { PROFILE_ITEMS, STATUS_LABEL_ITEM, itemNow, itemTag } from "@/lib/profileItems";
 import { nl } from "@/lib/limits";
+import { Blanks } from "@/components/Blanks";
 import { callAction } from "@/lib/callAction";
 import { useEdits } from "@/lib/useEdits";
 import { GrowText } from "@/components/GrowText";
 
 type Now = { text: string; pending: string };
 type Item = { key: string; draft: string | null; value: string | null; status: string; tag: string | null; source: string | null };
+/** AIが分からず空けた所（【要：実数】など）。資料の言葉を写した「【要予約】」などは、空欄ではないので数えない */
+const AI_BLANK = /(【要[：:][^】]*】)/;
+const aiBlank = (s: string | null | undefined) => s?.match(AI_BLANK)?.[0] ?? null;
 const TAG: Record<string, string> = { fact: "事実", verify: "要確認", hypothesis: "仮説" };
 const tagCls: Record<string, string> = { fact: "tag-fact", verify: "tag-verify", hypothesis: "tag-hypo" };
 
@@ -23,7 +27,8 @@ function AfterField({ member, placeholder, opened, now, rev }: { member: boolean
     setSeen(rev);
     if (now) { if (nl(text) === nl(startOf(base))) setText(startOf(now)); setBase(now); }
   }
-  return <><BaseFields now={base} /><input type="hidden" name="editing" value="1" /><GrowText multiline name="after" value={text} onChange={(e) => setText(e.target.value)} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder={placeholder} /></>;
+  return <><BaseFields now={base} /><input type="hidden" name="editing" value="1" /><GrowText multiline name="after" value={text} onChange={(e) => setText(e.target.value)} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder={placeholder} />
+    {aiBlank(text) && <p className="mt-1 text-[12px] text-warm leading-relaxed">「{aiBlank(text)}」は、AIが分からなかったところの空欄です。御社の数字や言葉に書き換えてください。分からないときは、その部分を外した文にしても構いません。</p>}</>;
 }
 
 /** 見ていた内容。サーバで、別の画面で変わっていないかを確かめる */
@@ -61,6 +66,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
     const shown = def.fixed ? oneLiner : (status === "approved" || status === "fixed" ? it?.value : status === "held" ? (it?.value ?? it?.draft) : it?.draft);
     const tag = itemTag(it);
     const open = edits.isOpen(def.key);
+    const blank = aiBlank(shown);
     return (
       <li key={def.key} className={`py-5 ${status === "held" ? "opacity-50" : ""}`}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -91,8 +97,9 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
         ) : (
           <>
             <p className={`tag-line ${status === "empty" || !tag ? "tag-none" : tagCls[tag] ?? "tag-hypo"} pl-4 mt-2 text-sm leading-relaxed whitespace-pre-line ${shown ? "" : "text-ink-3"}`}>
-              {shown || (def.fixed ? "適合診断の記録がまだありません" : drafted ? "資料に見つかりませんでした。「直す」から書けます" : "まだ下書きがありません。資料を登録して上の「資料から下書きを作る」を押すか、「直す」から書けます")}
+              {shown ? <Blanks text={shown} split={AI_BLANK} /> : (def.fixed ? "適合診断の記録がまだありません" : drafted ? "資料に見つかりませんでした。「直す」から書けます" : "まだ下書きがありません。資料を登録して上の「資料から下書きを作る」を押すか、「直す」から書けます")}
             </p>
+            {!def.fixed && blank && <p className="text-[12px] text-warm mt-1.5 leading-relaxed">「{blank}」は、AIが分からなかったところを、御社に入れていただく空欄です（数字や名前など）。<span data-edit>「直す」を押して、御社の数字や言葉に書き換えてください。{status === "draft" && <span data-admin-only>「承認」を押すと、空欄のまま承認されます。</span>}</span></p>}
             {!def.fixed && (
               <div className="mt-2 flex gap-1">
                 <button type="button" data-edit className="btn-text" onClick={() => edits.open(def.key)}>直す</button>
