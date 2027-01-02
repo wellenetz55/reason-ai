@@ -64,12 +64,17 @@ JSONのみで返す: [{"id":"...","vague_score":2,"issues":["数字が無い"],"
   const score = (v: unknown) => { const n = typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN; return n > 0 && n < 1 ? 1 : Math.round(n); };
   return arrayOrThrow(parseJson<Diagnosis[]>(text), "diagnose")
     .filter((d) => d && typeof d.id === "string" && !seen.has(d.id) && !!seen.add(d.id))
-    .map((d) => {
+    .flatMap((d) => {
       const exp = str(d.suggestion_experience);
       // 体験価値だけの言い直し案が返ってきたとき：提供価値はいまの文のままの案としてそろえる。
       // 画面は提供価値の案の有無で見分けるので、そろえないと「案を出していません」と出て、編集欄の体験価値だけが断りなくAIの文に替わる
       const row = opts.rows.find((r) => r.id === d.id);
       const value = str(d.suggestion_value).trim() ? str(d.suggestion_value) : row && exp.trim() && nl(exp).trim() !== nl(row.experience).trim() ? row.value : "";
-      return { ...d, vague_score: score(d.vague_score), issues: Array.isArray(d.issues) ? d.issues.filter((x): x is string => typeof x === "string").slice(0, 3) : [], suggestion_value: value, suggestion_experience: exp };
+      const issues = Array.isArray(d.issues) ? d.issues.filter((x): x is string => typeof x === "string" && !!x.trim()).slice(0, 3) : [];
+      // 点数が抜けている・数でないとき：0点（AIが「このままで通用する」とした印）にしない。指摘か言い直し案があれば「少しふわっと」として出し、
+      // どちらも無ければ結果が返らなかった組として扱う（未レビューのまま残り、もう一度頼める）
+      const n = score(d.vague_score);
+      if (!Number.isFinite(n) && !issues.length && !value) return [];
+      return [{ ...d, vague_score: Number.isFinite(n) ? n : 1, issues, suggestion_value: value, suggestion_experience: exp }];
     });
 }
