@@ -64,7 +64,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
     const [itemsRes, sumRes, compsRes] = await Promise.all([
       supabase.from("profile_items").select("key, draft, value, status, tag, source").eq("company_id", companyId),
       supabase.from("company_profile_summary").select("q1_before, q1_after").eq("company_id", companyId).maybeSingle(),
-      supabase.from("competitors").select("name, product, website, is_reference").eq("company_id", companyId),
+      supabase.from("competitors").select("name, product, website, is_reference").eq("company_id", companyId).order("is_reference").order("created_at"),
     ]);
     const items = read("profile_items", itemsRes), sum = read("company_profile_summary", sumRes), comps = read("competitors", compsRes);
     const STATUS_I: Record<string, string> = { empty: "未記入", draft: "AIの下書き", approved: "承認済み", fixed: "直して確定", held: "保留" };
@@ -84,6 +84,7 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
   // STEP 3・4・6・7 の表には、あとで却下・保留にした組の分も入る。使っている組と見分けられるように、組の状態を添える
   const ROW_STATUS = { header: "組の状態", key: "rstatus", width: 10 };
   const rowStatus = (id: string) => { const s = byId.get(id)?.status; return s ? (STATUS[s] ?? s) : ""; };
+  const seqOf = (id: string) => byId.get(id)?.seq ?? 0;
   if (has("diverge")) {
     const cols = [
       { header: "No", key: "seq", width: 6 }, { header: "面", key: "facet", width: 14 }, { header: "周", key: "round", width: 5 },
@@ -111,7 +112,10 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
 
   // STEP 3〜4 ブレーキ
   if (has("brakes")) {
-    const brakes = read("brakes", await supabase.from("brakes").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "active"));
+    const brakes = read("brakes", await supabase.from("brakes").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "active").order("created_at").order("id"));
+    // 並びを決めないと、直したブレーキほど後ろへ回り、同じ組の4つの不が表のあちこちに散る。画面と同じ、組の番号 → 種類 → 書いた順にする（まとめて入れた分は時刻が同じなので、id で毎回同じ順にする）
+    const kinds = Object.keys(KIND);
+    brakes?.sort((a, b) => seqOf(a.row_id) - seqOf(b.row_id) || kinds.indexOf(a.kind) - kinds.indexOf(b.kind));
     const cols = [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, ROW_STATUS, { header: "種類", key: "kind", width: 18 }, { header: "お客様の言葉（ブレーキ）", key: "words", width: 40 }, { header: "ブレーキの確かさ", key: "wtag", width: 10 }];
     if (has("counter")) cols.push({ header: "先回りの答え", key: "counter", width: 44 }, { header: "なぜなら", key: "because", width: 36 }, { header: "答えの確かさ", key: "tag", width: 10 });
     if (brakes?.length) addSheet(has("counter") ? "3-4 ブレーキ" : "3 ブレーキ", cols, (brakes ?? []).map((b) => ({
@@ -165,7 +169,8 @@ export async function buildExport(supabase: SupabaseClient, companyId: string, c
 
   // STEP 7 証拠
   if (has("evidence")) {
-    const ev = read("evidences", await supabase.from("evidences").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "adopted")); // AIの候補（未採用）は出さない
+    const ev = read("evidences", await supabase.from("evidences").select("*, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", companyId).eq("status", "adopted").order("created_at").order("id")); // AIの候補（未採用）は出さない
+    ev?.sort((a, b) => seqOf(a.row_id) - seqOf(b.row_id)); // 組の番号 → 足した順
     if (ev?.length) addSheet("7 証拠", [{ header: "行No", key: "seq", width: 6 }, { header: "提供価値", key: "raw", width: 36 }, ROW_STATUS, { header: "何の証拠か", key: "what", width: 24 }, { header: "内容", key: "content", width: 50 }, { header: "種類", key: "kind", width: 14 }, { header: "出どころ", key: "source", width: 24 }, { header: "強さ", key: "strength", width: 8 }],
       (ev ?? []).map((e) => ({ seq: byId.get(e.row_id)?.seq, raw: byId.get(e.row_id)?.value_final ?? byId.get(e.row_id)?.value_raw, rstatus: rowStatus(e.row_id), what: e.what, content: e.content, kind: EV[e.kind] ?? e.kind, source: e.source, strength: STRENGTH_LABEL[e.strength] ?? e.strength })));
   }
