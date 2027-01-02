@@ -237,8 +237,9 @@ export function VagueList({ rows, diags, dropped = [], redraftError = null, unre
                     {d?.suggestion_value ? (
                       <>
                         <p className="text-[11px] text-navy">{stale ? (same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience)) ? "前に出たAIの言い直し案（いまの文と同じです）" : "前に出たAIの言い直し案（いまの文とは違います。「この案で決定する」を押すと、いまの文がこの案に置き換わります）") : edited ? "変わる前の文にAIが出した言い直し案（「この案で決定する」を押すと、いまの文がこの案に置き換わります）" : "AIの言い直し案"}</p>
-                        <p className="text-sm mt-1"><Blanks text={d.suggestion_value} /></p>
-                        {d.suggestion_experience && <p className="text-sm text-ink-2 mt-0.5">だから、お客様は <Blanks text={experienceBody(d.suggestion_experience)} /></p>}
+                        <p className="text-sm mt-1"><span className="text-[11px] text-ink-3 mr-1.5">御社は</span><Blanks text={valueBody(d.suggestion_value)} /></p>
+                        {d.suggestion_experience ? <p className="text-sm text-ink-2 mt-0.5"><span className="text-[11px] text-ink-3 mr-1.5">だから、お客様は</span><Blanks text={experienceBody(d.suggestion_experience)} /></p>
+                          : !noExp(r) && <p className="text-[12px] text-ink-2 mt-0.5">体験価値（だから、お客様は…）への案はありません。この案で決めると、体験価値はいまの文のまま残ります。</p>}
                         {findBlank(d.suggestion_value, d.suggestion_experience) && <p className="mt-2 text-[12px] text-ink-2 leading-relaxed">「{findBlank(d.suggestion_value, d.suggestion_experience)}」は、AIが分からなかったところを、御社に入れていただく空欄です（数字や名前など）。<span data-admin-only data-edit>「この案で決定する」を押すと、空欄のまま決まります。{(stale || edited) && !(same(r.value_raw, d.suggestion_value) && (!d.suggestion_experience || same(r.experience_value_v1, d.suggestion_experience))) ? "「一部自社で直す」を押すと、この案ではなく、いまの文が入ります。案の言葉を使うときは、先に写しておき、空欄を御社の数字や言葉にして書いてください。" : "「一部自社で直す」を押して、御社の数字や言葉に書き換えてから決めるのがおすすめです。"}</span></p>}
                       </>
                     ) : (
