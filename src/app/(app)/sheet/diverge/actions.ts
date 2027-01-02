@@ -44,7 +44,7 @@ function stayOnFacet(formData: FormData, facet: FacetKey): void {
 
 /** 1組足す。足せなかったときは理由を返し、書いた文は欄に残す（KeepForm）。足せたことは画面のお知らせ（lastRowNotice）が出す */
 export async function addRow(formData: FormData): Promise<KeepResult> {
-  const { supabase, company, user } = await requireStage("diverge");
+  const { supabase, company, user, profile } = await requireStage("diverge");
   const value = cut(String(formData.get("value") || "").trim(), MAX.value);
   const facetIn = String(formData.get("facet") || "functional");
   const facet = (FACETS.some((f) => f.key === facetIn) ? facetIn : "functional") as FacetKey;
@@ -56,11 +56,15 @@ export async function addRow(formData: FormData): Promise<KeepResult> {
   // 提供価値・体験価値の両方が同じ文の組がもうあれば足さない（通信が途切れて結果が届かず、もう一度押したとき、同じ組が2つ並んで20組・30組に二重に数えられるため）。読めなかったときは、そのまま足す
   const { data: same } = await supabase.from("sheet_rows").select("seq, value_raw, experience_value_v1, status").eq("company_id", company.id).neq("status", "merged").order("seq");
   const key = (v: string | null, e: string | null) => JSON.stringify([nl(v).trim(), nl(e).trim()]);
-  const dup = (same ?? []).find((r) => key(r.value_raw, r.experience_value_v1) === key(value, experience));
+  const dups = (same ?? []).filter((r) => key(r.value_raw, r.experience_value_v1) === key(value, experience));
+  const dup = dups.find((r) => r.status === "active") ?? dups[0]; // 使っている組があれば、そちらを案内する（外した組を戻すと、同じ組が2つになるため）
   if (dup) {
     revalidatePath("/sheet/diverge");
     const where = `No.${dup.seq}${dup.status === "held" ? "（保留）" : dup.status === "dropped" ? "（却下）" : ""}`;
-    return { ok: false, error: `同じ文の${experience ? "組" : "行"}が、下の一覧の ${where} にもうあるため、足していません（二重に数えないためです）。別の組を足すときは、欄の文を書き換えてください。` };
+    const unit = experience ? "組" : "行";
+    // 保留・却下にしてある組は、書き直しても足せないので、使う組に戻す方法を案内する
+    const back = dup.status !== "held" && dup.status !== "dropped" ? "" : isMember(profile) ? `その${unit}をまた使うときは、御社の担当者（主担当）に「戻す」を押してもらってください（確認セッションで封をした組は、戻せません）。` : `その${unit}をまた使うときは、一覧でその${unit}の「戻す」を押してください（確認セッションで封をした組は、戻せません）。`;
+    return { ok: false, error: `同じ文の${unit}が、下の一覧の ${where} にもうあるため、足していません（${back ? `同じ${unit}が2つ並ばないようにするため` : "二重に数えないため"}です）。${back}別の組を足すときは、欄の文を書き換えてください。` };
   }
   const seq = await insertRow(supabase, company.id, { value_raw: value, experience_value_v1: experience, facet, round, target, created_by: "customer" });
   // 足せなかったことも記録する（少し前に足した行の「足しました」のお知らせを、続けて出さないため）
