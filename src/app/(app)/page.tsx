@@ -46,7 +46,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     return (
       <div>
         <ClearQuery keys={HOME_QUERY_KEYS} />
-        <h1 className="serif text-[30px] leading-tight">{company.name}様、{greeting()}。</h1>
+        <h1 className="serif text-[30px] leading-tight">{company.name}様、<span className="inline-block">{greeting()}。</span></h1>
         {kickoffNote && <p role="status" className="mt-6 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{kickoffNote}</p>}
         <p className="text-ink-2 mt-3 max-w-[40em] leading-relaxed">お申し込みありがとうございます。8週間は、キックオフから始まります。</p>
         <Link href="/diagnosis" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border-2 border-navy bg-navy-soft px-5 py-4 hover:brightness-[0.98]">
@@ -170,7 +170,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <div>
       <ClearQuery keys={HOME_QUERY_KEYS} />
-      <h1 className="serif text-[30px] leading-tight">{company.name}様、{greeting()}。</h1>
+      <h1 className="serif text-[30px] leading-tight">{company.name}様、<span className="inline-block">{greeting()}。</span></h1>
       {meetingNote && <p role="status" className="mt-6 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{meetingNote}</p>}
 
       {/* 読めなかっただけのときに、候補が届いていないように見せない */}
