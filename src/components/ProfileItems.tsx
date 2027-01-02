@@ -12,14 +12,16 @@ const TAG: Record<string, string> = { fact: "事実", verify: "要確認", hypot
 const tagCls: Record<string, string> = { fact: "tag-fact", verify: "tag-verify", hypothesis: "tag-hypo" };
 
 /** 「直す」「答える」の文の欄。中身は state で持つ（保存できなかったとき、送信後のフォームの初期化で書いた文が消えないように） */
-function AfterField({ initial, placeholder, opened, now, rev }: { initial: string; placeholder?: string; /** 開いたときの内容 */ opened: Now; /** 開いているあいだに変わっていた、いまの内容 */ now?: Now; /** 保存に失敗するたびに変わる数 */ rev: number }) {
-  const [text, setText] = useState(initial);
+function AfterField({ member, placeholder, opened, now, rev }: { member: boolean; placeholder?: string; /** 開いたときの内容 */ opened: Now; /** 開いているあいだに変わっていた、いまの内容 */ now?: Now; /** 保存に失敗するたびに変わる数 */ rev: number }) {
+  // メンバーは、承認待ちの自分たちの修正案の続きから直す（前の文から始めると、出した修正案が見えないまま、別の文に置き換わる）
+  const startOf = (n: Now) => (member && n.pending) || n.text;
+  const [text, setText] = useState(startOf(opened));
   const [base, setBase] = useState(opened);
   const [seen, setSeen] = useState(rev);
   // 変わっていて保存されなかったとき：書き換えていなければ、いまの文に入れ替える（書いた文は残す）
   if (rev !== seen) {
     setSeen(rev);
-    if (now) { if (nl(text) === nl(base.text)) setText(now.text); setBase(now); }
+    if (now) { if (nl(text) === nl(startOf(base))) setText(startOf(now)); setBase(now); }
   }
   return <><BaseFields now={base} /><input type="hidden" name="editing" value="1" /><GrowText multiline name="after" value={text} onChange={(e) => setText(e.target.value)} rows={4} required maxLength={2000} className="w-full border-b hairline py-2 text-sm" autoFocus placeholder={placeholder} /></>;
 }
@@ -31,12 +33,12 @@ const BaseFields = ({ now }: { now: Now }) => <><input type="hidden" name="base_
  * 「御社の説明」の項目一覧。A は AI 下書き → 直す／承認／保留。B は問いに御社が答える（AI の仮説は薄く）。
  * 一括承認は置かない（設計方針）。
  */
-export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFailed = false }: {
+export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFailed = false, member = false }: {
   items: Item[];
   bq: Record<string, string>;
   /** 問いの文を読み込めなかった（まだ無いのとは分ける） */ bqFailed?: boolean;
   oneLiner: string | null;
-  review: (fd: FormData) => Promise<{ ok: boolean; error?: string; now?: Now }>; drafted?: boolean;
+  review: (fd: FormData) => Promise<{ ok: boolean; error?: string; now?: Now }>; drafted?: boolean; /** 担当者以外のメンバーか */ member?: boolean;
 }) {
   const edits = useEdits<Now>(); // 開いている編集欄と、できなかった理由（項目ごと。書きかけのまま別の項目を開いても消えない）
   const byKey = new Map(items.map((i) => [i.key, i]));
@@ -49,6 +51,9 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
   const errLine = (key: string) => edits.err(key) && <p role="alert" className="mt-2 text-[13px] text-warm whitespace-pre-line break-words">{edits.err(key)!.text}</p>;
 
   const baseOf = (def: (typeof PROFILE_ITEMS)[number]) => ({ opened: itemNow(def, byKey.get(def.key)), rev: edits.err(def.key)?.n ?? 0, now: edits.err(def.key)?.now });
+
+  // 編集欄を開いているあいだ、上に出ているメンバーの修正案・回答がどうなるか（保存すると入れ替わるため）。fresh：欄がその文から始まっていないとき
+  const replaced = (what: string, fresh: boolean, value?: string | null) => <p className="mt-2 text-[12px] text-ink-2 leading-relaxed whitespace-pre-line break-words">{fresh && !member ? `下の欄を保存すると、この${what}は消えます。使いたい言葉があれば、下の欄に写してください。` : `保存すると、この${what}は、下の欄の文に置き換わります。${value ? `\n確定している文：「${value}」` : ""}`}</p>;
 
   const renderA = (def: (typeof PROFILE_ITEMS)[number]) => {
     const it = byKey.get(def.key);
@@ -65,26 +70,26 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
           {it?.source && status !== "empty" && <span className="text-[11px] text-ink-3 min-w-0 break-words">· {it.source}</span>}
         </div>
         {def.hint && <p className="text-[12px] text-ink-3 mt-0.5">{def.hint}</p>}
+        {(status === "approved" || status === "fixed" || (status === "held" && !!it?.value)) && it?.draft && it.draft !== it.value && (
+          <div className="mt-2 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm">
+            <p className="text-[11px] font-semibold text-navy">メンバーの修正案（担当者の承認待ち）</p>
+            <p className="mt-1 whitespace-pre-line leading-relaxed">{it.draft}</p>
+            {open ? replaced("修正案", true, it.value) : <div className="mt-2 flex gap-2" data-admin-only>
+              <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="fix" /><input type="hidden" name="after" value={it.draft} /><BaseFields now={itemNow(def, it)} /><button className="btn-text text-navy" type="submit">この案に直す</button></form>
+              <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="dismiss" /><BaseFields now={itemNow(def, it)} /><button className="btn-text" type="submit">見送る</button></form>
+            </div>}
+          </div>
+        )}
         {open ? (
           <form action={act(def.key, true)} className="mt-2">
             <input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="fix" />
-            <AfterField initial={shown ?? ""} {...baseOf(def)} />
+            <AfterField member={member} {...baseOf(def)} />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             {errLine(def.key)}
             <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit"><span data-admin-only>確定</span><span data-member-only>保存する（担当者の承認待ち）</span></button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>
           </form>
         ) : (
           <>
-            {(status === "approved" || status === "fixed" || (status === "held" && !!it?.value)) && it?.draft && it.draft !== it.value && (
-              <div className="mt-2 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm">
-                <p className="text-[11px] font-semibold text-navy">メンバーの修正案（担当者の承認待ち）</p>
-                <p className="mt-1 whitespace-pre-line leading-relaxed">{it.draft}</p>
-                <div className="mt-2 flex gap-2" data-admin-only>
-                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="fix" /><input type="hidden" name="after" value={it.draft} /><BaseFields now={itemNow(def, it)} /><button className="btn-text text-navy" type="submit">この案に直す</button></form>
-                  <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="dismiss" /><BaseFields now={itemNow(def, it)} /><button className="btn-text" type="submit">見送る</button></form>
-                </div>
-              </div>
-            )}
             <p className={`tag-line ${status === "empty" ? "tag-none" : tagCls[tag] ?? "tag-hypo"} pl-4 mt-2 text-sm leading-relaxed whitespace-pre-line ${shown ? "" : "text-ink-3"}`}>
               {shown || (def.fixed ? "適合診断の記録がまだありません" : drafted ? "資料に見つかりませんでした。「直す」から書けます" : "まだ下書きがありません。資料を登録して上の「資料から下書きを作る」を押すか、「直す」から書けます")}
             </p>
@@ -126,10 +131,10 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
           <div className="mt-2 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-sm">
             <p className="text-[11px] font-semibold text-navy">メンバーの回答（担当者の承認待ち）</p>
             <p className="mt-1 whitespace-pre-line leading-relaxed">{it.draft}</p>
-            <div className="mt-2 flex gap-2" data-admin-only>
+            {open ? replaced("回答", !!answered, it.value) : <div className="mt-2 flex gap-2" data-admin-only>
               <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="answer" /><input type="hidden" name="after" value={it.draft} /><BaseFields now={itemNow(def, it)} /><button className="btn-text text-navy" type="submit">この回答にする</button></form>
               {answered && <form action={act(def.key)}><input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="dismiss" /><BaseFields now={itemNow(def, it)} /><button className="btn-text" type="submit">見送る</button></form>}
-            </div>
+            </div>}
           </div>
         )}
         {it?.draft && !answered && it.source !== "御社が書いた文" && (
@@ -138,7 +143,7 @@ export function ProfileItems({ items, bq, oneLiner, review, drafted = true, bqFa
         {open ? (
           <form action={act(def.key, true)} className="mt-2">
             <input type="hidden" name="key" value={def.key} /><input type="hidden" name="action" value="answer" />
-            <AfterField initial={it?.value ?? (it?.source === "御社が書いた文" ? it?.draft ?? "" : "")} placeholder="御社の言葉で" {...baseOf(def)} />
+            <AfterField member={member} placeholder="御社の言葉で" {...baseOf(def)} />
             <p className="text-[11px] text-ink-3 mt-1">2000字まで</p>
             {errLine(def.key)}
             <div className="mt-2 flex gap-2"><button className="btn-primary" type="submit"><span data-admin-only>保存</span><span data-member-only>保存する（担当者の承認待ち）</span></button><button type="button" className="btn-text" onClick={() => edits.close(def.key)}>やめる</button></div>

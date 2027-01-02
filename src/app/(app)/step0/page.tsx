@@ -5,7 +5,7 @@ import { NextStepBar } from "@/components/NextStepBar";
 import { StepGuide } from "@/components/StepGuide";
 import { stepGate } from "@/lib/gates";
 import { loadGateCtx } from "@/server/gates";
-import { requireCustomer } from "@/lib/session";
+import { requireCustomer, isMember } from "@/lib/session";
 import { addUrl, addText, removeDocument, getUsage, addCompetitor, removeCompetitor } from "./actions";
 import { ResultForm } from "@/components/ResultForm";
 import { KeepForm } from "@/components/KeepForm";
@@ -32,7 +32,7 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("ja-JP", { tim
 const DOCS_LINK = { href: "#docs", label: "登録した資料を見る" };
 
 export default async function Page() {
-  const { supabase, company, user } = await requireCustomer();
+  const { supabase, company, user, profile } = await requireCustomer();
   if (!isStageOpen(STAGES.find((x) => x.key === "step0")!, company.status)) return <ClosedStage stageKey="step0" status={company.status} />;
   const [{ data: docs, error: docsErr }, ctx, { data: items, error: itemsErr }, { data: summary }, bq, compRes] = await Promise.all([
     supabase.from("company_documents").select("id, kind, title, storage_path, url, text_content, mime_type, size_bytes, created_at").eq("company_id", company.id).order("created_at", { ascending: false }),
@@ -188,7 +188,7 @@ export default async function Page() {
         {draftDone && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em] whitespace-pre-line break-words">{draftDone}</p>}
         {drafted && <p className="text-[12px] text-ink-3 mt-2">作り直しても、承認済み・直した・保留の項目と、「戻す」で直し中の御社の文は変わりません。画像の資料は読めないので、文字はテキストで貼ってください。</p>}
         <div className="mt-6 max-w-[880px]">
-          {itemsErr ? <LoadFailedNote what="説明" /> : <ProfileItems items={items ?? []} bq={bq ?? {}} bqFailed={!bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} />}
+          {itemsErr ? <LoadFailedNote what="説明" /> : <ProfileItems items={items ?? []} bq={bq ?? {}} bqFailed={!bq} oneLiner={summary?.q1_before ?? null} review={reviewProfileItem} drafted={!!drafted} member={isMember(profile)} />}
         </div>
       </section>
 
