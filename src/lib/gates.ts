@@ -17,6 +17,7 @@ export type Gate = {
   next?: { key: string; step: string; label: string; href: string };
   ready: boolean;
   note: string;          // 進める条件、または進めない理由を一文で
+  memberNote?: string;   // 担当者にしかできない操作を note で案内しているとき、メンバーに出す文（無ければ note を出す）
   byOperator?: boolean;  // ベレネッツ側の操作（面談）で開くステップか
   laterNotReady?: boolean; // 後の段階はあるが、画面がすべて準備中
 };
@@ -52,7 +53,12 @@ export function stepGate(key: string, c: GateCtx, /** STEP 2 の出口の面談�
       if (c.rows < 20 && c.mergeStarted) return { next, ready: true, note: `いま${c.rows}組。「まとめて絞る」は、始めたあとなので開いたままです。組を足しながら進めて構いません（目標30組）。` };
       return c.rows >= 20
         ? { next, ready: true, note: c.rows >= 30 ? `${c.rows}組。出し切りました。` : `${c.rows}組。目標の30組まで出すと、絞ったあとに残る言葉が強くなります。進んでから戻って足すこともできます。` }
-        : { next, ready: false, note: `あと${20 - c.rows}組で進めます（目標30組）。${c.rowsAll > c.rows ? `組に数えていない行が${c.rowsAll - c.rows}行あります（体験価値が空の行と、まだ承認・確定していないAIの下書き）。体験価値を埋めるか、AIの下書きを承認・確定すると組になります。` : ""}` };
+        : (() => {
+          const head = `あと${20 - c.rows}組で進めます（目標30組）。`;
+          if (c.rowsAll <= c.rows) return { next, ready: false, note: head };
+          const rest = `${head}組に数えていない行が${c.rowsAll - c.rows}行あります（体験価値が空の行と、まだ承認・確定していないAIの下書き）。`;
+          return { next, ready: false, note: `${rest}体験価値を埋めるか、AIの下書きを承認・確定すると組になります。`, memberNote: `${rest}体験価値が空の行は、その行の「直す」から書くと組になります。AIの下書きは、御社の担当者（主担当）が承認・確定すると組になります。` };
+        })();
     case "merge":
       return atLeast(c.status, "week3_5")
         ? { next, ready: true, note: `絞った言葉をベレネッツが確認済みです。${next?.label ?? "次の段階"}に進めます。` }

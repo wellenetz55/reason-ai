@@ -45,7 +45,7 @@ export function NextStepBar({ gate, meeting }: { gate: Gate; meeting?: { label: 
         ) : (
           <p className="serif text-[17px] mt-0.5">最終ステップ</p>
         )}
-        <p className={`text-[13px] mt-1 max-w-[40em] ${gate.byOperator || notReady ? "text-warm" : "text-ink-2"}`}>{notReady ? "次の段階の画面は準備中です。できあがりしだい、ここから進めるようになります。それまでは、この段階の見直しを進めてください。" : gate.note}</p>
+        <p className={`text-[13px] mt-1 max-w-[40em] ${gate.byOperator || notReady ? "text-warm" : "text-ink-2"}`}>{notReady ? "次の段階の画面は準備中です。できあがりしだい、ここから進めるようになります。それまでは、この段階の見直しを進めてください。" : gate.memberNote ? <><span data-admin-only>{gate.note}</span><span data-member-only>{gate.memberNote}</span></> : gate.note}</p>
       </div>
       {n && (
         notReady ? (
