@@ -75,6 +75,44 @@ export function parseJson<T>(text: string): T | null {
   try {
     return JSON.parse(m ? m[1] : text) as T;
   } catch {
-    return null;
+    return findJson(text) as T | null;
   }
+}
+
+/**
+ * そのままでは読めなかった返答から、JSONの部分を探す。
+ * 前置き・後書きに「[仮説] と書いた組は…」のような括弧があるとき、文の中で改行をそのまま書いてきたときに、下書き全体を捨てないため。
+ * 答えが1つに決まるときだけ返す。途中で切れた（括弧が閉じないまま終わる）・答えの形なのに読めない・答えの形が2つ以上ある（書式の例、書き直す前の案など）ときは、
+ * 一部や別の物を拾わずに null にする（「一部だけできた」「該当なし」と取り違えない）
+ */
+function findJson(text: string): unknown {
+  let found: unknown = null;
+  let none: unknown = null; // 「[]」（該当なし）だけが見つかったとき
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "{" && text[i] !== "[") continue;
+    let depth = 0, inText = false, piece = "", end = -1;
+    for (let k = i; k < text.length; k++) {
+      const c = text[k];
+      if (inText && c === "\\") { piece += c + (text[++k] ?? ""); continue; }
+      if (c === '"') inText = !inText;
+      // 文の中にそのまま書かれた改行・タブなどは、JSONの書き方に直す
+      piece += inText && c < " " ? JSON.stringify(c).slice(1, -1) : c;
+      if (inText) continue;
+      if (c === "{" || c === "[") depth++;
+      else if ((c === "}" || c === "]") && --depth === 0) { end = k; break; }
+    }
+    if (end < 0) return null;
+    let v: unknown;
+    try { v = JSON.parse(piece); } catch {
+      if (piece.includes("{")) return null; // 答えの形なのに壊れている
+      v = undefined; // ふつうの文の括弧
+    }
+    // 「[1]」のような注の番号は、答えとみなさない
+    if (Array.isArray(v) ? v.some((x) => x && typeof x === "object") : v && typeof v === "object") {
+      if (found) return null;
+      found = v;
+    } else if (Array.isArray(v) && v.length === 0) none = v;
+    i = end;
+  }
+  return found ?? none;
 }
