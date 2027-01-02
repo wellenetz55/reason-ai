@@ -60,11 +60,13 @@ export async function lastAiError(supabase: SupabaseClient, companyId: string, e
   if (msg === "review_read") return "御社の内容を読み込めなかったため、AIのレビューを始めていません。少し待ってから、もう一度お試しください。";
   if (msg === "review_save") return "AIのレビューは終わりましたが、結果を保存できませんでした。お手数ですが、少し待ってから、もう一度お試しください。";
   // 0件だった・読み込めなかったお知らせは、30分たったら出さない（そのあと自分で書き足しても、次にAIへ頼むまで残り続けないように）
-  if (msg === "read" || msg === "empty_rows" || msg === "empty" || msg === "no_text" || msg === "empty_review" || msg === "moved" || msg === "moved_pair" || msg === "gone") {
+  if (msg === "read" || msg === "empty_rows" || msg === "empty" || msg === "no_text" || msg === "empty_review" || msg === "moved" || msg === "moved_pair" || msg === "moved_litmus" || msg === "gone_litmus" || msg === "gone") {
     if (age > 30 * 60_000) return null;
     if (msg === "read") return "御社の内容を読み込めなかったため、AIに頼んでいません。少し待ってから、もう一度お試しください。";
     if (msg === "moved") return "下書きを待つあいだに、提供価値の文が別の画面で直されたため、下書きは入れていません。いまの文でよければ、もう一度お試しください。";
     if (msg === "moved_pair") return "下書きを待つあいだに、頼んだ組の提供価値か体験価値の文が別の画面で直されたため、下書きは入れていません。いまの文でよければ、もう一度お試しください。";
+    if (msg === "moved_litmus") return "仮判定を待つあいだに、頼んだ組の文（提供価値・体験価値・なぜなら）が別の画面で直されたため、仮判定は入れていません。いまの文でよければ、もう一度お試しください。";
+    if (msg === "gone_litmus") return "仮判定を待つあいだに、頼んだ組が別の画面で保留・却下になったため、仮判定は入れていません。";
     if (msg === "gone") return "下書きを待つあいだに、頼んだ組やブレーキが別の画面で外されたため（保留・却下を含みます）、下書きは入れていません。";
     if (msg === "empty_review") return "AIに頼みましたが、レビューの結果が返りませんでした。お手数ですが、もう一度お試しください。";
     if (msg === "no_text") return "登録した資料から文字を読み取れなかったため、下書きを作れませんでした（画像だけの資料や、開けないURLは読めません）。会社案内やWebサイトの文章を「テキストを貼る」に貼るか、文字を選べるPDFを上げてから、もう一度お試しください。";
@@ -152,6 +154,26 @@ export async function lastBatchNotice(supabase: SupabaseClient, companyId: strin
     left > 0 ? `今回AIに頼んだ${Number(p.asked) || left}${unit}のうち${left}${unit}には、下書きが入りませんでした。もう一度ボタンを押すか、御社の言葉で書いてください。` : "",
   ].join("");
   return text || null;
+}
+
+/**
+ * STEP 6 の「AIの仮判定」が、頼んだ組の一部に入らなかったことを1行で返す（全部に入ったときは、画面の「全○組に付いています」などで分かるので出さない）。2分たったら出さない。
+ * empty：いま仮判定が無い組の数（0なら、そのあと付いたので出さない）
+ */
+export async function lastLitmusNotice(supabase: SupabaseClient, companyId: string, userId: string, empty: number): Promise<string | null> {
+  if (empty === 0) return null;
+  const since = new Date(Date.now() - 2 * 60_000).toISOString();
+  const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", "litmus.draft").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const p = (data?.payload ?? {}) as { n?: unknown; moved?: unknown; left?: unknown; gone?: unknown };
+  const moved = Number(p.moved) || 0, left = Number(p.left) || 0, gone = Number(p.gone) || 0;
+  if (moved + left <= 0) return null;
+  return [
+    `AIが${Number(p.n) || 0}組に仮判定を付けました。`,
+    moved > 0 ? `待つあいだに文が別の画面で直された${moved}組には、入れていません。` : "",
+    gone > 0 ? `保留・却下になった${gone}組には、入れていません。` : "",
+    left > 0 ? `${left}組は、仮判定が付きませんでした。` : "",
+    "もう一度ボタンを押すと、残りの組をAIに頼めます。",
+  ].join("");
 }
 
 /**

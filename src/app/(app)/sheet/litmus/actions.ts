@@ -6,7 +6,7 @@ import { loadProfileContext } from "@/server/profile";
 import { aiGuard, noteReadFailure } from "@/server/aiGuard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MARKET_AXES, marketTotal, type AxisKey } from "@/lib/litmus";
-import { MAX, cut, oneLine } from "@/lib/limits";
+import { MAX, cut, nl, oneLine } from "@/lib/limits";
 import { sealCheck } from "@/server/seals";
 import { MARKS } from "@/lib/litmus";
 
@@ -20,12 +20,15 @@ const marketText = (r: Record<string, unknown> | null | undefined) => !r ? "" : 
 }).filter(Boolean).join("・");
 
 const BATCH = 8;
+const TEXTS = "id, value_raw, experience_value, experience_value_v1, because_phrase";
+/** AIに渡した組の文（提供価値・体験価値・なぜなら）を1つにしたもの。頼んだあとで直されたかを比べる */
+const textsOf = (r: { value_raw: string | null; experience_value: string | null; experience_value_v1: string | null; because_phrase: string | null }) => [r.value_raw, r.experience_value ?? r.experience_value_v1, r.because_phrase].map(nl).join("\u0001");
 
 /** まだAIの仮判定が無い組（BATCH 組ずつ）に、ニッチの2問と市場フィットの仮判定を付ける */
 export async function requestLitmusDrafts() {
   const { supabase, company, user } = await requireStage("litmus");
   const [{ data: rows, error: rowsErr }, { data: niche, error: nicheErr }, profile] = await Promise.all([
-    supabase.from("sheet_rows").select("id, value_raw, experience_value, experience_value_v1, because_phrase").eq("company_id", company.id).eq("status", "active").order("seq"),
+    supabase.from("sheet_rows").select(TEXTS).eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("litmus_niche").select("row_id, ai_note, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     loadProfileContext(supabase, company.id),
   ]);
@@ -38,7 +41,7 @@ export async function requestLitmusDrafts() {
   }
   const done = new Set((niche ?? []).filter((n) => n.ai_note).map((n) => n.row_id));
   const targets = (rows ?? []).filter((r) => r.value_raw && !done.has(r.id)).slice(0, BATCH)
-    .map((r) => ({ id: r.id, value: r.value_raw as string, experience: r.experience_value ?? r.experience_value_v1, because: r.because_phrase }));
+    .map((r) => ({ id: r.id, value: r.value_raw as string, experience: r.experience_value ?? r.experience_value_v1, because: r.because_phrase, sent: textsOf(r) }));
   if (!targets.length) { revalidatePath("/sheet/litmus"); return; }
   const drafts = await aiGuard(supabase, company.id, user.id, "litmus.draft", () => draftLitmus({ companyName: company.name, profile, rows: targets }));
   if (!drafts) { revalidatePath("/sheet/litmus"); return; }
@@ -46,10 +49,22 @@ export async function requestLitmusDrafts() {
   // AIの仮判定は別の列・別の行（scored_by=ai）に置く。お客様の答えは上書きしない。
   // お客様のロールは scored_by=ai の行を書けないので、ここだけサーバ側（会社の行であることは上で確かめ済み）
   const admin = createAdminClient();
-  let n = 0;
+  // 待つ間に別の画面で文が直された組には入れない（直す前の文への判定が残り、その組は「仮判定済み」になって頼み直せなくなるため）。
+  // 保留・却下になった組にも入れない。読み直せなかったときも入れない（一度入ると頼み直せないので、もう一度試してもらう）
+  const { data: nowRows, error: nowErr } = await supabase.from("sheet_rows").select(TEXTS).eq("company_id", company.id).eq("status", "active").in("id", [...ids]);
+  if (nowErr) {
+    console.error("litmus.draft reread", nowErr.code);
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "litmus.draft.error", payload: { msg: "save" } });
+    revalidatePath("/sheet/litmus");
+    return;
+  }
+  const nowBy = new Map((nowRows ?? []).map((r) => [r.id, textsOf(r)]));
+  const gone = new Set(targets.filter((t) => !nowBy.has(t.id)).map((t) => t.id));
+  const moved = new Set(targets.filter((t) => nowBy.has(t.id) && nowBy.get(t.id) !== t.sent).map((t) => t.id));
+  const saved = new Set<string>(); // AIが同じ組を2度返しても、1組と数える
   let matched = 0;
   for (const d of drafts) {
-    if (!ids.has(d.id)) continue;
+    if (!ids.has(d.id) || gone.has(d.id) || moved.has(d.id)) continue;
     matched++;
     // 市場の仮判定を先に保存する。保存できなかった組は数えず、2問の側（ai_note）も書かない（書くと「仮判定済み」になり、次に押しても頼み直されない）
     const marks = d.marks as Partial<Record<AxisKey, number>>;
@@ -61,10 +76,12 @@ export async function requestLitmusDrafts() {
     }
     const { error: nErr } = await admin.from("litmus_niche").upsert({ row_id: d.id, ai_q1: d.q1, ai_q2: d.q2, ai_note: d.note || "（判断の材料が足りません）" }, { onConflict: "row_id" });
     if (nErr) { console.error("litmus_niche.upsert(ai)", nErr.code); continue; }
-    n++;
+    saved.add(d.id);
   }
+  const n = saved.size;
   // 1組も保存できなかったときは、成功にせず知らせる（AIが返さなかったときと、保存に失敗したときを記録で分ける）
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: n ? "litmus.draft" : "litmus.draft.error", payload: n ? { n } : { msg: matched ? "save" : "AIが仮判定を返しませんでした" } });
+  const why = matched ? "save" : gone.size === targets.length ? "gone_litmus" : moved.size + gone.size === targets.length ? "moved_litmus" : "AIが仮判定を返しませんでした";
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: n ? "litmus.draft" : "litmus.draft.error", payload: n ? { n, asked: targets.length, moved: moved.size, gone: gone.size, left: targets.length - gone.size - moved.size - n } : { msg: why } });
   revalidatePath("/sheet/litmus");
 }
 

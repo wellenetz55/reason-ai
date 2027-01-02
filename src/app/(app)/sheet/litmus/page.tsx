@@ -12,7 +12,7 @@ import { requireCustomer } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
 import { MARKET_AXES, MARKS, nicheAnswered, marketScored, operatorScoreVisible } from "@/lib/litmus";
 import { requestLitmusDrafts } from "./actions";
-import { lastAiError } from "@/server/aiGuard";
+import { lastAiError, lastLitmusNotice } from "@/server/aiGuard";
 import { AiNotice } from "@/components/AiNotice";
 import { LoadFailed } from "@/components/LoadFailed";
 import { loadMeetingAfter } from "@/server/meetingNext";
@@ -23,7 +23,7 @@ import { sealOn, SEAL_LABEL } from "@/lib/seals";
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
 export default async function Page() {
-  const { supabase, company } = await requireCustomer();
+  const { supabase, company, user } = await requireCustomer();
   const stage = STAGES.find((x) => x.key === "litmus")!;
   if (!isStageOpen(stage, company.status)) return <ClosedStage stageKey="litmus" status={company.status} />;
   if (!(await isStep0Ready(supabase, company.id))) return <Step0Required stageKey="litmus" />;
@@ -48,6 +48,7 @@ export default async function Page() {
   const mlist = ((market ?? []) as unknown as Market[]).filter((m) => m.scored_by !== "operator" || operatorScoreVisible(company.status));
   const aiDone = new Set(nlist.filter((n) => n.ai_note).map((n) => n.row_id));
   const noAi = list.filter((r) => r.value_raw && !aiDone.has(r.id)).length;
+  const aiNotice = aiErr ? null : await lastLitmusNotice(supabase, company.id, user.id, noAi);
   const answered = new Set(nlist.filter((n) => nicheAnswered(n)).map((n) => n.row_id));
   const scored = new Set(mlist.filter((m) => m.scored_by === "customer" && marketScored(m)).map((m) => m.row_id));
   const doneRows = list.filter((r) => answered.has(r.id) && scored.has(r.id)).length;
@@ -80,6 +81,7 @@ export default async function Page() {
           <p>AIの仮判定は、まだ答えていない組の欄に下書きとして入ります。合っていればそのまま保存、違えば選び直して保存してください。決めるのは御社です。ベレネッツの評価は、確認セッション②で一緒に見ます。</p>
         </div>
         <AiNotice message={aiErr} />
+        {aiNotice && <p role="status" className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed max-w-[40em]">{aiNotice}</p>}
         {noAi === 0 && list.length > 0 && (
           <p className="mt-4 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] max-w-[44em]">
             <strong>全{list.length}組に、AIの仮判定が付いています。</strong>{list.length - doneRows > 0 ? `あとは下の組ごとに、AIの判定を見ながら選び直して保存してください（御社の判定が済んでいないのは${list.length - doneRows}組）。` : ""}
