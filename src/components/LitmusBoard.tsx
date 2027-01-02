@@ -6,7 +6,7 @@ import { GrowText } from "@/components/GrowText";
 import { RowDetails } from "@/components/RowDetails";
 import { MARK_LABEL, NICHE_QUESTIONS, MARKET_AXES, marketTotal, nicheAnswered, marketScored, type AxisKey } from "@/lib/litmus";
 
-export type LitmusRow = { id: string; seq: number; value_raw: string | null; experience: string | null; because: string | null; sealedNiche?: string | null; sealedMarket?: string | null };
+export type LitmusRow = { id: string; seq: number; value_raw: string | null; experience: string | null; because: string | null; /** AIの仮判定のあとで文が直された（仮判定は、直す前の文へのもの） */ edited?: boolean; sealedNiche?: string | null; sealedMarket?: string | null };
 export type Niche = { row_id: string; judged_by?: string | null; q1_pain_urgency: boolean | null; q2_actively_seeking: boolean | null; ai_q1: boolean | null; ai_q2: boolean | null; ai_note: string | null };
 export type Market = { row_id: string; scored_by: string; magnitude_text: string | null; zougenjofu: string | null } & Partial<Record<AxisKey, number | string | null>>;
 
@@ -50,7 +50,8 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                 <div className="mx-5 mt-4 rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-[13px] leading-relaxed">
                   <p className="text-[11px] font-semibold text-navy tracking-wide">AIの仮判定（たたき台）を下の欄に入れてあります</p>
                   <p className="mt-1">{n.ai_note}</p>
-                  <p className="text-[12px] text-ink-2 mt-1">合っていればそのまま、違うところは選び直して、それぞれ「保存」を押してください。保存するまでは御社の判定になりません。</p>
+                  {r.edited && <p className="text-[12px] text-warm mt-1">この仮判定のあとで、組の文（提供価値・体験価値・なぜなら）が変わっています。仮判定は変わる前の文へのものなので、いまの文に合うかを確かめてください。</p>}
+                  <p className="text-[12px] text-ink-2 mt-1">{r.edited ? "" : "合っていればそのまま、"}違うところは選び直して、それぞれ「保存」を押してください。保存するまでは御社の判定になりません。</p>
                 </div>
               )}
               <div className="px-5 py-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -73,7 +74,7 @@ export function LitmusBoard({ rows, niche, market }: { rows: LitmusRow[]; niche:
                       </fieldset>
                     );
                   })}
-                  {n?.ai_note && answered && marketScored(m) && <p className="text-[11px] text-ink-3">AIの見立て：{n.ai_note}</p>}
+                  {n?.ai_note && answered && marketScored(m) && <p className="text-[11px] text-ink-3">AIの見立て{r.edited ? "（変わる前の文へのもの）" : ""}：{n.ai_note}</p>}
                   {hold && <p className="text-[12px] text-ink-2">2問とも「いいえ」です。この組は保留候補として、確認セッション②でベレネッツと扱いを決めます。</p>}
                   {r.sealedNiche && answered && <SealReason optional label={`${r.sealedNiche}で封をした答えです。答えを変えるときは、`} />}
                   <button className="btn-primary" type="submit">2問を保存</button>

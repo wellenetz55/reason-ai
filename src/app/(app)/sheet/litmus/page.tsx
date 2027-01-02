@@ -19,6 +19,7 @@ import { loadMeetingAfter } from "@/server/meetingNext";
 import { MeetingNextBlock } from "@/components/MeetingNext";
 import { loadSeals } from "@/server/seals";
 import { sealOn, SEAL_LABEL } from "@/lib/seals";
+import { editedAfterLitmus } from "@/server/reviewedText";
 
 export const maxDuration = 300; // AIの下書き（資料・URLの読み込みを含む）が画面側の待ち時間より先に打ち切られないように
 
@@ -30,7 +31,7 @@ export default async function Page() {
   const [{ data: rows, error: rowsErr }, { data: niche, error: nErr }, { data: market, error: mErr }, ctx, fixed, meeting] = await Promise.all([
     supabase.from("sheet_rows").select("id, seq, value_raw, experience_value, experience_value_v1, because_phrase, created_at").eq("company_id", company.id).eq("status", "active").order("seq"),
     supabase.from("litmus_niche").select("row_id, judged_by, q1_pain_urgency, q2_actively_seeking, ai_q1, ai_q2, ai_note, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
-    supabase.from("litmus_market").select("row_id, scored_by, common_sense, investment, strength_asset, feasibility, beat_competitor, internal_passion, brand_purpose_fit, magnitude_text, magnitude_score, zougenjofu, total, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
+    supabase.from("litmus_market").select("row_id, scored_by, scored_at, common_sense, investment, strength_asset, feasibility, beat_competitor, internal_passion, brand_purpose_fit, magnitude_text, magnitude_score, zougenjofu, total, sheet_rows!inner(company_id)").eq("sheet_rows.company_id", company.id),
     loadGateCtx(supabase, company.id, company.status),
     loadFixedText("round2_litmus_intro"),
     loadMeetingAfter(supabase, company.id, "litmus"),
@@ -42,10 +43,12 @@ export default async function Page() {
   const seals = await loadSeals(supabase, company.id);
   // 封（確認セッション②）：封の時点であった組の点数は、理由を書いたときだけ直せる
   const sealLabel = (column: string, at: string) => { const x = sealOn(seals, column, at); return x ? SEAL_LABEL[x.session] : null; };
-  const list = (rows ?? []).map((r) => ({ id: r.id, seq: r.seq, value_raw: r.value_raw, experience: r.experience_value ?? r.experience_value_v1, because: r.because_phrase, sealedNiche: sealLabel("litmus_niche.answer", r.created_at), sealedMarket: sealLabel("litmus_market.score", r.created_at) }));
+  const list = (rows ?? []).map((r) => ({ id: r.id, seq: r.seq, value_raw: r.value_raw, experience: r.experience_value ?? r.experience_value_v1, polished: r.experience_value != null, because: r.because_phrase, sealedNiche: sealLabel("litmus_niche.answer", r.created_at), sealedMarket: sealLabel("litmus_market.score", r.created_at) }));
   const nlist = (niche ?? []) as unknown as Niche[];
   // ベレネッツの点数は、閲覧モードでも、お客様に見える時期（確認セッション②のあと）だけ出す
   const mlist = ((market ?? []) as unknown as Market[]).filter((m) => m.scored_by !== "operator" || operatorScoreVisible(company.status));
+  // AIの仮判定のあとで文が直された組（仮判定は、直す前の文へのもの）
+  const edited = await editedAfterLitmus(supabase, list, new Map((market ?? []).filter((m) => m.scored_by === "ai" && m.scored_at).map((m) => [m.row_id as string, m.scored_at as string])));
   const aiDone = new Set(nlist.filter((n) => n.ai_note).map((n) => n.row_id));
   const noAi = list.filter((r) => r.value_raw && !aiDone.has(r.id)).length;
   const aiNotice = aiErr ? null : await lastLitmusNotice(supabase, company.id, user.id, noAi);
@@ -96,7 +99,7 @@ export default async function Page() {
       </section>
 
       <section className="mt-10 max-w-[1100px]">
-        <LitmusBoard rows={list} niche={nlist} market={mlist} />
+        <LitmusBoard rows={list.map((r) => ({ ...r, edited: edited.has(r.id) }))} niche={nlist} market={mlist} />
       </section>
 
       {/* ベレネッツがすでに次の段階を開いているときは、面談を待つ案内を出さない（下の「次へ」と食い違うため） */}

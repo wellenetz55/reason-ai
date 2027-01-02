@@ -34,3 +34,28 @@ export async function editedAfterReview(supabase: SupabaseClient, rows: RowIn[],
   }
   return out;
 }
+
+/**
+ * STEP 6：AIの仮判定のあとで、AIが見た文（提供価値・体験価値・なぜなら）が直された組の id を返す。見方は editedAfterReview と同じ。
+ * 仮判定は組に1度だけ付くので、文を直しても前の文への判定が残る。画面で、そうと分かるように出すため。
+ * judgedAt：組の id → 仮判定の時刻。読めなかったときは空（これまでどおりの表示）。
+ */
+export async function editedAfterLitmus(supabase: SupabaseClient, rows: { id: string; value_raw: string | null; experience: string | null; /** STEP 5 の体験価値が入っているか（画面とAIには、STEP 1 の文ではなくそちらが使われる） */ polished: boolean; because: string | null }[], judgedAt: Map<string, string>): Promise<Set<string>> {
+  const out = new Set<string>();
+  const list = rows.filter((r) => judgedAt.has(r.id));
+  if (!list.length) return out;
+  const COLS = { value_raw: ["value_raw"], experience: ["experience_value_v1", EXPERIENCE_BY_AI, "experience_value"], because: ["because_phrase"] } as const;
+  const since = list.map((r) => judgedAt.get(r.id)!).sort()[0];
+  const { data, error } = await supabase.from("sheet_row_reviews").select("row_id, column_key, before_text, after_text, created_at")
+    .in("row_id", list.map((r) => r.id)).eq("action", "fix").in("column_key", Object.values(COLS).flat()).gt("created_at", since).order("created_at").limit(2000);
+  if (error) console.error("editedAfterLitmus", error.code);
+  const norm = (s: string | null | undefined) => nl(s ?? "").trim();
+  for (const r of list) {
+    const at = new Date(judgedAt.get(r.id)!).getTime();
+    for (const k of ["value_raw", "experience", "because"] as const) {
+      const first = (data ?? []).find((v) => v.row_id === r.id && (COLS[k] as readonly string[]).includes(v.column_key) && !(r.polished && v.column_key === EXPERIENCE_BY_AI && norm(v.after_text) !== norm(r.experience)) && new Date(v.created_at).getTime() > at);
+      if (first && norm(first.before_text) !== norm(r[k])) out.add(r.id);
+    }
+  }
+  return out;
+}
