@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { loginErrorUrl } from "@/lib/loginErrors";
+import { loginErrorUrl, type LoginErrorCode } from "@/lib/loginErrors";
 
-const FAIL = (origin: string, detail?: string) => {
+const FAIL = (origin: string, detail?: string, code: LoginErrorCode = "expired") => {
   if (detail) console.warn("[auth/callback]", detail);
   // 303：サインイン画面をふつうに開かせる。既定の 307 だと、ボタンを押した送信（POST）のままサインイン画面が開き、読み込み直すと「フォームを再送信しますか」と出る
-  return NextResponse.redirect(`${origin}${loginErrorUrl("expired")}`, { status: 303 });
+  return NextResponse.redirect(`${origin}${loginErrorUrl(code)}`, { status: 303 });
 };
 
 /**
@@ -50,5 +50,8 @@ export async function POST(request: Request) {
   if (!tokenHash) return FAIL(origin);
   const supabase = await createClient();
   const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: type as "magiclink" });
-  return error ? FAIL(origin, error.message) : NextResponse.redirect(`${origin}/`, { status: 303 });
+  if (!error) return NextResponse.redirect(`${origin}/`, { status: 303 });
+  // 通信の不調（つながらない・5xx）や混雑（429）では、リンクはまだ使われていないことが多い。「使えないリンク」と言わず、もう一度開いてもらう
+  const temporary = !error.status || error.status >= 500 || error.status === 429;
+  return FAIL(origin, error.message, temporary ? "retry" : "expired");
 }

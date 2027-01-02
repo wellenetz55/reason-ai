@@ -22,7 +22,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const error = code && Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code as LoginErrorCode] : null;
   // この端末でもうサインインしている人（使ったあとのリンクや /login のブックマークを開いた人）には、画面の開き方を知らせる。
   // 自動では送らない（アカウントの設定が無い・使えない人が、ホームとこの画面を行き来し続けないように）
-  const usable = !sent && (code === null || code === "expired");
+  const usable = !sent && (code === null || code === "expired" || code === "retry");
   const { data: { user } } = usable ? await (await createClient()).auth.getUser() : { data: { user: null } };
   const sentTo = sent ? (await cookies()).get(SENT_TO_COOKIE)?.value ?? null : null; // 入力したアドレス（打ち間違いに気づけるように）
   const t = typeof sp?.t === "string" ? Number(sp.t) : NaN;
@@ -44,7 +44,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     <form action={sendMagicLink} className="space-y-5">
       {user && (
         <div role="status" className="rounded-[var(--radius)] border border-navy/30 bg-navy-soft px-4 py-3 text-[13px] text-ink leading-relaxed">
-          <p className="break-words">{code === "expired" ? "開いたリンクは使えませんでした。" : ""}このブラウザでは、すでに{user.email ? <strong>{user.email}</strong> : "サインイン"}{user.email ? " でサインインしています" : "しています"}。メールのリンクを使わなくても、下から開けます。</p>
+          <p className="break-words">{code === "expired" ? "開いたリンクは使えませんでした。" : code === "retry" ? "通信が混み合っていて、開いたリンクでのサインインは完了していません（別のアドレスで入り直すときは、1分ほど待ってから、リンクをもう一度開いてください）。" : ""}このブラウザでは、すでに{user.email ? <strong>{user.email}</strong> : "サインイン"}{user.email ? " でサインインしています" : "しています"}。メールのリンクを使わなくても、下から開けます。</p>
           <Link href="/" className="inline-block mt-2 font-semibold text-navy underline underline-offset-4">選ばれる理由AI を開く →</Link>
         </div>
       )}
