@@ -38,7 +38,8 @@ export function IntakeFiles({ companyId, initial, meetingId }: { companyId: stri
       try {
         const prep = await prepareIntakeFile({ companyId, name: f.name, size: f.size, meetingId });
         if (!prep.ok) { notes.push(prep.error); continue; }
-        const { error } = await createClient().storage.from("company-docs").uploadToSignedUrl(prep.path, prep.token, f, { contentType: contentTypeOf(f) });
+        // 送る形式はファイル自身の type で決まる（contentType の指定は、ファイルをそのまま渡すと使われない）。付け直さないと、.md・.vtt・.srt・.csv が保管場所に断られる
+        const { error } = await createClient().storage.from("company-docs").uploadToSignedUrl(prep.path, prep.token, new File([f], f.name, { type: contentTypeOf(f) }), { contentType: contentTypeOf(f) });
         if (error) {
           const m = error.message ?? "";
           notes.push(/mime|type/i.test(m) ? `${f.name}：この形式は保管場所の設定でまだ受け付けていません（${contentTypeOf(f)}）` : /size|large/i.test(m) ? `${f.name}：大きすぎます（25MBまで）` : `${f.name}：送れませんでした（${m || "通信エラー"}）。もう一度お試しください`);
