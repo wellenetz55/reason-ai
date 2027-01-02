@@ -213,7 +213,7 @@ export function DiagnosisView({ company, d, preview = false, kickoff, applyFaile
 
       {/* 帯1の締め：放っておくとどうなるか（面談で出た具体的な場面。ベレネッツが書く／AIの下書き） */}
       <div className="mt-10 max-w-[42em] pl-4 border-l-2 border-warm">
-        <p className="text-sm"><span className="font-semibold">ここを放っておくと、</span>{d.risk_line?.trim() || "御社は「比べられたら負ける会社」のままです。選ばれる時は値引きと相見積もりで選ばれ、選ばれない時は理由を教えてもらえません。"}</p>
+        <p className="text-sm"><span className="font-semibold">ここを放っておくと、</span>{d.risk_line?.trim().replace(/^ここを放っておくと[、,\s]*/, "") || "御社は「比べられたら負ける会社」のままです。選ばれる時は値引きと相見積もりで選ばれ、選ばれない時は理由を教えてもらえません。"}</p>
         {showApply && <p className="text-[12px] text-ink-3 mt-2">費用とお申し込みは、このページのいちばん下にあります。</p>}
       </div>
 
