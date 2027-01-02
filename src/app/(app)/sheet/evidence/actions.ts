@@ -41,7 +41,7 @@ export async function addEvidence(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("evidence");
   const rowId = String(formData.get("row_id") ?? "");
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残る）
-  if (!(await ownRow(supabase, company.id, rowId))) { back(); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
+  if (!(await ownRow(supabase, company.id, rowId))) { back(); return { ok: false, error: "この組は、別の画面で保留・却下になったか、いまの内容を確かめられなかったため、まだ足していません。画面を確かめてから、もう一度お試しください。" }; }
   const content = cut(String(formData.get("content") ?? "").trim(), 2000);
   const kind = String(formData.get("kind") ?? "");
   if (!content || !KIND_SET.has(kind)) { back(); return { ok: false, error: "証拠の内容を入力してください（空白だけでは足せません）。" }; }
@@ -81,7 +81,8 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
   let lowered = false; // 取り下げで「事実」の印が「要確認」に戻ったか
   // 早く戻るときも画面を描き直す（描き直さないと、押したボタンの「少々お待ちください…」が1分残り、別のタブで先に見送った候補も消えない）
   if (!UUID.test(id)) return failed(CHANGED);
-  const { data: ev } = await supabase.from("evidences").select("id, row_id, status, claim_ref, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  const { data: ev, error: evErr } = await supabase.from("evidences").select("id, row_id, status, claim_ref, created_at, sheet_rows!inner(company_id)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  if (evErr) { console.error("evidence.resolve read", evErr.code); return failed(NOT_SAVED); } // 読めなかっただけのときに「別の画面で変わっていた」と言わない
   if (!ev) return failed(CHANGED);
   // 画面で見ていた状態と違う（候補を別の画面で先に採用した）ときは、古い画面の「見送る」で採用済みの証拠を消さない
   if (String(formData.get("seen") ?? "") !== ev.status) return failed(CHANGED);

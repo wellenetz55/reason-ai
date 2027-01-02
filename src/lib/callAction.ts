@@ -14,7 +14,9 @@ const LOST = "通信が途切れたか、処理が途中で止まったため、
  */
 export async function callAction<T extends { ok: boolean; error?: string }>(run: () => Promise<T>): Promise<T | { ok: false; error: string }> {
   try {
-    return await run();
+    const r = await run();
+    if (r && !r.ok) endBusy(); // できなかったときは画面が描き直されないこともあるので、送信中の表示をここで戻す
+    return r;
   } catch (e) {
     unstable_rethrow(e);
     console.error("callAction", e);

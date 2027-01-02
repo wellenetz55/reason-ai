@@ -88,7 +88,9 @@ async function doReviewRow(formData: FormData): Promise<ReviewResult> {
   const after = cut(String(formData.get("after") || "").trim(), MAX.value);
   const afterExp = formData.has("after_experience") ? cut(String(formData.get("after_experience") || "").trim(), MAX.value) : null;
   const dwell = Number(formData.get("dwell_ms") || 0);
-  const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, target_tag, created_at").eq("id", rowId).eq("company_id", company.id).single();
+  const { data: row, error: readErr } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, target_tag, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  // 読めなかっただけのときに「見つかりませんでした」と言わない。画面も描き直さない（描き直しでも読めないと、書きかけの欄ごと消えるため）
+  if (readErr) { console.error("diverge.review read", readErr.code); return { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" }; }
   if (!row) { revalidatePath("/sheet/diverge"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
   // 提供価値を空にして「直して確定」を押したときは何もしない（AIの下書きが承認なしで御社の行になってしまうため）
   if (action === "fix" && !after) { revalidatePath("/sheet/diverge"); return { ok: false, error: "「御社は」を空にはできません。" }; }
@@ -150,7 +152,7 @@ async function doReviewRow(formData: FormData): Promise<ReviewResult> {
   if (action !== "hold") update.created_by = "customer";
   // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す
   const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update(update).eq("id", rowId).select("id");
-  if (saveErr || !saved?.length) { revalidatePath("/sheet/diverge"); return { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" }; }
+  if (saveErr || !saved?.length) return { ok: false, error: "保存できませんでした。少し待って、もう一度お試しください。" };
   if (recordSeal) await recordSeal();
   // 保留・却下から STEP 1 で戻した組は、STEP 2 のレビューでも「未決」に戻す（決めたまま操作ボタンが出ない行を作らない）
   if (update.status === "active" && (row.status === "held" || row.status === "dropped")) {

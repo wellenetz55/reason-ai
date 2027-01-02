@@ -142,11 +142,12 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
   if (isMember(profile)) return fail("決定・保留・却下は担当者が行います。"); // 決定・却下・保留・戻すは担当者だけ
   const rowId = String(formData.get("row_id"));
   const action = String(formData.get("action")); // accept | keep | hold | drop
-  const { data: row } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, created_at, created_by, target_tag").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row, error: rowErr } = await supabase.from("sheet_rows").select("id, value_raw, experience_value_v1, experience_value, status, created_at, created_by, target_tag").eq("id", rowId).eq("company_id", company.id).maybeSingle();
   const { data: d0, error: d0Err } = await supabase.from("row_diagnoses").select("*").eq("row_id", rowId).maybeSingle();
-  if (!row) return fail(NOT_FOUND);
+  if (!row && !rowErr) return fail(NOT_FOUND);
+  // 組を読めなかっただけのときは「見つかりません」と言わない。画面も描き直さない（描き直しでも読めないと、書きかけの欄ごと消えるため）
   // レビューの記録を読めなかったときは進めない（記録が無い組として扱い、AIの案や、別の画面で先に決めた内容を上書きしてしまうため）
-  if (d0Err) { console.error("vague_check.resolve read", d0Err.code); return fail(NOT_SAVED); }
+  if (rowErr || !row || d0Err) { console.error("vague_check.resolve read", rowErr?.code, d0Err?.code); return { ok: false, error: NOT_SAVED }; }
   // 別の画面で先に決めた・保留・却下した組を、古い画面のボタンで上書きしない（決め直すときは「もう一度見直す」「戻す」から）
   if (row.status !== "active" || (d0 as { resolved?: string | null } | null)?.resolved != null) return { ...fail("この組は、別の画面で先に決められていたため、保存していません。いま出ている内容を確かめてください。"), moved: true };
   // 「一部自社で直す」で提供価値の欄を空（空白だけ）にして送られたときは、何も変えない。
@@ -192,7 +193,7 @@ async function doResolveDiagnosis(formData: FormData): Promise<Result> {
     const expChanged = afterExp !== cut(nl(row.experience_value_v1).trim(), MAX.value); // 保存済みの側も、入力と同じ形（前後の空白なし・上限の長さ）にそろえて比べる
     // 文を保存できなかったとき（失敗、または1行も変わらなかった）は、決定にしない（元の文のまま「決めた組」へ移り、書いた文が消えるため）
     const { data: saved, error: saveErr } = await supabase.from("sheet_rows").update({ value_raw: after, experience_value_v1: afterExp || null, ...(expChanged ? { experience_value: afterExp || null } : {}), created_by: "customer" }).eq("id", rowId).select("id");
-    if (saveErr || !saved?.length) return fail(NOT_SAVED);
+    if (saveErr || !saved?.length) return { ok: false, error: NOT_SAVED };
     await recordSeal(); // 封の変更の記録は、保存できたあとに書く
     // 御社が見て決めた組なので、「仮説（体験価値はAI下書き）」の印は外す（20組の数え方。SQL 0050）
     await supabase.from("sheet_rows").update({ target_tag: null }).eq("id", rowId).eq("target_tag", "仮説（体験価値はAI下書き）");
@@ -308,7 +309,8 @@ export async function reopenDiagnosis(formData: FormData): Promise<Result> {
   const { supabase, company, user, profile } = await requireStage("merge");
   if (isMember(profile)) return failed("決めた組・却下した組を戻す操作は、担当者が行います。"); // 決定・却下・保留・戻すは担当者だけ
   const rowId = String(formData.get("row_id"));
-  const { data: row } = await supabase.from("sheet_rows").select("id, status, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row, error: rowErr } = await supabase.from("sheet_rows").select("id, status, created_at").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  if (rowErr) { console.error("vague_check.reopen read", rowErr.code); return { ok: false, error: NOT_SAVED }; } // 読めなかっただけのときに「見つかりませんでした」と言わない
   if (!row) return failed(NOT_FOUND);
   // 封の時点で外していた・保留だった組は戻せない（封をした状態を変えることになる）
   if (row.status !== "active" && (await isSealed(supabase, company.id, "sheet_rows.status", row.created_at))) return failed("確認セッション①で封をした時点で外していた組は、戻せません。");

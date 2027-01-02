@@ -90,6 +90,8 @@ export async function requestBrakeDrafts() {
 /** now：「直す」を開いているあいだに内容が変わっていて保存しなかったとき、いま保存されている内容。moved：編集欄ごと一覧から消えるとき */
 type Result = { ok: boolean; error?: string; now?: { words: string; source: string; tag: string }; moved?: boolean };
 const SAVE_FAILED = "保存できませんでした。少し待って、もう一度お試しください。";
+/** 読み書きに失敗したとき：「見つかりません」と言わない。画面は描き直さない（描き直しでも読めないと、書きかけの欄ごと消えるため） */
+const NOT_SAVED: Result = { ok: false, error: SAVE_FAILED };
 const ROW_GONE = "このブレーキの組は、別の画面で先に保留か却下になっていたため、何も変えていません。組は、STEP 1 の一覧に残っています。";
 /** ブレーキと一緒に読んだ組（sheet_rows）が、いま使っている組か */
 const rowLive = (r: unknown) => (r as { status?: string } | null)?.status === "active";
@@ -103,7 +105,8 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
   const action = String(formData.get("action")); // fix | approve | drop | restore
   // メンバーは承認・外す・戻すができない（直すだけ。直したブレーキは担当者の承認待ち）
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/brakes"); return { ok: false, error: "承認・外す・戻すは担当者が行います。" }; }
-  const { data: b } = await supabase.from("brakes").select("id, row_id, customer_words, source_tag, evidence_tag, status, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  const { data: b, error: readErr } = await supabase.from("brakes").select("id, row_id, customer_words, source_tag, evidence_tag, status, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
+  if (readErr) { console.error("brakes.save read", readErr.code); return NOT_SAVED; }
   if (!b) { revalidatePath("/sheet/brakes"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; } // 早く戻るときも画面を描き直す（送信中の表示が残らないように）
   // 組が別の画面で保留・却下になっていたら、変えずに知らせる（変えても一覧に出ず、できたのか分からないまま消えるため）
   if (!rowLive(b.sheet_rows)) { revalidatePath("/sheet/brakes"); return { ok: false, moved: true, error: ROW_GONE }; }
@@ -169,7 +172,7 @@ async function doSaveBrake(formData: FormData): Promise<Result> {
   } else { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }
   // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。「直す」の編集欄は閉じず、書いた文を残す。見直しの記録も残さない
   const { data: saved, error: saveErr } = await supabase.from("brakes").update(patch).eq("id", id).select("id");
-  if (saveErr || !saved?.length) { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }
+  if (saveErr || !saved?.length) return NOT_SAVED;
   if (recordSeal) await recordSeal();
   if (action !== "restore") {
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "brake_words", action: action === "drop" ? "hold" : action, before_text: b.customer_words, after_text: action === "fix" ? patch.customer_words : b.customer_words, reviewer_id: user.id });
@@ -189,12 +192,13 @@ export async function addBrake(formData: FormData): Promise<Result> {
   const source = String(formData.get("source") || "own");
   const tag = String(formData.get("tag") || "hypothesis");
   if (!KINDS.has(kind) || !words) { revalidatePath("/sheet/brakes"); return { ok: false, error: "お客様の心の声を入力してください（空白だけでは保存できません）。" }; } // 空白だけ（画面側の入力チェックで先に止まる）。早く戻るときも画面を描き直す
-  const { data: row } = await supabase.from("sheet_rows").select("id, status").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row, error: rowErr } = await supabase.from("sheet_rows").select("id, status").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  if (rowErr) { console.error("brakes.add read", rowErr.code); return NOT_SAVED; }
   if (!row) { revalidatePath("/sheet/brakes"); return { ok: false, error: "この組が見つかりませんでした。画面を読み込み直してください。" }; }
   if (!rowLive(row)) { revalidatePath("/sheet/brakes"); return { ok: false, moved: true, error: ROW_GONE }; }
   const { error: addErr } = await supabase.from("brakes").insert({ row_id: rowId, kind, customer_words: words, source_tag: SOURCES.has(source) ? source : "own", evidence_tag: TAGS.includes(tag) ? tag : "hypothesis", created_by: "customer", status: "active", approved_at: isMember(profile) ? null : new Date().toISOString() }); // メンバーが足したブレーキは担当者の承認待ち
   // 足せなかったときは、できたことにしない（入力欄を閉じず、書いた文を残す）
-  if (addErr) { revalidatePath("/sheet/brakes"); return { ok: false, error: SAVE_FAILED }; }
+  if (addErr) return NOT_SAVED;
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "brakes.add", payload: { kind } });
   revalidatePath("/sheet/brakes");
   return { ok: true };

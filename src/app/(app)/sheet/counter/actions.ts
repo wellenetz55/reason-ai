@@ -164,7 +164,7 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
   // メンバーは承認・承認を外すができない（直すだけ。直した答えは担当者の承認待ち）
   if (isMember(profile) && action !== "fix") { revalidatePath("/sheet/counter"); return { ok: false, error: "承認・承認を外すは担当者が行います。" }; }
   const { data: b, error: readErr } = await supabase.from("brakes").select("id, row_id, status, customer_words, counter_message, because, because_tag, counter_by, counter_approved_at, counter_history, created_at, sheet_rows!inner(company_id, status)").eq("id", id).eq("sheet_rows.company_id", company.id).maybeSingle();
-  if (readErr) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; } // 読めなかっただけのときに「見つかりませんでした」と言わない
+  if (readErr) return { ok: false, error: SAVE_FAILED }; // 読めなかっただけのときに「見つかりませんでした」と言わない。読み書きに失敗したときは画面も描き直さない（描き直しでも読めないと、書きかけの欄ごと消えるため）
   if (!b) { revalidatePath("/sheet/counter"); return { ok: false, error: "このブレーキが見つかりませんでした。画面を読み込み直してください。" }; }
   // 別の画面で外されたブレーキ・使う組から外れた組の答えは、保存しても一覧に出ない。黙って消えたように見せず、知らせる
   if (b.status !== "active" || (b.sheet_rows as unknown as { status: string }).status !== "active") { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: `このブレーキか組が、別の画面で先に外されていたため、${action === "fix" ? "答えは保存していません" : action === "approve" ? "承認していません" : "承認はそのままです"}。` }; }
@@ -203,7 +203,7 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
     const history = changed ? [...((b.counter_history as string[] | null) ?? []), encodeCounter({ c: b.counter_message as string, b: (b.because as string | null) ?? null, t: (b.because_tag as string | null) ?? null, a: (b.counter_by as string | null) ?? null })].slice(-5) : undefined;
     // 保存できなかったとき（失敗、または1行も変わらなかった）は、できたことにしない。編集欄は閉じず、書いた文を残す。見直しの記録も残さない
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_message: counter, because: because || null, because_tag: savedTag, counter_by: "customer", counter_approved_at: isMember(profile) ? null : new Date().toISOString(), ...(history ? { counter_history: history } : {}) }).eq("id", id).select("id");
-    if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
+    if (saveErr || !saved?.length) return { ok: false, error: SAVE_FAILED };
     await seal.record(); // 封の変更の記録は、保存できたあとに書く
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "fix", before_text: b.counter_message, after_text: counter, reviewer_id: user.id });
   } else if (action === "approve") {
@@ -214,13 +214,13 @@ async function doSaveCounter(formData: FormData): Promise<Result> {
     if (nl(String(formData.get("shown") ?? "")) !== nl(b.counter_message) || becMoved || tagMoved) { revalidatePath("/sheet/counter"); return { ok: false, error: "この答え（「なぜなら」と根拠の印を含みます）は、別の画面で先に変わっていたため、承認していません。いま出ている答えを確かめて、まだ承認していないときは、もう一度「このままでよい」を押してください。" }; }
     // 保存できなかったとき（失敗、または1行も変わらなかった）は、承認したことにしない。見直しの記録・操作の記録も残さない
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_approved_at: new Date().toISOString() }).eq("id", id).select("id");
-    if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
+    if (saveErr || !saved?.length) return { ok: false, error: SAVE_FAILED };
     await supabase.from("sheet_row_reviews").insert({ row_id: b.row_id, column_key: "counter_message", action: "approve", before_text: b.counter_message, after_text: b.counter_message, reviewer_id: user.id });
   } else if (action === "reopen") {
     // 封をした答えは「承認を外す」で封の外に出さない（外すと理由なしで書き換えられるようになるため）
     if (await isSealed(supabase, company.id, "brakes.counter_message", b.created_at, sealTag(b))) { revalidatePath("/sheet/counter"); return { ok: false, error: "確認セッションで封をした答えは、承認を外せません。" }; }
     const { data: saved, error: saveErr } = await supabase.from("brakes").update({ counter_approved_at: null }).eq("id", id).select("id");
-    if (saveErr || !saved?.length) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
+    if (saveErr || !saved?.length) return { ok: false, error: SAVE_FAILED };
   } else return { ok: false };
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "counter.save", payload: { action } });
   revalidatePath("/sheet/counter");

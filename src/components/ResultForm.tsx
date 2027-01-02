@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { callAction, endBusy } from "@/lib/callAction";
+import { callAction } from "@/lib/callAction";
 
 // いま知らせている文。押したボタンや組そのものは、画面の描き直しで一覧から消えることがあるので、フォームの外（画面の下）に出す
 let current: string | null = null;
@@ -41,7 +41,6 @@ export function ResultForm({ action, className, adminOnly = false, done, busyTim
       set(null);
       const from = window.location.pathname;
       const res = await callAction(() => action(fd));
-      if (res && !res.ok) endBusy(); // できなかったときは画面が描き直されないこともあるので、送信中の表示をここで戻す
       // 待つ間に別の画面へ移っていたら、前の画面の知らせは出さない
       if (!res || window.location.pathname !== from) return;
       if (!res.ok) { if (res.error) set(res.error); } else { const text = ("done" in res && res.done) || done; if (text) showDoneNotice(text); }
