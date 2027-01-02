@@ -1,6 +1,5 @@
 import { requireCustomer } from "@/lib/session";
-import { answerHomework } from "./actions";
-import { KeepForm } from "@/components/KeepForm";
+import { HomeworkForm } from "@/components/HomeworkForm";
 import { OnceNote } from "@/components/OnceNote";
 import { LoadFailedNote } from "@/components/LoadFailed";
 import { ClearQuery } from "@/components/ClearQuery";
@@ -42,7 +41,7 @@ export default async function HomeworkPage({ searchParams }: PageProps<"/homewor
             {h.why && <p className="text-sm text-ink-2 mt-1">効く場所：{h.why}</p>}
             {h.ask_whom_hint && <p className="text-sm text-ink-2 mt-1">まず{h.ask_whom_hint}に聞いてください。</p>}
             {closed ? <p className="mt-3 text-[13px] text-ink-3">編集できる期間が終わったため、回答はできません。</p> : (
-            <KeepForm action={answerHomework} className="mt-4 space-y-3 max-w-[40em]">
+            <HomeworkForm title={h.title}>
               <input type="hidden" name="id" value={h.id} />
               {(h.answer || h.pass_reason) && <p className="text-[12px] text-ink-3">ベレネッツからもう一度お願いしている宿題です。前回の回答を残してあります。書き足してください。</p>}
               <textarea name="answer" rows={3} required maxLength={3000} defaultValue={h.answer ?? h.pass_reason ?? ""} placeholder="回答（パスする場合は理由）。3000字まで" className="w-full border-b hairline py-2 text-sm" />
@@ -51,7 +50,7 @@ export default async function HomeworkPage({ searchParams }: PageProps<"/homewor
                 <button className="btn-primary" name="mode" value="answer" type="submit">回答する</button>
                 <button className="btn-text" name="mode" value="pass" type="submit">今回はパス（理由を回答欄に）</button>
               </div>
-            </KeepForm>
+            </HomeworkForm>
             )}
           </li>
         ))}
