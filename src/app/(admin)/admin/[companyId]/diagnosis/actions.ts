@@ -2,13 +2,13 @@
 import { stripHonorific } from "@/lib/personName";
 import { listAllUsers } from "@/server/users";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { cut } from "@/lib/limits";
 import { oneMonthLaterJst } from "@/lib/applyBy";
 import { unpublishIfDiagnosed } from "@/server/unpublish";
 import type { DiagnosisSaved } from "@/components/DiagnosisForm";
+import type { KeepResult } from "@/components/KeepForm";
 
 const jst = (local: string) => (local ? new Date(`${local}:00+09:00`).toISOString() : null);
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -94,55 +94,60 @@ export async function saveDiagnosis(formData: FormData): Promise<DiagnosisSaved>
   return { ok: true, base: savedAt };
 }
 
-const NOT_SAVED = "担当者として登録できませんでした。招待メールは送っていません。少し待って、メールアドレスを入れ直して、同じボタンをもう一度押してください";
+const NOT_SAVED = "担当者として登録できませんでした。招待メールは送っていません。少し待って、同じボタンをもう一度押してください";
 
-/** 担当者を招待（アカウント作成＋マジックリンク送付）して、診断結果を公開する */
-export async function publishDiagnosis(formData: FormData) {
+/** 担当者を招待（アカウント作成＋マジックリンク送付）して、診断結果を公開する。結果は別の画面へ送らずに返す（送ると画面が作り直され、上の「結果を書く」の書きかけが消えるため） */
+export async function publishDiagnosis(formData: FormData): Promise<KeepResult> {
   const { supabase } = await requireOperator();
   const companyId = s(formData, "company_id");
   const email = s(formData, "email").toLowerCase();
   const name = stripHonorific(s(formData, "display_name")); // 「様」はアプリが付ける
   const admin = createAdminClient();
-  const back = (msg: string) => redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent(msg)}`);
+  const back = (error: string): KeepResult => ({ ok: false, error });
   const { data: co } = await supabase.from("companies").select("status").eq("id", companyId).single();
   // 公開・招待は、適合の判定が「適合」のときだけ（判定が変わったのに ◎適合 の結果を出し続けないため）
   const gate = await (await import("@/server/intake")).inviteGate(companyId, co?.status ?? "diagnosed");
-  if (!gate.ok) back(gate.reason);
+  if (!gate.ok) return back(gate.reason);
   const { count: memberCount, error: ce } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("company_id", companyId);
   // 人数を読めないまま進むと、2人目以降を主担当にしてしまう
-  if (ce) back("いまの担当者を読み込めませんでした。招待メールは送っていません。少し待って、（招待する場合はメールアドレスを入れ直して）同じボタンをもう一度押してください");
-  if (!email && !memberCount) back("お客様の担当者がまだいません。担当者のメールアドレスを入れてください");
+  if (ce) return back("いまの担当者を読み込めませんでした。招待メールは送っていません。少し待って、同じボタンをもう一度押してください");
+  if (!email && !memberCount) return back("お客様の担当者がまだいません。担当者のメールアドレスを入れてください");
   if (email) {
     const { data: list, failed } = await listAllUsers(admin);
     // 一覧を読み切れないまま進むと、登録済みの人（別の会社の人を含む）を「新しい人」として登録し直してしまう
-    if (failed) back(NOT_SAVED);
+    if (failed) return back(NOT_SAVED);
     const existing = list?.users.find((u) => u.email?.toLowerCase() === email);
     if (existing) {
       // 既存ユーザー：運営者・他社の担当者は登録しない。役割と名前は変えない（名前は入力があるときだけ）
       const { data: prof, error: pe } = await admin.from("profiles").select("role, company_id, display_name").eq("id", existing.id).maybeSingle();
-      if (pe) back(NOT_SAVED); // 読めないまま進むと、運営者・別の会社の人かどうかを確かめずに登録してしまう
-      if (prof?.role === "operator") back("そのメールアドレスは運営者です。顧客の担当者には登録できません");
-      if (prof?.company_id && prof.company_id !== companyId) back("そのメールアドレスは別の会社の担当者として登録済みです");
+      if (pe) return back(NOT_SAVED); // 読めないまま進むと、運営者・別の会社の人かどうかを確かめずに登録してしまう
+      if (prof?.role === "operator") return back("そのメールアドレスは運営者です。顧客の担当者には登録できません");
+      if (prof?.company_id && prof.company_id !== companyId) return back("そのメールアドレスは別の会社の担当者として登録済みです");
       const { error: ue } = await admin.from("profiles").upsert({ id: existing.id, company_id: companyId, role: prof?.role ?? (memberCount ? "customer_member" : "customer_admin"), display_name: name || prof?.display_name || email, disabled_at: null });
-      if (ue) { console.error("publishDiagnosis.profile", ue.code); back(NOT_SAVED); }
+      if (ue) { console.error("publishDiagnosis.profile", ue.code); return back(NOT_SAVED); }
       // 外していた人を招待し直したときは、サインインの停止も解く（担当者の追加と同じ）
       const { error: be } = await admin.auth.admin.updateUserById(existing.id, { ban_duration: "none" });
-      if (be) { console.error("publishDiagnosis.unban", be.status); back("担当者として登録しましたが、サインインできる状態にできませんでした。招待メールは送っていません。少し待って、同じメールアドレスを入れ直して、同じボタンをもう一度押してください"); }
+      if (be) { console.error("publishDiagnosis.unban", be.status); revalidatePath(`/admin/${companyId}/diagnosis`); return back("担当者として登録しましたが、サインインできる状態にできませんでした。招待メールは送っていません。少し待って、同じボタンをもう一度押してください"); }
       const { error: oe } = await admin.auth.signInWithOtp({ email, options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`, shouldCreateUser: false } });
-      if (oe) { console.error("publishDiagnosis.signInWithOtp", oe.status, (oe as { code?: string }).code); back("担当者として登録しましたが、サインインリンクを送れませんでした。少し時間をおいて、同じメールアドレスを入れ直して、同じボタンをもう一度押してください"); }
+      if (oe) { console.error("publishDiagnosis.signInWithOtp", oe.status, (oe as { code?: string }).code); revalidatePath(`/admin/${companyId}/diagnosis`); return back("担当者として登録しましたが、サインインリンクを送れませんでした。少し時間をおいて、同じボタンをもう一度押してください"); }
     } else {
       const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback` });
-      if (error || !invited?.user) back(`招待できませんでした（${error?.message ?? "不明なエラー"}）`);
+      if (error || !invited?.user) return back(`招待できませんでした（${error?.message ?? "不明なエラー"}）`);
       const { error: ue } = await admin.from("profiles").upsert({ id: invited!.user!.id, company_id: companyId, role: memberCount ? "customer_member" : "customer_admin", display_name: name || email });
       // 招待メールは出たが登録が無いと、本人はリンクを押してもサインインできない
-      if (ue) { console.error("publishDiagnosis.profile", ue.code); back("招待メールは送りましたが、担当者として登録できませんでした（このままでは、本人がリンクを押しても入れません）。1〜2分おいて、同じメールアドレスを入れ直して、同じボタンをもう一度押してください"); }
+      if (ue) { console.error("publishDiagnosis.profile", ue.code); return back("招待メールは送りましたが、担当者として登録できませんでした（このままでは、本人がリンクを押しても入れません）。1〜2分おいて、同じボタンをもう一度押してください"); }
     }
   }
   const nowIso = new Date().toISOString();
   // 公開中の結果に担当者を足すだけのときは、公開日を変えない（お客様の画面の「◯月◯日 公開」が、招待のたびに今日に変わるため）
   const { data: pub, error: pubErr } = await supabase.from("diagnosis_results").update({ published_at: nowIso }).eq("company_id", companyId).is("published_at", null).select("company_id");
   const { count: already, error: alErr } = pubErr || pub?.length ? { count: 0, error: null } : await supabase.from("diagnosis_results").select("company_id", { count: "exact", head: true }).eq("company_id", companyId).not("published_at", "is", null);
-  if (pubErr || alErr || (!pub?.length && !already)) back(`${email ? "招待メールは送りましたが、" : ""}結果の公開を記録できませんでした。診断結果が保存されているか確かめて、同じボタンをもう一度押してください（招待メールを送り直さないときは、メールアドレスは空のままで構いません）`);
+  if (pubErr || alErr || (!pub?.length && !already)) {
+    const msg = "結果の公開を記録できませんでした。診断結果が保存されているか確かめて、同じボタンをもう一度押してください";
+    if (!email) return back(msg);
+    revalidatePath(`/admin/${companyId}/diagnosis`);
+    return { ok: true, warn: true, notice: `招待メールは送りましたが、${msg}（招待メールを送り直さないときは、メールアドレスは空のままで構いません）` };
+  }
   // 申し込み・閲覧の期限が空か過ぎていれば、公開から1か月（日本時間のその日の23:59）を入れる。画面の「◯月◯日まで」と、申し込みの締め切りを同じ日にするため
   // 空、または過ぎている（いったん非公開にして公開し直した等）ときは入れ直す。開いた瞬間に締め切り、を防ぐ
   const { error: exErr } = await supabase.from("diagnosis_results").update({ expires_at: oneMonthLaterJst(nowIso) }).eq("company_id", companyId).or(`expires_at.is.null,expires_at.lt.${nowIso}`);
@@ -151,27 +156,27 @@ export async function publishDiagnosis(formData: FormData) {
     console.error("publishDiagnosis.expires", exErr.code);
     revalidatePath(`/admin/${companyId}/diagnosis`);
     revalidatePath(`/admin/${companyId}`);
-    back(`${email ? "招待メールを送り、" : ""}公開しましたが、申し込み・閲覧の期限を確かめられませんでした（期限が空か過ぎた日だと、お客様の画面の締め切りが正しく出ません）。少し待って、メールアドレスは空のまま、「公開して招待する」の欄のボタン（「招待を送る」）をもう一度押してください`);
+    return { ok: true, warn: true, notice: `${email ? "招待メールを送り、" : ""}公開しましたが、申し込み・閲覧の期限を確かめられませんでした（期限が空か過ぎた日だと、お客様の画面の締め切りが正しく出ません）。少し待って、メールアドレスは空のまま、「公開して招待する」の欄のボタン（「招待を送る」）をもう一度押してください` };
   }
   revalidatePath(`/admin/${companyId}/diagnosis`);
   revalidatePath(`/admin/${companyId}`);
-  redirect(`/admin/${companyId}/diagnosis?notice=${encodeURIComponent(already ? (email ? "招待メールを送りました（診断結果は公開中のままです）" : "診断結果は、すでに公開中です（公開日は変えていません）") : email ? "公開しました。招待メールを送りました" : "公開しました")}`);
+  return { ok: true, notice: already ? (email ? "招待メールを送りました（診断結果は公開中のままです）" : "診断結果は、すでに公開中です（公開日は変えていません）") : email ? "公開しました。招待メールを送りました" : "公開しました" };
 }
 
-/** 「結果を書く」から判定を決める（記録ページと同じ値。適合にすると公開・招待の欄が開く） */
-export async function setVerdict(formData: FormData) {
+/** 「結果を書く」から判定を決める（記録ページと同じ値。適合にすると公開・招待の欄が開く）。結果は別の画面へ送らずに返す（上の「結果を書く」の書きかけを消さないため） */
+export async function setVerdict(formData: FormData): Promise<{ ok: boolean; error?: string; done?: string }> {
   const { supabase, user } = await requireOperator();
   const companyId = s(formData, "company_id");
   const verdict = s(formData, "verdict");
-  if (!["fit", "unfit", "hold"].includes(verdict)) redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent("判定を選んでください")}`);
+  if (!["fit", "unfit", "hold"].includes(verdict)) return { ok: false, error: "判定を選んでください" };
   const { error } = await supabase.from("diagnosis_intakes").upsert({ company_id: companyId, verdict, updated_by: user.id, updated_at: new Date().toISOString() }, { onConflict: "company_id" });
-  if (error) redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent("判定を保存できませんでした：" + error.message)}`);
+  if (error) return { ok: false, error: "判定を保存できませんでした：" + error.message };
   // 判定を「適合」以外にしたら、公開中の結果（◎適合・申し込みボタン）を非公開に戻す（契約前の会社だけ）
   const unpub = verdict !== "fit" ? await unpublishIfDiagnosed(supabase, companyId) : "none";
   revalidatePath(`/admin/${companyId}/diagnosis`);
   revalidatePath(`/admin/${companyId}/intake`);
   revalidatePath(`/admin/${companyId}`);
   const label = { fit: "適合", unfit: "不適合", hold: "保留" }[verdict as "fit" | "unfit" | "hold"];
-  if (unpub === "failed") redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent(`判定は「${label}」にしましたが、公開中の結果を非公開に戻せませんでした。お客様の画面に「◎適合」の結果が出たままになっていることがあります。少し待って、もう一度「判定を保存」を押してください`)}`);
-  redirect(`/admin/${companyId}/diagnosis?notice=${encodeURIComponent(`判定を「${label}」にしました${verdict === "fit" ? "。下の「公開して招待する」からお客様を登録できます" : unpub === "done" ? "。公開していた結果は非公開に戻しました（お客様の画面に出ません）" : ""}`)}`);
+  if (unpub === "failed") return { ok: false, error: `判定は「${label}」にしましたが、公開中の結果を非公開に戻せませんでした。お客様の画面に「◎適合」の結果が出たままになっていることがあります。少し待って、もう一度「判定を保存」を押してください` };
+  return { ok: true, done: `判定を「${label}」にしました${verdict === "fit" ? "。「公開して招待する」の欄から、お客様を登録できます" : unpub === "done" ? "。公開していた結果は非公開に戻しました（お客様の画面に出ません）" : ""}` };
 }

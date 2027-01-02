@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import { ClearQuery } from "@/components/ClearQuery";
 import { GrowText } from "@/components/GrowText";
+import { KeepForm } from "@/components/KeepForm";
+import { ResultForm } from "@/components/ResultForm";
 import { DiagnosisForm } from "@/components/DiagnosisForm";
 import { DiagTabs } from "@/components/DiagTabs";
 import Link from "next/link";
@@ -156,18 +158,18 @@ export default async function DiagnosisAdmin({ params, searchParams }: PageProps
         {members?.length ? <p className="text-xs text-ink-3 mt-2">登録済み担当者：{members.map((m) => m.display_name).join("、")}</p> : null}
         <p className="mt-3 text-xs text-warm">公開されるのは「保存」した内容です。上で編集した場合は、先に「保存」を押してください。</p>
         {gate.ok ? (
-          <form action={publishDiagnosis} className="mt-4 flex flex-wrap gap-3 items-end">
+          <KeepForm action={publishDiagnosis} className="mt-4 flex flex-wrap gap-3 items-end" noticeClassName="basis-full">
             <input type="hidden" name="company_id" value={c.id} />
             <label className="flex-1 min-w-[240px]"><span className="text-xs text-ink-2">担当者メール</span><input type="email" name="email" className={inp} /></label>
             <label className="w-48"><span className="text-xs text-ink-2">お名前（「様」は不要）</span><input name="display_name" placeholder="例：山田 太郎" className={inp} /></label>
             <button className="btn-primary" type="submit" disabled={!d}>{d?.published_at ? "招待を送る（内容は「保存する」の時点で反映済み）" : "公開して招待する"}</button>
             {!d && <p className="w-full text-xs text-warm">先に上の内容を「保存する」で保存してください。</p>}
-          </form>
+          </KeepForm>
         ) : (
           <div className="mt-4 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-5 py-4 max-w-[44em]">
             <p className="text-sm font-semibold text-warm">判定がまだ「適合」になっていないため、お客様のメールアドレスを入れる欄は出ていません。</p>
             <p className="text-[13px] text-ink-2 mt-1">いまの判定：<span className="font-semibold">{VERDICT_LABEL[intake?.verdict ?? ""] ?? "未判定"}</span>{aiVerdict ? <span className="ml-3">AIの判定案：<span className="font-semibold">{aiVerdict}</span>（理由は <Link href={`/admin/${c.id}/intake`} className="underline underline-offset-4">適合診断の記録</Link> の判定メモ）</span> : null}</p>
-            <form action={setVerdict} className="mt-3 flex flex-wrap items-center gap-3">
+            <ResultForm action={setVerdict} className="mt-3 flex flex-wrap items-center gap-3">
               <input type="hidden" name="company_id" value={c.id} />
               <label className="text-sm flex items-center gap-2">判定を決める
                 <select key={`verdict:${intake?.verdict ?? (aiVerdict === "適合" ? "fit" : aiVerdict === "保留" ? "hold" : aiVerdict === "不適合" ? "unfit" : "")}`} name="verdict" defaultValue={intake?.verdict ?? (aiVerdict === "適合" ? "fit" : aiVerdict === "保留" ? "hold" : aiVerdict === "不適合" ? "unfit" : "")} className="border-b hairline py-1 text-sm bg-transparent" required>
@@ -176,7 +178,7 @@ export default async function DiagnosisAdmin({ params, searchParams }: PageProps
                 </select>
               </label>
               <button className="btn-primary" type="submit">判定を保存</button>
-            </form>
+            </ResultForm>
             <p className="text-[12px] text-ink-3 mt-2">「適合」にすると、ここにメールアドレスとお名前の欄が出て、公開・招待できます。結果の下書きは、判定が固まる前でも保存しておけます。</p>
           </div>
         )}
