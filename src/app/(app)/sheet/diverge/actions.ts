@@ -53,6 +53,15 @@ export async function addRow(formData: FormData): Promise<KeepResult> {
   const experience = cut(String(formData.get("experience") || "").trim(), MAX.value) || null;
   // 空白だけのときは足さない（画面側の入力チェックで先に止まる）。早く戻るときも画面を描き直す（送信中の表示が残らないように）
   if (!value) { revalidatePath("/sheet/diverge"); return { ok: false, error: "「御社は、」の欄を入力してください（空白だけでは足せません）。" }; }
+  // 提供価値・体験価値の両方が同じ文の組がもうあれば足さない（通信が途切れて結果が届かず、もう一度押したとき、同じ組が2つ並んで20組・30組に二重に数えられるため）。読めなかったときは、そのまま足す
+  const { data: same } = await supabase.from("sheet_rows").select("seq, value_raw, experience_value_v1, status").eq("company_id", company.id).neq("status", "merged").order("seq");
+  const key = (v: string | null, e: string | null) => JSON.stringify([nl(v).trim(), nl(e).trim()]);
+  const dup = (same ?? []).find((r) => key(r.value_raw, r.experience_value_v1) === key(value, experience));
+  if (dup) {
+    revalidatePath("/sheet/diverge");
+    const where = `No.${dup.seq}${dup.status === "held" ? "（保留）" : dup.status === "dropped" ? "（却下）" : ""}`;
+    return { ok: false, error: `同じ文の${experience ? "組" : "行"}が、下の一覧の ${where} にもうあるため、足していません（二重に数えないためです）。別の組を足すときは、欄の文を書き換えてください。` };
+  }
   const seq = await insertRow(supabase, company.id, { value_raw: value, experience_value_v1: experience, facet, round, target, created_by: "customer" });
   // 足せなかったことも記録する（少し前に足した行の「足しました」のお知らせを、続けて出さないため）
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "row.add", payload: { seq, facet, ...(experience ? {} : { half: true }) } });
