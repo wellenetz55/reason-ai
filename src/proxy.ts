@@ -23,6 +23,7 @@ export async function proxy(request: NextRequest) {
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    url.search = ""; // 元の画面の「?sent=1」などを持ち込まない（サインイン画面では「メールを送りました」の合図になり、送っていないのに送ったと出る）
     return NextResponse.redirect(url);
   }
   return response;
