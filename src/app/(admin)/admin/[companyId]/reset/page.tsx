@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireOperator } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STATUS_LABEL } from "@/lib/stages";
-import { ClearQuery } from "@/components/ClearQuery";
+import { ResultForm } from "@/components/ResultForm";
 import { ResetConfirm } from "@/components/ResetConfirm";
 import { RESET_PARTS, countResetTargets } from "@/server/companyReset";
 import { resetCompany } from "./actions";
@@ -18,7 +18,6 @@ const TABLE_LABEL: Record<string, string> = {
 export default async function ResetPage({ params, searchParams }: PageProps<"/admin/[companyId]/reset">) {
   const { companyId } = await params;
   const sp = await searchParams;
-  const err = typeof sp?.error === "string" ? sp.error : null;
   const done = sp?.ok === "1";
   const snap = typeof sp?.snap === "string" ? sp.snap : "";
   const fileFail = typeof sp?.filefail === "string" ? sp.filefail : "";
@@ -33,8 +32,7 @@ export default async function ResetPage({ params, searchParams }: PageProps<"/ad
   const inProgram = !["diagnosed"].includes(c.status);
 
   return (
-    <div className="max-w-[760px]">
-      <ClearQuery keys={["error"]} />
+    <div className="max-w-[760px] pb-24">{/* 下の余白：できなかった理由（画面の下に出る）が「リセットする」に重なったとき、送って押せるように */}
       <p className="text-xs text-ink-3"><Link href={`/admin/${c.id}`} className="hover:text-ink">{c.name}</Link> / データのリセット</p>
       <h1 className="serif text-[28px] leading-tight mt-1">この会社のデータをリセット</h1>
 
@@ -55,9 +53,8 @@ export default async function ResetPage({ params, searchParams }: PageProps<"/ad
             <p>消す前に、この会社の全データの控えを自動で保存します。控えを保存できなかったときは、何も消しません。</p>
             {inProgram && (members ?? 0) > 0 && <p className="font-semibold">この会社はいま「{STATUS_LABEL[c.status] ?? c.status}」で、担当者がいます。本番のお客様ではないか、もう一度確かめてください。</p>}
           </div>
-          {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm">{err}</p>}
 
-          <form action={resetCompany} className="mt-8 space-y-8">
+          <ResultForm action={resetCompany} className="mt-8 space-y-8">
             <input type="hidden" name="company_id" value={c.id} />
             <fieldset>
               <legend className="serif text-[17px]">消す範囲</legend>
@@ -83,7 +80,7 @@ export default async function ResetPage({ params, searchParams }: PageProps<"/ad
               </div>
             </fieldset>
             <ResetConfirm name={c.name} />
-          </form>
+          </ResultForm>
         </>
       )}
     </div>
