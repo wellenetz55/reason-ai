@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { callAction, endBusy } from "@/lib/callAction";
+import { showResultNotice } from "@/components/ResultForm";
 
 /** 送った結果。notice はできたときに出す文、warn は「できたが、続きが要る」とき */
 export type KeepResult = { ok: boolean; error?: string; notice?: string; warn?: boolean };
@@ -27,6 +28,7 @@ export function KeepForm({ action, className, noticeClassName = "", noticeLink, 
   return (
     <form ref={ref} className={className} {...(keep ? { "data-keep": true } : {})} onReset={(e) => { if (!clearing.current) e.preventDefault(); }} action={async (fd) => {
       setRes(null);
+      showResultNotice(null); // 前の操作（ResultForm）の知らせを、この操作の結果と並べて残さない
       const r: KeepResult = await callAction(() => action(fd));
       if (!r.ok) endBusy(); // できなかったときは画面が描き直されないこともあるので、送信中の表示をここで戻す
       if (r.ok) { clearing.current = true; ref.current?.reset(); clearing.current = false; }

@@ -1,6 +1,8 @@
 import { listAllUsers } from "@/server/users";
 import { requireOperator } from "@/lib/session";
 import { ClearQuery } from "@/components/ClearQuery";
+import { ResultForm } from "@/components/ResultForm";
+import { KeepForm } from "@/components/KeepForm";
 import { DownloadButton } from "@/components/DownloadButton";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inviteOperator, resendInvite, removeOperator, setOperatorRole, backupNow, disconnectDropbox } from "./actions";
@@ -9,7 +11,8 @@ import { getSetting, dropboxConfigured, KEEP, type BackupLast } from "@/server/d
 // 「今すぐDropboxに保存」はこのページのサーバ処理として動くため、時間を長めにとる
 export const maxDuration = 300;
 
-const OK: Record<string, string> = { invited: "追加して、招待メールを送りました。", resent: "招待メールを再送しました。", removed: "メンバーを削除しました（サインインできなくなりました）。", role: "権限を変えました。", dropbox: "Dropbox と接続しました。毎週月曜 3:00 に自動で保存します。", dropbox_off: "Dropbox との接続を切りました（Dropbox 内のファイルは残っています）。", backup: "Dropbox に保存しました。" };
+/** ほかの画面から戻ってきたときの知らせ（Dropbox との接続）。この画面の操作の結果は、押した場所か画面の下に出す */
+const OK: Record<string, string> = { dropbox: "Dropbox と接続しました。毎週月曜 3:00 に自動で保存します。" };
 
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -53,22 +56,22 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
               <span className="num text-ink-2 flex-1 min-w-[200px]">{u?.email ?? "—"}</span>
               <span className="num text-[12px] text-ink-3">最終サインイン {fmt(u?.last_sign_in_at)}</span>
               {!u?.last_sign_in_at && u?.email && (
-                <form action={resendInvite}><input type="hidden" name="email" value={u.email} /><button className="btn-text" type="submit">招待を再送</button></form>
+                <ResultForm action={resendInvite}><input type="hidden" name="email" value={u.email} /><button className="btn-text" type="submit">招待を再送</button></ResultForm>
               )}
               {isSuper && p.id !== user.id && (
                 <>
-                  <form action={setOperatorRole}>
+                  <ResultForm action={setOperatorRole}>
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="role" value={p.is_super_admin ? "admin" : "super"} />
                     <button className="btn-text" type="submit">{p.is_super_admin ? "管理者にする" : "スーパー管理者にする"}</button>
-                  </form>
+                  </ResultForm>
                   <details className="relative">
                     <summary className="btn-text list-none [&::-webkit-details-marker]:hidden cursor-pointer text-warm">削除</summary>
-                    <form action={removeOperator} className="absolute right-0 z-10 mt-1 w-64 rounded-[var(--radius)] border hairline bg-paper px-4 py-3 shadow-md">
+                    <ResultForm action={removeOperator} className="absolute right-0 z-10 mt-1 w-64 rounded-[var(--radius)] border hairline bg-paper px-4 py-3 shadow-md">
                       <input type="hidden" name="id" value={p.id} />
                       <p className="text-[12px] text-ink-2">{p.display_name} さんを削除します。サインインできなくなります。回答や面談の記録は残ります。</p>
                       <button className="mt-3 rounded-full bg-warm text-on-accent text-[13px] px-4 py-1.5 hover:brightness-110" type="submit">削除する</button>
-                    </form>
+                    </ResultForm>
                   </details>
                 </>
               )}
@@ -89,7 +92,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
       {isSuper ? (
         <>
           <h2 className="mt-12 text-sm text-ink-2">メンバーを追加</h2>
-          <form action={inviteOperator} className="mt-2 flex flex-wrap gap-3 items-end max-w-[880px]">
+          <KeepForm action={inviteOperator} noticeClassName="w-full" className="mt-2 flex flex-wrap gap-3 items-end max-w-[880px]">
             <label className="w-48"><span className="text-xs text-ink-2">お名前</span><input name="display_name" required className="block w-full border-b hairline py-2 text-sm" /></label>
             <label className="flex-1 min-w-[240px]"><span className="text-xs text-ink-2">メールアドレス</span><input name="email" type="email" required className="block w-full border-b hairline py-2 text-sm num" /></label>
             <label><span className="text-xs text-ink-2">権限</span>
@@ -98,7 +101,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
               </select>
             </label>
             <button className="btn-primary" type="submit">追加して招待する</button>
-          </form>
+          </KeepForm>
           <p className="text-xs text-ink-3 mt-2">招待メールの送信元は noreply@reason-ai.wellenetz.co.jp です。届かない場合は迷惑メールフォルダを確認してもらってください。</p>
         </>
       ) : (
@@ -121,9 +124,9 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
               <p>接続先：<span className="num">{dbx.account_email ?? "（アカウント名を取得できませんでした）"}</span> <span className="text-ink-3 num ml-2">{fmt(dbx.connected_at)} 接続</span></p>
               <p>前回：{last ? <>{last.ok ? <span className="text-navy">保存しました</span> : <span className="text-warm">失敗しました</span>} <span className="num text-ink-3 ml-1">{fmt(last.at)}（{last.by === "schedule" ? "自動" : "手動"}）</span>{last.path && <span className="num text-ink-3 ml-2 break-all">{last.path}</span>}{last.error && <span className="block text-[12px] text-warm mt-0.5">{last.error}</span>}</> : <span className="text-ink-3">まだありません</span>}</p>
               <div className="flex flex-wrap gap-3 items-center pt-1">
-                <form action={backupNow} data-busy-timeout="300000"><button className="btn-primary" type="submit">今すぐDropboxに保存</button></form>
+                <ResultForm action={backupNow} busyTimeout={300000}><button className="btn-primary" type="submit">今すぐDropboxに保存</button></ResultForm>
                 <a href="/api/admin/dropbox/connect" className="btn-text">接続し直す</a>
-                <form action={disconnectDropbox}><button className="btn-text" type="submit" data-confirm="Dropboxとの接続を切ります。バックアップが止まります。よろしいですか？">接続を切る</button></form>
+                <ResultForm action={disconnectDropbox}><button className="btn-text" type="submit" data-confirm="Dropboxとの接続を切ります。バックアップが止まります。よろしいですか？">接続を切る</button></ResultForm>
               </div>
             </div>
           ) : (

@@ -31,11 +31,11 @@ const subscribe = (f: () => void) => { listeners.add(f); return () => { listener
  * 押した組が一覧から消える操作では、done に「できたこと」の文を渡す（画面の下に少しのあいだ出す）。
  * 送信のあとの欄の初期化は止める（できなかったとき、選んでいた値が初めの値に戻り、押し直すと違う値で送られるため）
  */
-export function ResultForm({ action, className, adminOnly = false, done, children }: {
-  action: (fd: FormData) => Promise<{ ok: boolean; error?: string; /** 押す前には決まらない「できたこと」の文（done より優先） */ done?: string }>; className?: string; adminOnly?: boolean; done?: string; children: ReactNode;
+export function ResultForm({ action, className, adminOnly = false, done, busyTimeout, children }: {
+  action: (fd: FormData) => Promise<{ ok: boolean; error?: string; /** 押す前には決まらない「できたこと」の文（done より優先） */ done?: string }>; className?: string; adminOnly?: boolean; done?: string; /** 待つ時間が長い処理（ミリ秒。PendingBar） */ busyTimeout?: number; children: ReactNode;
 }) {
   return (
-    <form action={async (fd) => { 
+    <form data-busy-timeout={busyTimeout} action={async (fd) => { 
       set(null);
       const from = window.location.pathname;
       const res = await callAction(() => action(fd));
