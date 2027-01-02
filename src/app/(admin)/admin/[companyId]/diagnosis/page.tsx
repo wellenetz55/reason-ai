@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import { ClearQuery } from "@/components/ClearQuery";
 import { GrowText } from "@/components/GrowText";
+import { DiagnosisForm } from "@/components/DiagnosisForm";
 import { DiagTabs } from "@/components/DiagTabs";
 import Link from "next/link";
 import { requireOperator } from "@/lib/session";
@@ -48,7 +49,21 @@ export default async function DiagnosisAdmin({ params, searchParams }: PageProps
       {notice && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[40em]">{notice}</p>}
 
       {dErr ? <RecordLoadFailed what="診断の結果" /> : <>
-      <form action={saveDiagnosis} className="mt-8 space-y-10 max-w-[760px]">
+      <DiagnosisForm action={saveDiagnosis} base={d?.updated_at ?? null} className="mt-8 space-y-10 max-w-[760px]" footer={
+        <>
+        <section>
+          <h2 className="serif text-[17px]">8. 申し込み・閲覧の期限</h2>
+          {/* 公開・招待の操作でも期限が入るので、保存されている期限が変わったら欄も新しくする（前の過ぎた日で保存し直さないため） */}
+          <input type="hidden" name="expires_was" value={d?.expires_at ?? ""} />
+          <input key={d?.expires_at ?? ""} type="datetime-local" name="expires_at" defaultValue={d?.expires_at ? toLocalInput(d.expires_at) : ""} className="border-b hairline py-2 text-sm num" />
+          <p className="text-xs text-ink-3 mt-1">空のまま（または過ぎた日のまま）公開すると、公開から1か月（その日の23:59）が自動で入ります。公開中に空にして保存しても同じです（すでに過ぎていれば、いまから1か月）。この日を過ぎると申し込みボタンが締め切りになり、顧客側には「◯月◯日まで」と出ます</p>
+        </section>
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="btn-primary" type="submit" data-confirm={d?.published_at ? "この結果は公開中です。保存すると、お客様の画面にすぐ反映されます。よろしいですか？" : undefined}>{d?.published_at ? "保存する（公開中の画面にすぐ反映）" : "保存する"}</button>
+          {d?.updated_at && <span className="text-xs text-ink-3 num">保存 {fmtMeeting(d.updated_at)}</span>}
+        </div>
+        </>
+      }>
         <input type="hidden" name="company_id" value={c.id} />
 
         <section>
@@ -127,18 +142,7 @@ export default async function DiagnosisAdmin({ params, searchParams }: PageProps
           <h2 className="serif text-[17px]">7. 平松からの一言</h2>
           <textarea name="operator_note" defaultValue={d?.operator_note ?? ""} rows={3} className={inp} placeholder="面談で一番印象に残った言葉と、それについて一言" />
         </section>
-
-        <section>
-          <h2 className="serif text-[17px]">8. 申し込み・閲覧の期限</h2>
-          <input type="datetime-local" name="expires_at" defaultValue={d?.expires_at ? toLocalInput(d.expires_at) : ""} className="border-b hairline py-2 text-sm num" />
-          <p className="text-xs text-ink-3 mt-1">空のまま（または過ぎた日のまま）公開すると、公開から1か月（その日の23:59）が自動で入ります。公開中に空にして保存しても同じです（すでに過ぎていれば、いまから1か月）。この日を過ぎると申し込みボタンが締め切りになり、顧客側には「◯月◯日まで」と出ます</p>
-        </section>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button className="btn-primary" type="submit" data-confirm={d?.published_at ? "この結果は公開中です。保存すると、お客様の画面にすぐ反映されます。よろしいですか？" : undefined}>{d?.published_at ? "保存する（公開中の画面にすぐ反映）" : "保存する"}</button>
-          {d?.updated_at && <span className="text-xs text-ink-3 num">保存 {fmtMeeting(d.updated_at)}</span>}
-        </div>
-      </form>
+      </DiagnosisForm>
 
       <section className="mt-12 rounded-[var(--radius)] bg-paper-2 px-6 py-5 max-w-[760px]">
         <h2 className="serif text-[17px]">お客様に見える形で確かめる</h2>

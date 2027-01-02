@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { cut } from "@/lib/limits";
 import { oneMonthLaterJst } from "@/lib/applyBy";
 import { unpublishIfDiagnosed } from "@/server/unpublish";
+import type { DiagnosisSaved } from "@/components/DiagnosisForm";
 
 const jst = (local: string) => (local ? new Date(`${local}:00+09:00`).toISOString() : null);
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -20,10 +21,28 @@ const strip = (v: string, prefixes: string[]) => {
   return (m ? m[1] : t).trim();
 };
 
-/** 診断結果を保存（公開はしない） */
-export async function saveDiagnosis(formData: FormData) {
+/** 診断結果を保存（公開はしない）。できなかったときは理由を返す（別の画面へ送ると、書いた文が欄から消えるため） */
+export async function saveDiagnosis(formData: FormData): Promise<DiagnosisSaved> {
   const { supabase, user } = await requireOperator();
   const companyId = s(formData, "company_id");
+  const path = `/admin/${companyId}/diagnosis`;
+  const { data: cur, error: curErr } = await createAdminClient().from("diagnosis_results").select("published_at, updated_at, expires_at, candidate_dates").eq("company_id", companyId).maybeSingle();
+  // いまの内容を読めないまま進むと、別の画面の内容を上書きしたり、公開中の結果の締め切りが無くなったりする
+  if (curErr) { console.error("saveDiagnosis.read", curErr.code); return { ok: false, error: "いまの内容を読み込めなかったため、まだ保存していません（書いた文は残しています）。少し待って、もう一度お試しください。" }; }
+  // 画面を開いたあとに、別の画面での保存・AIの下書きで内容が変わっていたら、古い欄の内容（空の欄も）で丸ごと上書きしない
+  const base = formData.get("base"), was = formData.get("expires_was");
+  const at = (v: unknown) => new Date(String(v ?? "") || 0).getTime();
+  // リセットで消した結果を、古い画面の欄から知らせなしに書き戻さない
+  if (!cur && base) {
+    revalidatePath(path);
+    return { ok: false, base: "", error: "この画面を開いたあとに、診断の結果が消されていたため（会社ページの「リセット」など）、まだ保存していません。書いた文は欄に残しています（欄に手を付けていなかったときは、空に戻しました）。\nもう一度「保存する」を押すと、この画面の欄の内容で新しく保存します。" };
+  }
+  // 期限は、公開・招待の操作でも変わる（保存の時刻は変わらない）ので、別に比べる
+  if (cur && ((base !== null && at(base) !== at(cur.updated_at)) || (was !== null && at(was) !== at(cur.expires_at)))) {
+    revalidatePath(path);
+    const declined = !(cur.candidate_dates as string[] | null)?.length && [1, 2, 3].some((i) => s(formData, `date${i}`));
+    return { ok: false, base: cur.updated_at, error: `この画面を開いたあとに、診断の結果か期限が変わっていたため（別の画面での保存・公開、AIの下書き、お客様の操作など）、まだ保存していません。書いた文は欄に残しています（欄に手を付けていなかったときは、いまの内容に入れ替えました。期限が変わっていたときは、期限の欄もいまの期限にしました）。\n${declined ? "いま、キックオフ候補日は保存されていません（お客様が「すべての日程が難しい」を選ぶと、候補日は外れます）。欄にあるのが断られた日なら、空にするか、新しい日に直してください。\n" : ""}いま保存されている内容は、この画面を別のタブで開くと確かめられます。もう一度「保存する」を押すと、いまの内容を、この画面の欄の内容で置き換えます（空の欄は空になります）。` };
+  }
   const dropped: string[] = [];
   const seeds = [1, 2, 3].map((i) => ({ feature: strip(s(formData, `seed${i}_feature`), ["御社は"]), experience: strip(s(formData, `seed${i}_experience`), ["だから、お客様は", "だから お客様は", "だから"]), tag: s(formData, `seed${i}_tag`) || "hypothesis" })).filter((x, i) => {
     if (!x.feature && x.experience) dropped.push(`候補${i + 1}（「〜できる」が空）`);
@@ -42,17 +61,13 @@ export async function saveDiagnosis(formData: FormData) {
   const dates = [1, 2, 3].map((i) => jst(s(formData, `date${i}`))).filter(Boolean);
   const expiresLocal = s(formData, "expires_at");
   // 公開中に期限を空にして保存したときは、締め切りが無くならないよう、公開から1か月を入れ直す（画面の「◯月◯日まで」と申し込みの締め切りを同じにする）
-  let expiryUnknown = false; // 公開中かどうかを読めなかった。空のまま保存すると公開中の結果の締め切りが無くなるので、期限は変えない
   let expiresAt: string | null = expiresLocal ? jst(expiresLocal) : null;
-  if (!expiresAt) {
-    const { data: cur, error: curErr } = await createAdminClient().from("diagnosis_results").select("published_at").eq("company_id", companyId).maybeSingle();
-    if (curErr) { console.error("saveDiagnosis.published", curErr.code); expiryUnknown = true; dropped.push("申し込み・閲覧の期限（公開中かどうかを確かめられなかったため、前の期限のまま）"); }
-    if (cur?.published_at) {
-      // 公開から1か月がもう過ぎていれば、いまから1か月にする（公開し直したときと同じ。空にして保存＝締め切りを開け直す）
-      const cand = oneMonthLaterJst(cur.published_at);
-      expiresAt = new Date(cand) < new Date() ? oneMonthLaterJst(new Date().toISOString()) : cand;
-    }
+  if (!expiresAt && cur?.published_at) {
+    // 公開から1か月がもう過ぎていれば、いまから1か月にする（公開し直したときと同じ。空にして保存＝締め切りを開け直す）
+    const cand = oneMonthLaterJst(cur.published_at);
+    expiresAt = new Date(cand) < new Date() ? oneMonthLaterJst(new Date().toISOString()) : cand;
   }
+  const savedAt = new Date().toISOString();
   const { error: se } = await createAdminClient().from("diagnosis_results").upsert({ // 列の権限（SQL 0044）に左右されないよう service role で書く（ベレネッツの確認は済み）
     company_id: companyId,
     summary: cut(s(formData, "summary"), 2000) || null,
@@ -60,22 +75,23 @@ export async function saveDiagnosis(formData: FormData) {
     seeds, brakes, fit_reasons: fit, competitor, candidate_dates: dates,
     operator_note: s(formData, "operator_note") || null,
     risk_line: cut(s(formData, "risk_line"), 400) || null,
-    ...(expiryUnknown ? {} : { expires_at: expiresAt }),
+    expires_at: expiresAt,
     created_by: user.id,
-    updated_at: new Date().toISOString(),
+    updated_at: savedAt,
   });
   if (!se && dates.length) await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", companyId).is("resolved_at", null).contains("payload", { type: "dates_declined", kind: "kickoff" });
-  if (se) redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent("保存できませんでした" + (/summary/.test(se.message) ? "（SQL 0025 が未実行の可能性があります）" : "") + "：" + se.message)}`);
+  if (se) { revalidatePath(path); return { ok: false, error: `保存できませんでした（書いた文は欄に残しています）${/summary/.test(se.message) ? "（SQL 0025 が未実行の可能性があります）" : ""}：${se.message}` }; }
   // 面談で聞いた「一言」は Q1 before としても固定（空にしたら消す）
   const { error: qe } = await supabase.from("company_profile_summary").upsert({ company_id: companyId, q1_before: strip(s(formData, "one_liner_before"), []) || null, updated_at: new Date().toISOString() });
-  revalidatePath(`/admin/${companyId}/diagnosis`);
+  revalidatePath(path);
+  const unused = dropped.length ? `次の入力は使われていません（欄には残しています）：${dropped.join("／")}` : "";
   // 写せないと、お客様の STEP 0 とAIの下書きの材料に、前の「一言」（または空）が残る
   if (qe) {
     console.error("saveDiagnosis.q1_before", qe.code);
-    redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent(`診断結果は保存しましたが、「一言」を、お客様の STEP 0 の説明に反映できませんでした。少し待って、もう一度保存してください${dropped.length ? `。また、次の入力は使われていません：${dropped.join("／")}` : ""}`)}`);
+    return { ok: true, base: savedAt, kept: `診断結果は保存しましたが、「一言」を、お客様の STEP 0 の説明に反映できませんでした。少し待って、もう一度保存してください。${unused ? `また、${unused}` : ""}` };
   }
-  if (dropped.length) redirect(`/admin/${companyId}/diagnosis?error=${encodeURIComponent(`保存しましたが、次の入力は使われていません：${dropped.join("／")}`)}`);
-  redirect(`/admin/${companyId}/diagnosis?notice=${encodeURIComponent("保存しました")}`);
+  if (unused) return { ok: true, base: savedAt, kept: `保存しましたが、${unused}` };
+  return { ok: true, base: savedAt };
 }
 
 const NOT_SAVED = "担当者として登録できませんでした。招待メールは送っていません。少し待って、メールアドレスを入れ直して、同じボタンをもう一度押してください";
