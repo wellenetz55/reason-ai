@@ -60,9 +60,10 @@ export async function lastAiError(supabase: SupabaseClient, companyId: string, e
   if (msg === "review_read") return "御社の内容を読み込めなかったため、AIのレビューを始めていません。少し待ってから、もう一度お試しください。";
   if (msg === "review_save") return "AIのレビューは終わりましたが、結果を保存できませんでした。お手数ですが、少し待ってから、もう一度お試しください。";
   // 0件だった・読み込めなかったお知らせは、30分たったら出さない（そのあと自分で書き足しても、次にAIへ頼むまで残り続けないように）
-  if (msg === "read" || msg === "empty_rows" || msg === "empty" || msg === "no_text" || msg === "empty_review") {
+  if (msg === "read" || msg === "empty_rows" || msg === "empty" || msg === "no_text" || msg === "empty_review" || msg === "moved") {
     if (age > 30 * 60_000) return null;
     if (msg === "read") return "御社の内容を読み込めなかったため、AIに頼んでいません。少し待ってから、もう一度お試しください。";
+    if (msg === "moved") return "下書きを待つあいだに、提供価値の文が別の画面で直されたため、下書きは入れていません。いまの文でよければ、もう一度お試しください。";
     if (msg === "empty_review") return "AIに頼みましたが、レビューの結果が返りませんでした。お手数ですが、もう一度お試しください。";
     if (msg === "no_text") return "登録した資料から文字を読み取れなかったため、下書きを作れませんでした（画像だけの資料や、開けないURLは読めません）。会社案内やWebサイトの文章を「テキストを貼る」に貼るか、文字を選べるPDFを上げてから、もう一度お試しください。";
     return msg === "empty_rows" ? "AIに頼みましたが、新しい案が出ませんでした。別の面を選んでもう一度試すか、御社の言葉で1組足してください。" : "AIに頼みましたが、下書きが出ませんでした。もう一度試すか、御社の言葉で書いてください。";
@@ -78,7 +79,7 @@ export async function lastRowNotice(supabase: SupabaseClient, companyId: string,
   const since = new Date(Date.now() - 2 * 60_000).toISOString();
   const { data } = await supabase.from("activity_log").select("event, payload").eq("company_id", companyId).eq("user_id", userId).in("event", opts?.addOnly ? ["row.add"] : ["row.draft", "row.add"]).gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
-  const p = (data.payload ?? {}) as { n?: unknown; kind?: unknown; first?: unknown; seq?: unknown; half?: unknown };
+  const p = (data.payload ?? {}) as { n?: unknown; kind?: unknown; first?: unknown; seq?: unknown; half?: unknown; moved?: unknown };
   if (data.event === "row.add") {
     const seq = Number(p.seq) || 0;
     if (!seq) return null; // 足せなかったときの理由は、入力欄の下に出している（addRow・KeepForm）
@@ -88,7 +89,7 @@ export async function lastRowNotice(supabase: SupabaseClient, companyId: string,
   if (n <= 0) return null;
   // 文は「足した時点」のことだけを言う（このあと承認・直すをしても食い違わないように）
   const rule = "AIの下書きは、承認・確定するまで組の数には入りません。";
-  if (p.kind === "experience") return { text: `AIが${n}行に体験価値の下書きを付けました。下の一覧で確かめてください。${rule}` };
+  if (p.kind === "experience") return { text: `AIが${n}行に体験価値の下書きを付けました。下の一覧で確かめてください。${rule}${Number(p.moved) ? `待つあいだに提供価値の文が別の画面で直された${Number(p.moved)}行には、入れていません。` : ""}` };
   const first = Number(p.first) || undefined;
   return { text: `AIが下書きを${n}行足しました。下の一覧のいちばん下${first ? `（No.${first}から）` : ""}に入れてあります。${rule}`, seq: first };
 }

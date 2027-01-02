@@ -59,18 +59,28 @@ export async function requestCounterDrafts() {
   const drafts = await aiGuard(supabase, company.id, user.id, "counter.draft", () => draftCounters({ companyName: company.name, profile, items: targets.map(toIn) }));
   if (!drafts) { revalidatePath("/sheet/counter"); return; }
   const ids = new Set(targets.map((t) => t.id));
+  // 待つ間に組の提供価値が直されたブレーキにも入れない（直す前の文を前提にした答えなので）。読み直せなかったときは、これまでどおり入れる
+  const nowValue = new Map(((await loadOpenBrakes(supabase, company.id)) ?? []).map((b) => [b.id, b.sheet_rows.value_raw]));
   let n = 0, tried = 0, failed = 0;
   const ok = new Set<string>(); // 保存の失敗なしに終わったもの（待つ間に御社が書いた分を含む）
   for (const d of drafts) {
     if (!ids.has(d.id)) continue;
     tried++;
+    const sent = targets.find((t) => t.id === d.id)!;
+    const stale = nowValue.has(d.id) && nl(nowValue.get(d.id)) !== nl(sent.sheet_rows.value_raw);
     // AIを待つ間にお客様が書いた答えは上書きしない（空のままのものだけに入れる）
     // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
-    const { count: upd, error: updErr } = await supabase.from("brakes")
+    const { count: upd, error: updErr } = stale ? { count: 0, error: null } : await supabase.from("brakes")
       .update({ counter_message: d.counter, because: d.because || null, because_tag: d.tag, counter_by: "ai", counter_approved_at: null }, { count: "exact" })
-      .eq("id", d.id).or("counter_message.is.null,counter_message.eq.");
+      .eq("id", d.id).eq("customer_words", sent.customer_words as string) // 待つ間にブレーキの言葉が直されたものには入れない（直す前の言葉への答えなので）
+      .or("counter_message.is.null,counter_message.eq.");
     if (updErr) { console.error("counter.draft save", updErr.code); failed++; }
-    else { ok.add(d.id); if (upd) n++; }
+    else if (upd) { ok.add(d.id); n++; }
+    else {
+      // 入らなかった理由を分ける：御社が答えを書いていたなら済み。まだ空なら（言葉が直された）「下書きが入らなかった」に数えて知らせる
+      const { data: now } = await supabase.from("brakes").select("counter_message").eq("id", d.id).maybeSingle();
+      if (!now || now.counter_message?.trim()) ok.add(d.id);
+    }
   }
   const got = new Set(drafts.map((d) => d.id));
   const skippedNow = targets.map((t) => t.id).filter((id) => !got.has(id));

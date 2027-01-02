@@ -44,10 +44,17 @@ export async function requestBecauseDrafts() {
     const patch: Record<string, unknown> = { because_phrase: cut(d.because.trim(), MAX.value), because_tag: TAGS.includes(String(d.tag)) ? d.tag : "hypothesis", because_only_us: !!d.only_us, because_by: "ai", trust_axis: axisOf(d.type) };
     // AIを待つ間にお客様が「なぜなら」を書いていたら上書きしない（空のままの行だけに入れる）
     // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
-    const { count: upd, error: updErr } = await supabase.from("sheet_rows").update(patch, { count: "exact" }).eq("id", d.id).eq("company_id", company.id).or("because_phrase.is.null,because_phrase.eq.");
+    const { count: upd, error: updErr } = await supabase.from("sheet_rows").update(patch, { count: "exact" }).eq("id", d.id).eq("company_id", company.id)
+      .eq("value_raw", t.value) // 待つ間に提供価値が直された組には入れない（直す前の文への「なぜなら」なので）
+      .or("because_phrase.is.null,because_phrase.eq.");
     if (updErr) { failed++; continue; }
+    if (!upd) {
+      // 入らなかった理由を分ける：御社が書いていたなら済み。まだ空なら（文が直された）「下書きが入らなかった」に数えて知らせる
+      const { data: now } = await supabase.from("sheet_rows").select("because_phrase").eq("id", d.id).eq("company_id", company.id).maybeSingle();
+      if (!now || now.because_phrase?.trim()) ok.add(d.id);
+      continue;
+    }
     ok.add(d.id);
-    if (!upd) continue;
     saved++;
     // お客様の体験価値は上書きしない（空のときだけAIの下書きを入れる）。AIを待つ間に、体験価値だけを書いていることもあるので（STEP 1・STEP 5 の「直す」）、
     // 「なぜなら」とは分けて、いまも両方の欄が空の行だけに入れる
