@@ -125,8 +125,10 @@ export async function runVagueCheck() {
 
 /** moved：組が別の状態に変わり、押した場所（編集欄）が一覧から消えるとき。now：開いているあいだに文が変わっていて保存しなかったとき、いま保存されている文 */
 /** fresh：「この組だけAIに頼む」で、新しい案が入ったとき */
-type Result = { ok: boolean; error?: string; moved?: boolean; fresh?: boolean; now?: { v: string; e: string } };
+type Result = { ok: boolean; error?: string; /** できたことの文（画面の下に出す） */ done?: string; moved?: boolean; fresh?: boolean; now?: { v: string; e: string } };
 const NOT_SAVED = "保存できませんでした。少し待って、もう一度お試しください。";
+/** 読み書きに失敗したとき：画面は描き直さない（描き直しでも読めないと、開いている編集欄ごと消えるため） */
+const NOT_RESTORED: Result = { ok: false, error: "案を戻せませんでした。少し待って、もう一度お試しください。" };
 const NOT_FOUND = "この組が見つかりませんでした。画面を読み込み直してください。";
 /** できなかった操作の終わり方：画面を描き直し（送信中の表示を残さない）、理由を返す */
 const failed = (error: string): Result => { revalidatePath("/sheet/merge"); return { ok: false, error }; };
@@ -331,9 +333,12 @@ export async function restoreDiagnosis(formData: FormData): Promise<Result> {
   // 位置ではなく中身で探す（別のタブで別案を頼むと履歴の並びがずれるため）
   const wantV = nl(String(formData.get("v") ?? ""));
   const wantE = nl(String(formData.get("e") ?? ""));
-  const { data: row } = await supabase.from("sheet_rows").select("id").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  const { data: row, error: rowErr } = await supabase.from("sheet_rows").select("id, seq, status").eq("id", rowId).eq("company_id", company.id).maybeSingle();
+  if (rowErr) return NOT_RESTORED;
   if (!row) return failed(NOT_FOUND);
-  const { data: d } = await supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history").eq("row_id", rowId).maybeSingle();
+  if (row.status !== "active") return failed("この組は、別の画面で先に保留か却下になっていたため、案は入れ替えていません。");
+  const { data: d, error: dErr } = await supabase.from("row_diagnoses").select("suggestion_value, suggestion_experience, redraft_history").eq("row_id", rowId).maybeSingle();
+  if (dErr) return NOT_RESTORED; // 読めなかっただけのときに「別の画面で変わっていた」と言わない
   const list = (Array.isArray(d?.redraft_history) ? d!.redraft_history : []).map(decodeVague).filter((x): x is VagueEntry => !!x);
   let idx = -1;
   list.forEach((x, i) => { if (nl(x.v) === wantV && nl(x.e) === wantE) idx = i; });
@@ -343,10 +348,11 @@ export async function restoreDiagnosis(formData: FormData): Promise<Result> {
   if (d?.suggestion_value) list.push({ v: d.suggestion_value as string, e: (d.suggestion_experience as string | null) ?? null });
   // 決めたあとの古い画面からは戻さない（1行も変わらなかったときも、戻したことにしない）
   const { data: saved, error } = await supabase.from("row_diagnoses").update({ suggestion_value: picked.v, suggestion_experience: picked.e, redraft_history: list.slice(-5) }).eq("row_id", rowId).is("resolved", null).select("row_id");
-  if (error) return failed(NOT_SAVED);
+  if (error) return NOT_RESTORED;
   if (!saved?.length) return failed("この組は、別の画面で先に決められていました。");
   await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "vague_check.restore", payload: { row_id: rowId } });
   revalidatePath("/sheet/merge");
-  return { ok: true };
+  // 案は一覧の上のほうで入れ替わり、押した場所では変わったことが分かりにくいので、何が起きたかを知らせる
+  return { ok: true, done: `No.${row.seq} のAIの案を、選んだ案に入れ替えました（まだ決めていません）。${d?.suggestion_value ? "いままで出ていた案は、「前に出た案から選ぶ」に残っています。" : ""}` };
 }
 
