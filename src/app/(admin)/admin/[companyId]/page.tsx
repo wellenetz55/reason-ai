@@ -3,10 +3,10 @@ import { EXPERIENCE_BY_AI } from "@/server/reviewedText";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { startView } from "@/app/(admin)/admin/view-actions";
-import { ClearIssuedLink } from "@/components/ClearIssuedLink";
+import { SignInLinkForm } from "@/components/SignInLinkForm";
 import { requireOperator } from "@/lib/session";
 import { STATUS_LABEL } from "@/lib/stages";
-import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, answerQuestion, resolveErrorReport, issueSignInLink, setContractStep, inviteCustomer, disableCustomer, setMainContact } from "../actions";
+import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, answerQuestion, resolveErrorReport, setContractStep, inviteCustomer, disableCustomer, setMainContact } from "../actions";
 import { MEETING_LABEL, ADVANCE_AFTER_MEETING, fmtMeeting, toLocalInput } from "@/lib/meetings";
 import { createHomework, withdrawHomework, reopenHomework } from "./homework-actions";
 import { KeepForm } from "@/components/KeepForm";
@@ -24,10 +24,6 @@ const toDateInput = (iso: string) => toLocalInput(iso).slice(0, 10);
 export default async function CompanyAdmin({ params, searchParams }: PageProps<"/admin/[companyId]">) {
   const { companyId } = await params;
   const sp = await searchParams;
-  const { cookies } = await import("next/headers");
-  const jar = await cookies();
-  const issuedLink = sp?.link === "1" ? (jar.get("issued_link")?.value ?? null) : null;
-  const linkError = typeof sp?.link_error === "string" ? sp.link_error : null;
   const statusError = typeof sp?.status_error === "string" ? sp.status_error : null;
   const statusOk = typeof sp?.status_ok === "string" ? sp.status_ok : null;
   const { supabase, isSuper } = await requireOperator();
@@ -81,7 +77,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
 
   return (
     <div>
-      <ClearQuery keys={["link_error", "status_error", "status_ok"]} />
+      <ClearQuery keys={["status_error", "status_ok"]} />
       {statusError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{statusError}</p>}
       {statusOk && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{statusOk}</p>}
       {Object.entries(ADVANCE_AFTER_MEETING).map(([kind, rule]) => rule.from.includes(c.status) && (meetings ?? []).some((m) => m.kind === kind && m.held_at) ? (
@@ -314,19 +310,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
       <section id="signin-link" className="mt-10 scroll-mt-6">
         <h2 className="text-sm text-ink-2">サインインリンクを発行</h2>
         <p className="text-xs text-ink-3 mt-1">メールが届かない担当者に、ベレネッツから直接リンクを渡すためのものです。リンクは1回限り・5分有効（Supabaseの設定に連動）。チャットやメールで本人にだけ送ってください。</p>
-        <form action={issueSignInLink} className="mt-2 flex gap-3 items-center">
-          <input type="hidden" name="company_id" value={c.id} />
-          <input type="email" name="email" required placeholder="担当者のメールアドレス" className="border-b hairline py-1 text-sm num w-80" />
-          <button className="btn-text" type="submit">発行</button>
-        </form>
-        {linkError && <p className="text-xs text-warm mt-2">{linkError}</p>}
-        {issuedLink && <ClearIssuedLink companyId={c.id} />}
-        {issuedLink && (
-          <div className="mt-3 rounded-[var(--radius)] bg-navy-soft px-4 py-3">
-            <p className="text-[11px] text-navy font-semibold">発行しました（この画面を離れると消えます。いまコピーして、本人にだけ送ってください）</p>
-            <p className="num text-[12px] break-all mt-1 select-all">{issuedLink}</p>
-          </div>
-        )}
+        <SignInLinkForm companyId={c.id} />
       </section>
 
       <section className="mt-10">

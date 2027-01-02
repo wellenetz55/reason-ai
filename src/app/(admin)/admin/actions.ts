@@ -331,34 +331,31 @@ export async function resolveErrorReport(formData: FormData): Promise<Result> {
   return { ok: true };
 }
 
-/** 顧客のサインインリンクを発行（メールが届かないときにベレネッツが直接渡す）。URLはクエリで会社ページに返す */
-export async function issueSignInLink(formData: FormData) {
+/**
+ * 顧客のサインインリンクを発行（メールが届かないときにベレネッツが直接渡す）。リンクは返事の中だけで返す（URL・履歴・クッキーに残さない）。
+ * 画面は描き直さない（クッキーを書く・消すだけでも画面が描き直され、出したリンクがすぐ消える）
+ */
+export async function issueSignInLink(formData: FormData): Promise<Result & { url?: string; to?: string }> {
   const { supabase, user: op } = await requireOperator();
   const companyId = String(formData.get("company_id"));
   const email = String(formData.get("email") || "").trim().toLowerCase();
-  if (!email) return;
+  if (!email) return { ok: false, error: "メールアドレスを入れてください。" };
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
   const { data: prof, error: pe } = await admin.from("profiles").select("id").eq("company_id", companyId);
   const { data: list, failed } = await listAllUsers(admin);
   const u = list?.users.find((x) => x.email?.toLowerCase() === email);
   if (!u || !(prof ?? []).some((p) => p.id === u.id)) {
-    const { redirect } = await import("next/navigation");
     // 読み込めなかっただけのときに「登録されていない」と出すと、登録済みの人をもう一度招待することになる
-    if (pe || (!u && failed)) redirect(`/admin/${companyId}?link_error=${encodeURIComponent("担当者の一覧を読み込めず、登録されているかを確かめられませんでした。リンクは発行していません。少し待って、もう一度「発行」を押してください")}#signin-link`);
-    redirect(`/admin/${companyId}?link_error=${encodeURIComponent("その会社の担当者として登録されていないメールアドレスです")}#signin-link`);
+    if (pe || (!u && failed)) return { ok: false, error: "担当者の一覧を読み込めず、登録されているかを確かめられませんでした。リンクは発行していません。少し待って、もう一度「発行」を押してください。" };
+    return { ok: false, error: "その会社の担当者として登録されていないメールアドレスです。" };
   }
   const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback` } });
-  const { redirect } = await import("next/navigation");
   const hashed = data?.properties?.hashed_token;
-  if (error || !hashed) redirect(`/admin/${companyId}?link_error=${encodeURIComponent(error?.message ?? "発行できませんでした")}#signin-link`);
-  const url = `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?token_hash=${encodeURIComponent(hashed!)}&type=magiclink`;
-  // トークンをURLに載せない（履歴・ログに残るため）。1回だけ読める短命クッキーで渡す
-  const { cookies } = await import("next/headers");
-  (await cookies()).set("issued_link", url, { httpOnly: true, secure: true, sameSite: "lax", path: `/admin/${companyId}`, maxAge: 120 });
+  if (error || !hashed) { console.error("issueSignInLink", error?.status, error?.message); return { ok: false, error: "リンクを発行できませんでした。少し待って、もう一度「発行」を押してください。" }; }
   // 誰が・誰宛てに発行したかを残す（リンクそのものは残さない）
   await supabase.from("activity_log").insert({ company_id: companyId, user_id: op.id, event: "admin.signin_link", payload: { to: email } });
-  redirect(`/admin/${companyId}?link=1#signin-link`);
+  return { ok: true, to: email, url: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?token_hash=${encodeURIComponent(hashed)}&type=magiclink` };
 }
 
 /** 解約した会社に、期限付きでダウンロードを戻す（days=0 で取り消し）。状態（cancelled）は変えない */
@@ -414,11 +411,4 @@ export async function resolveAlert(formData: FormData): Promise<Result> {
   if (companyId) revalidatePath(`/admin/${companyId}`);
   if (error) { console.error("resolveAlert", error.message); return { ok: false, error: "「済みにする」を保存できませんでした。少し待って、もう一度押してください。" }; }
   return { ok: true };
-}
-
-/** 発行したサインインリンクを表示し終えたら、クッキーを消す（再読み込み・戻るで再表示させない） */
-export async function clearIssuedLink(companyId: string) {
-  await requireOperator();
-  const { cookies } = await import("next/headers");
-  (await cookies()).set("issued_link", "", { httpOnly: true, secure: true, sameSite: "lax", path: `/admin/${companyId}`, maxAge: 0 });
 }
