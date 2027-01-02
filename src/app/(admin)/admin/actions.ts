@@ -374,20 +374,31 @@ export async function setReaccess(formData: FormData) {
 }
 
 /** 猶予・延長の終わりの日を変える（日本時間の日付。その日の終わりまで） */
-export async function setPhaseEnd(formData: FormData): Promise<Result> {
+export async function setPhaseEnd(formData: FormData): Promise<Result & { done?: string }> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("company_id"));
   const col = String(formData.get("col"));
   const day = String(formData.get("until") || "").trim();
   revalidatePath(`/admin/${id}`);
   if (!["grace_until", "extension_until"].includes(col) || !day) return { ok: false, error: "終わりの日が空のため、保存していません。" };
+  const NOT_SAVED = "終わりの日を保存できませんでした。会社の記録は変わっていません。少し待って、もう一度「保存」を押してください。";
+  const { data: cur, error: curErr } = await supabase.from("companies").select("status, grace_until, extension_until").eq("id", id).maybeSingle();
+  if (curErr || !cur) { console.error("setPhaseEnd.read", curErr?.code ?? "no row"); return { ok: false, error: NOT_SAVED }; }
+  // 開いたままの画面で、状態が先に変わっていた（毎朝の自動処理で「編集終了」になったなど）。日付だけ直しても、お客様の画面は戻らない
+  if (cur.status !== (col === "grace_until" ? "grace" : "extended")) return { ok: false, error: `この画面を開いたあとに、会社の状態が「${STATUS_LABEL[cur.status] ?? cur.status}」に変わっていたため、終わりの日は保存していません。期間を延ばすときは、先に「状態を変える」で状態を戻してから、日付を入れてください。` };
+  // 手を付けていない日付は書かない（別の画面で延ばした日を、開いたままの画面の古い日付に戻さないため）。いまと同じ日付なら書く（状態を変えた時刻のまま入っている終わりを、その日の23:59にそろえる）
+  const now = col === "grace_until" ? cur.grace_until : cur.extension_until;
+  const nowDay = now ? toLocalInput(now as string).slice(0, 10) : "";
+  const fate = fateOf(formData.get("seen_until"), nowDay, day);
+  if (fate === "keep" && day !== nowDay) return { ok: true, done: `日付を書き換えていないため、変えていません。いまの終わりの日は ${nowDay} です。` };
+  if (fate === "moved") return { ok: false, error: `この画面を開いたあとに、終わりの日が別の画面で ${nowDay || "空"} に変わっていたため、まだ保存していません（入れた日付：${day}）。欄には、いまの日付を出しています。変えるときは、もう一度日付を入れて「保存」を押してください。` };
   const { data: saved, error } = await supabase.from("companies").update({ [col]: new Date(`${day}T23:59:00+09:00`).toISOString() }).eq("id", id).select("id");
   // 延ばしたつもりで保存できていないと、毎朝の自動処理が前の日付のまま次の状態へ移してしまう
   if (error || !saved?.length) {
     console.error("setPhaseEnd", error?.message ?? "no row");
-    return { ok: false, error: "終わりの日を保存できませんでした。会社の記録は変わっていません。少し待って、もう一度「保存」を押してください。" };
+    return { ok: false, error: NOT_SAVED };
   }
-  return { ok: true };
+  return { ok: true, done: `終わりの日を ${day} にしました。` };
 }
 
 /** アラートを手で「済み」にする */

@@ -249,6 +249,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
             <ResultForm key={`${col}:${until ?? ""}`} action={setPhaseEnd} className="mt-3 flex flex-wrap items-center gap-3 text-sm">
               <input type="hidden" name="company_id" value={c.id} />
               <input type="hidden" name="col" value={col} />
+              <input type="hidden" name="seen_until" value={until ? toLocalInput(until).slice(0, 10) : ""} />
               <span className="text-xs text-ink-3">{c.status === "grace" ? "猶予の終わり（過ぎると「編集終了」に）" : "延長の終わり（過ぎると「顧問」に）"}</span>
               <input type="date" name="until" required defaultValue={until ? toLocalInput(until).slice(0, 10) : ""} className="border-b hairline py-1 num" />
               <button className="btn-text" type="submit">保存</button>
