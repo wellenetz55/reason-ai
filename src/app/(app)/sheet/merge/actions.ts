@@ -257,7 +257,7 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
   const sameText = (a: unknown, b: unknown) => nl(String(a ?? "")).trim() === nl(String(b ?? "")).trim();
   const current = !edited && d?.suggestion_value ? d : null; // いまの文に出ている案（直す前の文への案は数えない）
   const isNew = current
-    ? (!!r.suggestion_value && !sameText(r.suggestion_value, current.suggestion_value)) || (!!r.suggestion_experience && !sameText(r.suggestion_experience, current.suggestion_experience))
+    ? !!r.suggestion_value && (!sameText(r.suggestion_value, current.suggestion_value) || (!!r.suggestion_experience && !sameText(r.suggestion_experience, current.suggestion_experience)))
     : !!r.suggestion_value;
   const noNew = "AIに頼みましたが、新しい言い直し案は出ませんでした。";
   // いまの案があるときは、何も書き換えない（書くと、いま出ている案と同じものが「前に出た案」にも重なって入るため）
@@ -265,7 +265,8 @@ export async function redraftDiagnosis(formData: FormData): Promise<Result> {
   // 文が直されていた組は、AIが案を返さなくても、直す前の文への案を引き継がない（古い案が「AIの言い直し案」として残るため）
   const rec = {
     row_id: row.id, vague_score: Math.max(1, Math.min(3, Number(r.vague_score) || 1)), issues: (r.issues ?? []).slice(0, 3),
-    suggestion_value: r.suggestion_value || (edited ? null : d?.suggestion_value) || null, suggestion_experience: r.suggestion_experience || (edited ? null : d?.suggestion_experience) || null,
+    // 新しい案に体験価値が無いときは、前の案の体験価値を付けない（別の提供価値に付いていた体験価値と組になり、そのまま決まるため）。空なら、いまの体験価値のまま決まる
+    suggestion_value: r.suggestion_value || (edited ? null : d?.suggestion_value) || null, suggestion_experience: r.suggestion_value ? r.suggestion_experience || null : (edited ? null : d?.suggestion_experience) || null,
     resolved: null, checked_at: readAt,
   };
   // AIを待つ間（1分ほど）に、別の画面で決めた・文を直した・別の案が入ったことがあるので、書く直前に読み直す
