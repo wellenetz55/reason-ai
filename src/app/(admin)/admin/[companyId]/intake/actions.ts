@@ -63,7 +63,9 @@ export async function saveIntake(formData: FormData) {
   const tr = removing ? null : await readTranscript(formData);
   let trSaved = false;
   if (removing) {
-    await createAdminClient().from("diagnosis_intakes").update({ transcript: null, transcript_name: null, updated_by: user.id, updated_at: new Date().toISOString() }).eq("company_id", companyId);
+    const { error: re } = await createAdminClient().from("diagnosis_intakes").update({ transcript: null, transcript_name: null, updated_by: user.id, updated_at: new Date().toISOString() }).eq("company_id", companyId);
+    // 外せていないのに「外しました」と出すと、外したつもりの書き起こしが、AIの材料に使われ続ける
+    if (re) { console.error("saveIntake.removeTranscript", re.code); fail("記録は保存しましたが、書き起こしを外せませんでした（まだ登録されたままです）。少し待って、もう一度お試しください。"); }
   }
   if (tr && "error" in tr) fail("記録は保存しました。" + tr.error + (formData.get("start_diagnosis") === "1" ? "（適合診断はまだ始めていません）" : ""));
   if (tr && "text" in tr) {
