@@ -34,6 +34,10 @@ export async function requestBecauseDrafts() {
   const drafts = await aiGuard(supabase, company.id, user.id, "because.draft", () => draftBecause({ companyName: company.name, profile, rows: targets }));
   if (!drafts) { revalidatePath("/sheet/trust"); return; }
   const TAGS = ["fact", "verify", "hypothesis"];
+  // 待つ間に体験価値が別の画面で直された組には入れない（直す前の体験価値を見て書いた「なぜなら」なので）。空だった体験価値が書かれただけなら入れる
+  const { data: nowRows, error: nowErr } = await supabase.from("sheet_rows").select("id, experience_value, experience_value_v1, because_phrase").eq("company_id", company.id).in("id", targets.map((t) => t.id));
+  if (nowErr) console.error("because.draft reread", nowErr.code); // 読み直せなかったときは、これまでどおり入れる（提供価値と「なぜなら」が空かは、下の保存の条件で確かめる）
+  const nowBy = new Map((nowRows ?? []).map((r) => [r.id as string, r]));
   // 実際に下書きが入った行だけを数える（AIが1組も返さない・保存できないときに、押しても何も起きなかったように見えないように）
   let tried = 0, saved = 0, failed = 0;
   const ok = new Set<string>(); // 保存の失敗なしに終わった組（待つ間に御社が書いた分を含む）
@@ -41,6 +45,11 @@ export async function requestBecauseDrafts() {
     const t = targets.find((x) => x.id === d.id);
     if (!t || typeof d.because !== "string" || !d.because.trim()) continue;
     tried++;
+    const cur = nowBy.get(t.id);
+    if (cur && t.experience?.trim() && nl(cur.experience_value ?? cur.experience_value_v1) !== nl(t.experience)) {
+      if (cur.because_phrase?.trim()) ok.add(d.id); // 御社が「なぜなら」も書いていたなら済み。まだ空なら「下書きが入らなかった」に数えて知らせる
+      continue;
+    }
     const patch: Record<string, unknown> = { because_phrase: cut(d.because.trim(), MAX.value), because_tag: TAGS.includes(String(d.tag)) ? d.tag : "hypothesis", because_only_us: !!d.only_us, because_by: "ai", trust_axis: axisOf(d.type) };
     // AIを待つ間にお客様が「なぜなら」を書いていたら上書きしない（空のままの行だけに入れる）
     // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
