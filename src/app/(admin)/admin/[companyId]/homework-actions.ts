@@ -73,7 +73,8 @@ export async function withdrawHomework(formData: FormData): Promise<HwDone> {
   const id = String(formData.get("id"));
   const companyId = String(formData.get("company_id"));
   const { data: del, error } = await supabase.from("homeworks").delete().eq("id", id).eq("company_id", companyId).eq("status", "open").select("id");
-  if (error || !del?.length) return { ok: false, error: error ? "取り下げられませんでした：" + error.message : "取り下げられませんでした。お客様がすでに回答した可能性があります。画面を読み込み直すと、いまの状態が分かります（書きかけの文があれば、先に写しておいてください）。" };
+  if (!error && !del?.length) revalidatePath(`/admin/${companyId}`); // 開いたままの画面に、いまの状態を出す
+  if (error || !del?.length) return { ok: false, error: error ? "取り下げられませんでした：" + error.message : "取り下げられませんでした。お客様がすでに回答した可能性があります" };
   revalidatePath(`/admin/${companyId}`);
   revalidatePath("/homework");
   revalidatePath("/", "layout");
@@ -86,6 +87,7 @@ export async function reopenHomework(formData: FormData): Promise<HwDone> {
   const id = String(formData.get("id"));
   const companyId = String(formData.get("company_id"));
   const { data: re, error } = await supabase.from("homeworks").update({ status: "open", answered_at: null }).eq("id", id).eq("company_id", companyId).neq("status", "open").select("id");
+  if (!error && !re?.length) revalidatePath(`/admin/${companyId}`);
   if (error || !re?.length) return { ok: false, error: error ? "もう一度出せませんでした：" + error.message : "すでに未回答に戻っています" };
   revalidatePath(`/admin/${companyId}`);
   revalidatePath("/homework");

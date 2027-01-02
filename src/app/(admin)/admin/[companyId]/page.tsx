@@ -27,8 +27,6 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
   const { cookies } = await import("next/headers");
   const jar = await cookies();
   const issuedLink = sp?.link === "1" ? (jar.get("issued_link")?.value ?? null) : null;
-  const memberError = typeof sp?.member_error === "string" ? sp.member_error : null;
-  const memberOk = sp?.member_ok === "1";
   const linkError = typeof sp?.link_error === "string" ? sp.link_error : null;
   const statusError = typeof sp?.status_error === "string" ? sp.status_error : null;
   const statusOk = typeof sp?.status_ok === "string" ? sp.status_ok : null;
@@ -83,7 +81,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
 
   return (
     <div>
-      <ClearQuery keys={["member_ok", "member_error", "link_error", "status_error", "status_ok"]} />
+      <ClearQuery keys={["link_error", "status_error", "status_ok"]} />
       {statusError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{statusError}</p>}
       {statusOk && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{statusOk}</p>}
       {Object.entries(ADVANCE_AFTER_MEETING).map(([kind, rule]) => rule.from.includes(c.status) && (meetings ?? []).some((m) => m.kind === kind && m.held_at) ? (
@@ -291,8 +289,8 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
                 <span className="text-[11px] text-ink-3 no-underline">{m.disabled_at ? "外しました（追加し直すと戻ります）" : m.role === "customer_admin" ? "主担当" : "担当者"}</span>
                 {!m.disabled_at && m.role !== "customer_admin" && (
                   <>
-                    <form action={setMainContact}><input type="hidden" name="id" value={m.id} /><input type="hidden" name="company_id" value={c.id} /><button className="btn-text text-xs" type="submit" data-confirm={`${m.display_name || "この人"}さんを主担当にします（いまの主担当は担当者になります）。よろしいですか？`}>主担当にする</button></form>
-                    <form action={disableCustomer}><input type="hidden" name="id" value={m.id} /><input type="hidden" name="company_id" value={c.id} /><button className="btn-text text-xs text-ink-3" type="submit" data-confirm={`${m.display_name || "この人"}さんを外します。サインインできなくなります。よろしいですか？`}>外す</button></form>
+                    <ResultForm action={setMainContact}><input type="hidden" name="id" value={m.id} /><input type="hidden" name="company_id" value={c.id} /><button className="btn-text text-xs" type="submit" data-confirm={`${m.display_name || "この人"}さんを主担当にします（いまの主担当は担当者になります）。よろしいですか？`}>主担当にする</button></ResultForm>
+                    <ResultForm action={disableCustomer}><input type="hidden" name="id" value={m.id} /><input type="hidden" name="company_id" value={c.id} /><button className="btn-text text-xs text-ink-3" type="submit" data-confirm={`${m.display_name || "この人"}さんを外します。サインインできなくなります。よろしいですか？`}>外す</button></ResultForm>
                   </>
                 )}
               </li>
@@ -300,19 +298,17 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
           </ul>
         )}
         {gate.ok ? (
-          <form action={inviteCustomer} className="mt-3 flex flex-wrap gap-3 items-center">
+          <KeepForm action={inviteCustomer} className="mt-3 flex flex-wrap gap-3 items-center" noticeClassName="basis-full">
             <input type="hidden" name="company_id" value={c.id} />
             <input type="email" name="email" required placeholder="メールアドレス" className="border-b hairline py-1 text-sm num w-72" />
             <input name="display_name" placeholder="お名前（任意・「様」は不要）" className="border-b hairline py-1 text-sm w-40" />
             <button className="btn-primary" type="submit">追加して招待する</button>
-          </form>
+          </KeepForm>
         ) : (
           <p className="mt-3 rounded-[var(--radius)] bg-paper-2 px-4 py-3 text-[13px] text-ink-2 max-w-[44em]">
             {gate.reason}。<Link href={`/admin/${c.id}/intake`} className="underline underline-offset-4 ml-1">適合診断の記録へ</Link>
           </p>
         )}
-        {memberError && <p className="text-xs text-warm mt-2">{memberError}</p>}
-        {memberOk && <p className="text-xs text-navy mt-2">招待メールを送りました。</p>}
       </section>
 
       <section id="signin-link" className="mt-10 scroll-mt-6">
