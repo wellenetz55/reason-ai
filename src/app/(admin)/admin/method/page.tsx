@@ -1,10 +1,8 @@
 import { requireSuperAdmin } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { savePrompt, saveFixedText } from "./actions";
 import { PROFILE_ITEMS } from "@/lib/profileItems";
 import { NOT_READY } from "@/lib/stages";
-import { ClearQuery } from "@/components/ClearQuery";
-import { ResultForm } from "@/components/ResultForm";
+import { MethodTextForm } from "@/components/MethodTextForm";
 import { RecordLoadFailed } from "@/components/LoadFailed";
 
 /** 使っているプロンプトのキーと用途（本文は DB） */
@@ -31,11 +29,8 @@ const FIXED_KEYS: { key: string; label: string; stage?: string }[] = [
   ...PROFILE_ITEMS.filter((i) => i.group === "B").map((i) => ({ key: `step0_${i.key}`, label: `STEP 0 問い：${i.label}` })),
 ];
 
-export default async function MethodPage({ searchParams }: PageProps<"/admin/method">) {
+export default async function MethodPage() {
   await requireSuperAdmin();
-  const sp = await searchParams;
-  const err = typeof sp?.error === "string" ? sp.error : null;
-  const notice = typeof sp?.notice === "string" ? sp.notice : null;
   const admin = createAdminClient();
   const [{ data: prompts, error: promptsErr }, { data: texts, error: textsErr }, { data: facets }, { count: techniques }] = await Promise.all([
     admin.from("method_prompts").select("key, version, body, is_active, created_at").order("key").order("version", { ascending: false }),
@@ -49,26 +44,20 @@ export default async function MethodPage({ searchParams }: PageProps<"/admin/met
   const active = new Map((prompts ?? []).filter((p) => p.is_active).reverse().map((p) => [p.key, p])); // 有効な版が2つ残っているときは、AIが使う新しいほうを出す（一覧は新しい順。後から入れたものが残る）
   const versions = (key: string) => (prompts ?? []).filter((p) => p.key === key).length;
   const fixed = new Map((texts ?? []).map((t) => [t.key, t]));
-  const ta = "w-full border-b hairline py-2 text-sm font-mono leading-relaxed";
 
   return (
     <div>
       <h1 className="serif text-[28px] leading-tight">メソッド資産</h1>
       <p className="text-sm text-ink-2 mt-2 max-w-[40em]">サーバ側だけで使う資産。顧客画面・顧客向けAPI・リポジトリには出ません。ここで直すと次のAI呼び出しから効きます（プロンプトは版が残ります）。</p>
-      <ClearQuery keys={["error", "notice"]} />
-      {err && <p className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{err}</p>}
-      {notice && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{notice}</p>}
 
       <section className="mt-10 space-y-10">
         <h2 className="serif text-[18px]">AIへの指示文（プロンプト）</h2>
         {promptsErr && <RecordLoadFailed what="指示文" />}
         {!promptsErr && PROMPT_KEYS.map(({ key, label }) => (
-          <form key={key} action={savePrompt} className="max-w-[820px]">
-            <input type="hidden" name="key" value={key} />
-            <p className="text-sm">{label} <span className="num text-[11px] text-ink-3 ml-2">{key} · v{active.get(key)?.version ?? 0}{versions(key) ? `（${versions(key)}版）` : "（未設定）"}</span></p>
-            <textarea name="body" defaultValue={active.get(key)?.body ?? ""} rows={14} className={ta + " mt-2"} placeholder="未設定。共通ルール（架空の数値を作らない／出典を明かさない等）はコード側に固定されているので、ここには用途ごとの指示だけ" />
+          <MethodTextForm key={key} kind="prompt" name={key} now={active.get(key)?.body ?? ""} rows={14} className="max-w-[820px]" placeholder="未設定。共通ルール（架空の数値を作らない／出典を明かさない等）はコード側に固定されているので、ここには用途ごとの指示だけ"
+            head={<p className="text-sm">{label} <span className="num text-[11px] text-ink-3 ml-2">{key} · v{active.get(key)?.version ?? 0}{versions(key) ? `（${versions(key)}版）` : "（未設定）"}</span></p>}>
             <button className="btn-text mt-2 -ml-1.5" type="submit">新しい版として保存して有効化</button>
-          </form>
+          </MethodTextForm>
         ))}
       </section>
 
@@ -76,25 +65,21 @@ export default async function MethodPage({ searchParams }: PageProps<"/admin/met
         <h2 className="serif text-[18px]">固定文・問い</h2>
         {textsErr && <RecordLoadFailed what="固定文・問い" />}
         {!textsErr && FIXED_KEYS.filter((f) => !(f.stage && NOT_READY.has(f.stage))).map(({ key, label }) => (
-          <ResultForm key={`${key}-${fixed.has(key)}`} action={saveFixedText} className="max-w-[820px]">
-            <input type="hidden" name="key" value={key} />
-            <p className="text-sm">{label} <span className="num text-[11px] text-ink-3 ml-2">{key}{fixed.get(key) ? "" : "（未設定）"}</span></p>
-            <textarea name="body" defaultValue={fixed.get(key)?.body ?? ""} rows={key.startsWith("step0_b") || /^diag_q\d$/.test(key) ? 2 : 5} className={ta + " mt-2"} required />
+          <MethodTextForm key={key} kind="fixed" name={key} now={fixed.get(key)?.body ?? ""} rows={key.startsWith("step0_b") || /^diag_q\d$/.test(key) ? 2 : 5} className="max-w-[820px]"
+            head={<p className="text-sm">{label} <span className="num text-[11px] text-ink-3 ml-2">{key}{fixed.get(key) ? "" : "（未設定）"}</span></p>}>
             <button className="btn-text mt-2 -ml-1.5" type="submit">保存</button>
             {fixed.has(key) && <button className="btn-text mt-2 text-xs text-ink-3" type="submit" name="delete" value="1" formNoValidate data-confirm="この固定文を消します（お客様の画面から消えます）。よろしいですか？">消す</button>}
-          </ResultForm>
+          </MethodTextForm>
         ))}
         {!textsErr && <details className="max-w-[820px] text-ink-3">
           <summary className="text-sm cursor-pointer">画面が準備中の段階の固定文（いまは顧客画面に出ません）</summary>
           <div className="mt-4 space-y-8">
             {FIXED_KEYS.filter((f) => f.stage && NOT_READY.has(f.stage)).map(({ key, label }) => (
-              <ResultForm key={`${key}-${fixed.has(key)}`} action={saveFixedText}>
-                <input type="hidden" name="key" value={key} />
-                <p className="text-sm">{label} <span className="text-[11px] ml-1">準備中</span> <span className="num text-[11px] ml-2">{key}{fixed.get(key) ? "" : "（未設定）"}</span></p>
-                <textarea name="body" defaultValue={fixed.get(key)?.body ?? ""} rows={5} className={ta + " mt-2"} required />
+              <MethodTextForm key={key} kind="fixed" name={key} now={fixed.get(key)?.body ?? ""} rows={5}
+                head={<p className="text-sm">{label} <span className="text-[11px] ml-1">準備中</span> <span className="num text-[11px] ml-2">{key}{fixed.get(key) ? "" : "（未設定）"}</span></p>}>
                 <button className="btn-text mt-2 -ml-1.5" type="submit">保存（画面ができたら使われます）</button>
                 {fixed.has(key) && <button className="btn-text mt-2 text-xs text-ink-3" type="submit" name="delete" value="1" formNoValidate data-confirm="この固定文を消します（お客様の画面から消えます）。よろしいですか？">消す</button>}
-              </ResultForm>
+              </MethodTextForm>
             ))}
           </div>
         </details>}
