@@ -5,7 +5,6 @@ import { MEETING_LABEL, fmtMeeting, safeMeetingUrl, toLocalInput } from "@/lib/m
 import { fateOf } from "@/lib/editBase";
 import { STATUS_LABEL } from "@/lib/stages";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
 import type { KeepResult } from "@/components/KeepForm";
 import { applyStatus, advanceAfterMeeting } from "@/server/statusAdvance";
@@ -146,20 +145,20 @@ export async function setMainContact(formData: FormData): Promise<Result & { don
 const CONTRACT_COLS = { applied: "applied_at", contracted: "contracted_at", paid: "paid_at" } as const;
 
 /** 申込・契約・入金の日時を記録する／取り消す（契約と請求そのものはアプリ外） */
-export async function setContractStep(formData: FormData) {
+export async function setContractStep(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("company_id"));
   const step = String(formData.get("step")) as keyof typeof CONTRACT_COLS;
   const col = CONTRACT_COLS[step];
-  if (!col) return;
+  if (!col) return { ok: false, error: "記録する段階を読み取れませんでした。画面を読み込み直してください。" };
   const clear = formData.get("clear") === "1";
-  const failed = () => redirect(`/admin/${id}?status_error=${encodeURIComponent("申込・契約・入金の記録を保存できませんでした。何も変わっていません（お客様へのメールも送っていません）。少し待って、もう一度お試しください")}`);
+  const FAILED = { ok: false, error: "申込・契約・入金の記録を保存できませんでした。何も変わっていません（お客様へのメールも送っていません）。少し待って、もう一度お試しください。" };
   const now = new Date().toISOString();
   const patch: Record<string, string | null> = { [col]: clear ? null : now };
   if (!clear) {
     // 後の段階を記録したら、空いている前の段階も同時に埋める（顧客画面の進み具合が矛盾しないように）
     const { data: cur, error: curErr } = await supabase.from("companies").select("applied_at, contracted_at").eq("id", id).single();
-    if (curErr) { console.error("setContractStep.read", curErr.message); failed(); } // 読めないまま進むと、前の段階の日時をいまの時刻で上書きしてしまう
+    if (curErr) { console.error("setContractStep.read", curErr.message); return FAILED; } // 読めないまま進むと、前の段階の日時をいまの時刻で上書きしてしまう
     if ((step === "contracted" || step === "paid") && !cur?.applied_at) patch.applied_at = now;
     if (step === "paid" && !cur?.contracted_at) patch.contracted_at = now;
   }
@@ -170,7 +169,7 @@ export async function setContractStep(formData: FormData) {
   }
   const { error } = await supabase.from("companies").update(patch).eq("id", id);
   // 記録できていないのに「ご入金を確認しました」のメールを送らない
-  if (error) { console.error("setContractStep", error.message); failed(); }
+  if (error) { console.error("setContractStep", error.message); return FAILED; }
   let unsent = false; // お客様への案内メールを、1通でも送れなかった
   // 申込以降のどの段階を記録しても、「申込がありました」は対応済み。契約以降なら「診断結果を開きました」も済み
   // 入金を確認したら、お客様にキックオフ日を選んでもらう案内を送る
@@ -202,7 +201,8 @@ export async function setContractStep(formData: FormData) {
   revalidatePath(`/admin/${id}`);
   revalidatePath("/admin");
   // 記録はできたが案内が届いていないと、お客様はキックオフ日を選ぶ番だと気づけない。黙って終わらせない
-  if (unsent) redirect(`/admin/${id}?status_error=${encodeURIComponent("入金を記録しました。ただし、お客様への「ご入金を確認しました」のメールを、一部またはすべての担当者に送れませんでした（担当者が登録されていない場合、キックオフの候補日を読み込めなかった場合も含みます）。お客様に直接ご連絡ください")}`);
+  if (unsent) return { ok: false, error: "入金を記録しました。ただし、お客様への「ご入金を確認しました」のメールを、一部またはすべての担当者に送れませんでした（担当者が登録されていない場合、キックオフの候補日を読み込めなかった場合も含みます）。お客様に直接ご連絡ください。" };
+  return { ok: true };
 }
 
 const MEETING_KINDS = ["kickoff", "session1", "midcheck", "session2", "session3", "advisor_monthly", "internal"] as const;
@@ -278,7 +278,7 @@ export async function updateMeeting(formData: FormData): Promise<Result & { now?
     if (to) {
       revalidatePath(`/admin/${companyId}`);
       revalidatePath("/", "layout");
-      redirect(`/admin/${companyId}?status_ok=${encodeURIComponent(`${MEETING_LABEL[own.kind] ?? "面談"}を実施済にしたので、状態を「${STATUS_LABEL[to]}」に進めました。お客様側に次のステップが開きます`)}`);
+      return { ok: true, done: `${MEETING_LABEL[own.kind] ?? "面談"}を実施済にしたので、状態を「${STATUS_LABEL[to]}」に進めました。お客様側に次のステップが開きます。` };
     }
   }
   revalidatePath(`/admin/${companyId}`);
@@ -363,18 +363,20 @@ export async function issueSignInLink(formData: FormData): Promise<Result & { ur
 }
 
 /** 解約した会社に、期限付きでダウンロードを戻す（days=0 で取り消し）。状態（cancelled）は変えない */
-export async function setReaccess(formData: FormData) {
+export async function setReaccess(formData: FormData): Promise<Result> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("company_id"));
   const days = Number(formData.get("days") || 0);
   const until = days > 0 ? new Date(Date.now() + days * 86_400_000).toISOString() : null;
-  const { error } = await supabase.from("companies").update({ reaccess_until: until }).eq("id", id).eq("status", "cancelled");
-  const { redirect } = await import("next/navigation");
-  if (error) redirect(`/admin/${id}?status_error=${encodeURIComponent("保存できませんでした（migration 0016 が未適用の可能性があります）：" + error.message)}`);
+  const { data: saved, error } = await supabase.from("companies").update({ reaccess_until: until }).eq("id", id).eq("status", "cancelled").select("id");
+  if (error) { console.error("setReaccess", error.message); return { ok: false, error: `${until ? "閲覧を再開" : "閲覧を閉じる操作を保存"}できませんでした。何も変わっていません。少し待って、もう一度お試しください。` }; }
+  // 開いたままの画面で、状態が先に変わっていた（1行も変わらない）。再開したことにせず、依頼の知らせも済みにしない
+  if (!saved?.length) { revalidatePath(`/admin/${id}`); return { ok: false, error: "この画面を開いたあとに、会社の状態が「解約」ではなくなっていたため、何も変えていません。いまの状態を確かめてください。" }; }
   // 閲覧を再開したら「閲覧の再開を依頼されました」は済み
   if (until) await supabase.from("alerts").update({ resolved_at: new Date().toISOString() }).eq("company_id", id).is("resolved_at", null).contains("payload", { type: "reaccess_requested" });
   revalidatePath(`/admin/${id}`);
   revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 /** 猶予・延長の終わりの日を変える（日本時間の日付。その日の終わりまで） */

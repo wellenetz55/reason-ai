@@ -14,18 +14,14 @@ import { ResultForm } from "@/components/ResultForm";
 import { MeetingForm } from "@/components/MeetingForm";
 import { HomeworkEdit } from "@/components/HomeworkEdit";
 import { becauseBody } from "@/lib/because";
-import { ClearQuery } from "@/components/ClearQuery";
 import { loadKickoff } from "@/server/kickoff";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadIntake, describeTarget, VERDICT_LABEL, inviteGate } from "@/server/intake";
 
 const toDateInput = (iso: string) => toLocalInput(iso).slice(0, 10);
 
-export default async function CompanyAdmin({ params, searchParams }: PageProps<"/admin/[companyId]">) {
+export default async function CompanyAdmin({ params }: PageProps<"/admin/[companyId]">) {
   const { companyId } = await params;
-  const sp = await searchParams;
-  const statusError = typeof sp?.status_error === "string" ? sp.status_error : null;
-  const statusOk = typeof sp?.status_ok === "string" ? sp.status_ok : null;
   const { supabase, isSuper } = await requireOperator();
   const [{ data: c }, { data: rows }, { data: reviews }, { data: hw }, { data: qs }, { data: progress }, { data: meetings }, { data: errs }] = await Promise.all([
     supabase.from("companies").select("*").eq("id", companyId).single(),
@@ -77,9 +73,6 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
 
   return (
     <div>
-      <ClearQuery keys={["status_error", "status_ok"]} />
-      {statusError && <p role="alert" className="mt-4 rounded-[var(--radius)] border border-warm bg-warm-soft px-4 py-3 text-sm max-w-[44em]">{statusError}</p>}
-      {statusOk && <p className="mt-4 rounded-[var(--radius)] bg-navy-soft px-4 py-3 text-sm max-w-[44em]">{statusOk}</p>}
       {Object.entries(ADVANCE_AFTER_MEETING).map(([kind, rule]) => rule.from.includes(c.status) && (meetings ?? []).some((m) => m.kind === kind && m.held_at) ? (
         <ResultForm key={kind} action={setStatus} className="mt-4 rounded-[var(--radius)] border-2 border-warm bg-warm-soft px-5 py-4 max-w-[44em] flex flex-wrap items-center gap-3">
           <input type="hidden" name="company_id" value={c.id} />
@@ -144,7 +137,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
         )}
         <div className="mt-3 flex flex-wrap gap-6 text-sm">
           {([["applied", "申込", c.applied_at], ["contracted", "契約済", c.contracted_at], ["paid", "入金済", c.paid_at]] as const).map(([step, label, at]) => (
-            <form key={step} action={setContractStep} className="flex items-center gap-2">
+            <ResultForm key={step} action={setContractStep} className="flex items-center gap-2">
               <input type="hidden" name="company_id" value={c.id} />
               <input type="hidden" name="step" value={step} />
               {at ? (
@@ -157,7 +150,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
               ) : (
                 <button className="btn-text" type="submit" data-confirm={step === "paid" ? "入金済にすると、お客様の担当者全員にメールが送られます。よろしいですか？" : undefined}>{label}にする</button>
               )}
-            </form>
+            </ResultForm>
           ))}
         </div>
       </section>
@@ -252,20 +245,20 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
             <p className="font-semibold text-[13px]">解約後のデータへの再アクセス</p>
             <p className="text-xs text-ink-3 mt-1">解約した会社のお客様は、何も見られません（サインインすると「閲覧の再開を依頼する」画面だけが出ます）。依頼があったら、ここで期限付きで閲覧とダウンロードを戻します（編集はできません）。期限が来ると自動で閉じます。状態は「解約」のままです。</p>
             {c.reaccess_until && new Date(c.reaccess_until) > new Date() ? (
-              <form action={setReaccess} className="mt-2 flex flex-wrap items-center gap-3">
+              <ResultForm action={setReaccess} className="mt-2 flex flex-wrap items-center gap-3">
                 <input type="hidden" name="company_id" value={c.id} />
                 <span className="text-navy text-[13px]"><span className="num">{fmtMeeting(c.reaccess_until)}</span> まで閲覧・ダウンロードできます</span>
                 <input type="hidden" name="days" value="0" />
                 <button className="btn-text text-xs" type="submit">いま閉じる</button>
-              </form>
+              </ResultForm>
             ) : (
-              <form action={setReaccess} className="mt-2 flex flex-wrap items-center gap-3">
+              <ResultForm action={setReaccess} className="mt-2 flex flex-wrap items-center gap-3">
                 <input type="hidden" name="company_id" value={c.id} />
                 <select name="days" defaultValue="14" className="border-b hairline py-1 text-sm">
                   <option value="7">7日間</option><option value="14">14日間</option><option value="30">30日間</option>
                 </select>
                 <button className="btn-text" type="submit">閲覧を再開する（ロック解除）</button>
-              </form>
+              </ResultForm>
             )}
           </div>
         )}
