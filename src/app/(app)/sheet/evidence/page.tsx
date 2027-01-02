@@ -37,8 +37,6 @@ export default async function Page() {
   if (rowsErr || bErr || evErr) { console.error("sheet/evidence load", rowsErr?.code, bErr?.code, evErr?.code); return <LoadFailed stageKey="evidence" what="組と証拠" />; }
   const gate = stepGate("evidence", ctx);
   const aiErr = await lastAiError(supabase, company.id, "evidence.draft");
-  // いま自分が頼んだ「AIに探してもらう」の結果（エラーが出ているときは出さない）
-  const evNotice = aiErr ? null : await lastEvidenceNotice(supabase, company.id, user.id);
 
   // 並びは、確認セッション②で確定した順位の順。順位の無い組はそのあとに番号順
   const list: EvRow[] = (rows ?? []).filter((r) => r.value_raw)
@@ -55,6 +53,8 @@ export default async function Page() {
   const triedIds = new Set((tried ?? []).flatMap((t) => ((t.payload as { tried?: string[] } | null)?.tried ?? [])));
   const anyEv = new Set(evList.map((e) => e.row_id));
   const searchable = list.filter((r) => r.claims.length > 0 && !anyEv.has(r.id) && !triedIds.has(triedKey(r.id, r.claims))).length;
+  // いま自分が頼んだ「AIに探してもらう」の結果（エラーが出ているときは出さない）
+  const evNotice = aiErr ? null : await lastEvidenceNotice(supabase, company.id, user.id, searchable);
 
   return (
     <div>

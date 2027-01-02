@@ -207,10 +207,28 @@ export async function requestEvidenceCandidates() {
     row_id: d.row_id, claim_ref: d.claim_ref ? (() => { const c = targets.find((t) => t.id === d.row_id)?.claims.find((x) => x.ref === d.claim_ref); return c ? claimKey(c.ref, c.text) : null; })() : null, what: d.what || null, content: d.content, kind: d.kind, strength: STRENGTH_OF[d.kind],
     source: d.source || null, status: "candidate", created_by: "ai",
   }));
-  // 待つ間に別の画面で候補・証拠が入った組には入れない（同じ候補が二重にならないように）
-  const { data: nowEv } = await supabase.from("evidences").select("row_id").in("row_id", targets.map((t) => t.id));
+  // 待つ間に別の画面で候補・証拠が入った組には入れない（同じ候補が二重にならないように）。
+  // 「なぜなら」や答えの文が直された組、保留・却下になった組にも入れない（直す前の文への候補が入ると、その組は「候補あり」になり、いまの文ではAIに探してもらえないため）
+  const tids = targets.map((t) => t.id);
+  const [{ data: nowEv, error: nowEvErr }, { data: nowRows, error: nowRowsErr }, { data: nowBr, error: nowBrErr }] = await Promise.all([
+    supabase.from("evidences").select("row_id").in("row_id", tids),
+    supabase.from("sheet_rows").select("id, because_phrase").eq("company_id", company.id).eq("status", "active").in("id", tids),
+    supabase.from("brakes").select("id, row_id, counter_message, because").in("row_id", tids).eq("status", "active"),
+  ]);
+  // 読み直せなかったときは、入れずに知らせる（「探した」印もつけない）
+  if (nowEvErr || nowRowsErr || nowBrErr) {
+    console.error("evidence.draft reread", nowEvErr?.code, nowRowsErr?.code, nowBrErr?.code);
+    await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.draft.error", payload: { msg: "save" } });
+    back(); return;
+  }
   const busy = new Set((nowEv ?? []).map((e) => e.row_id));
-  const fresh = recs.filter((r) => !busy.has(r.row_id));
+  // ブレーキの返る順は決まっていないので、並べ替えてから比べる
+  const claimsKey = (cs: { ref: string; text: string }[]) => cs.map((c) => claimKey(c.ref, c.text)).sort().join("|");
+  const nowBy = new Map((nowRows ?? []).map((r) => [r.id, claimsKey(buildClaims(r, (nowBr ?? []).filter((b) => b.row_id === r.id)))]));
+  const moved = new Set(targets.filter((t) => !busy.has(t.id) && nowBy.has(t.id) && nowBy.get(t.id) !== claimsKey(t.claims)).map((t) => t.id));
+  const gone = tids.filter((id) => !busy.has(id) && !nowBy.has(id));
+  const skip = new Set([...busy, ...moved, ...gone]);
+  const fresh = recs.filter((r) => !skip.has(r.row_id));
   if (fresh.length) {
     const { error } = await supabase.from("evidences").insert(fresh);
     if (error) {
@@ -220,6 +238,6 @@ export async function requestEvidenceCandidates() {
       back(); return;
     }
   }
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.draft", payload: { unread, n: fresh.length, rows: targets.length, tried: targets.filter((t) => !busy.has(t.id)).map((t) => triedKey(t.id, t.claims)) } });
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: "evidence.draft", payload: { unread, n: fresh.length, rows: targets.length, moved: moved.size, gone: gone.length, tried: targets.filter((t) => !skip.has(t.id)).map((t) => triedKey(t.id, t.claims)) } });
   back();
 }

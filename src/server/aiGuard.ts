@@ -103,18 +103,23 @@ export async function lastRowNotice(supabase: SupabaseClient, companyId: string,
  * 1件も見つからなかったときはボタンの数字が減るだけになり、待ったあと何が起きたか分からないため）。2分たったら出さない。
  * 探した組の数は、実際に探した印（tried）の数で言う（待つ間に別の画面で候補が入った組は数えない）。
  */
-export async function lastEvidenceNotice(supabase: SupabaseClient, companyId: string, userId: string): Promise<string | null> {
+export async function lastEvidenceNotice(supabase: SupabaseClient, companyId: string, userId: string, /** いまAIが探せる組の数（0ならボタンが無いので「もう一度押すと」と言わない） */ searchable: number): Promise<string | null> {
   const since = new Date(Date.now() - 2 * 60_000).toISOString();
   const { data } = await supabase.from("activity_log").select("payload").eq("company_id", companyId).eq("user_id", userId).eq("event", "evidence.draft").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
-  const p = (data.payload ?? {}) as { n?: unknown; tried?: unknown; unread?: unknown };
+  const p = (data.payload ?? {}) as { n?: unknown; tried?: unknown; unread?: unknown; moved?: unknown; gone?: unknown };
   const searched = Array.isArray(p.tried) ? p.tried.length : 0;
-  if (searched <= 0) return null;
+  const moved = Number(p.moved) || 0, gone = Number(p.gone) || 0;
+  const movedNote = [
+    moved > 0 ? `待つあいだに「なぜなら」やブレーキへの答えが別の画面で変わった${moved}組には、候補を入れていません。${searchable > 0 ? "もう一度ボタンを押すと、いまの文で探せます。" : ""}` : "",
+    gone > 0 ? `待つあいだに保留・却下になった${gone}組には、候補を入れていません。` : "",
+  ].join("");
+  if (searched <= 0) return movedNote || null;
   const n = Number(p.n) || 0;
   const unread = Array.isArray(p.unread) ? p.unread.map((t) => String(t).replace(/\s+/g, " ")) : [];
   const unreadNote = unread.length ? `\n次の資料は文字を読み取れなかったため、探していません：${unread.slice(0, 3).map((t) => `「${t}」`).join("")}${unread.length > 3 ? ` ほか${unread.length - 3}件` : ""}。この中に裏づけがあるときは、下の組ごとの「証拠を足す」から入れてください。` : "";
-  if (n > 0) return `今回、AIが${searched}組を探し、証拠の候補を${n}件見つけました。下の組ごとの一覧に「候補」として入れました。候補は、担当者が採用するまで証拠になりません。${unreadNote}`;
-  return `今回、AIが${searched}組を探しましたが、会社の資料・面談の記録・適合診断の中に、裏づけになる箇所は見つかりませんでした（長い資料・記録は、一部だけを読んでいます）。この${searched}組は、「なぜなら」を書き直すまで、AIがもう一度探すことはありません。お客様の声や数字を集めて、下の組ごとの「証拠を足す」から入れてください。${unreadNote}`;
+  if (n > 0) return `今回、AIが${searched}組を探し、証拠の候補を${n}件見つけました。下の組ごとの一覧に「候補」として入れました。候補は、担当者が採用するまで証拠になりません。${movedNote}${unreadNote}`;
+  return `今回、AIが${searched}組を探しましたが、会社の資料・面談の記録・適合診断の中に、裏づけになる箇所は見つかりませんでした（長い資料・記録は、一部だけを読んでいます）。この${searched}組は、「なぜなら」を書き直すまで、AIがもう一度探すことはありません。お客様の声や数字を集めて、下の組ごとの「証拠を足す」から入れてください。${movedNote}${unreadNote}`;
 }
 
 /**
