@@ -55,3 +55,6 @@ export function opNow(o: Record<string, unknown> | null | undefined): Record<str
   const keys = [...MARKET_AXES.map((a) => a.key), "magnitude_score", "kaiten_step", "rank", "zougenjofu", "magnitude_text"];
   return Object.fromEntries(keys.map((k) => [k, String(o?.[k] ?? "")]));
 }
+
+/** 仮順位の入った組と順位を1つの文にしたもの。「確定する」を押した画面に出ていた仮順位と、いまの仮順位を比べるため */
+export const rankKey = (ranks: [string, number][]): string => ranks.map(([id, n]) => `${id}:${n}`).sort().join(",");

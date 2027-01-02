@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ClearQuery } from "@/components/ClearQuery";
 import { requireOperator } from "@/lib/session";
 import { loadFixedText } from "@/server/ai/client";
-import { MARKET_AXES, MARKS, MARK_LABEL, NICHE_QUESTIONS, marketTotal, opNow } from "@/lib/litmus";
+import { MARKET_AXES, MARKS, MARK_LABEL, NICHE_QUESTIONS, marketTotal, opNow, rankKey } from "@/lib/litmus";
 import { STATUS_LABEL } from "@/lib/stages";
 import { becauseBody } from "@/lib/because";
 import { RecordLoadFailed } from "@/components/LoadFailed";
@@ -117,8 +117,9 @@ export default async function LitmusAdmin({ params, searchParams }: PageProps<"/
           </form>
           <form action={confirmRanking} data-confirm={rankLock ? "順位に封をしたあとです（確認セッション②または③）。順位を確定し直すと、変わった順位は封の変更の記録に残ります。よろしいですか？" : undefined}>
             <input type="hidden" name="company_id" value={c.id} />
+            <input type="hidden" name="seen_ranks" value={rankKey(list.flatMap((r): [string, number][] => { const n = num(op.get(r.id)?.rank); return n === null ? [] : [[r.id, n]]; }))} />
             <button type="submit" className="btn-primary">仮順位をお客様のシートに確定する</button>
-            <p className="text-[11px] text-ink-3 mt-1 max-w-[26em]">確認セッション②で順位を決めてから押してください。押すと、お客様のシートとExcel出力に「順位」が出て、1位が主役の組になります。何度でも押し直せます。</p>
+            <p className="text-[11px] text-ink-3 mt-1 max-w-[26em]">確認セッション②で順位を決めてから押してください。「この組の採点を保存」で保存した仮順位だけが入ります。押すと、お客様のシートとExcel出力に「順位」が出て、1位が主役の組になります。何度でも押し直せます。</p>
           </form>
         </div>
       </section>

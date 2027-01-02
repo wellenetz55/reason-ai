@@ -2,14 +2,15 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
-import { MARKET_AXES, MARK_LABEL, marketTotal, opNow, type AxisKey } from "@/lib/litmus";
+import { MARKET_AXES, MARK_LABEL, marketTotal, opNow, rankKey, type AxisKey } from "@/lib/litmus";
 import { fateOf } from "@/lib/editBase";
 import { cut } from "@/lib/limits";
 import { sealOn, type Seal } from "@/lib/seals";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const back = (companyId: string, q: string) => redirect(`/admin/${companyId}/litmus?${q}`);
+/** 画面へ戻して理由・結果を出す。描き直しを頼んでから戻す（頼まないと、途中で止めたときに「少々お待ちください」が最長60秒残る） */
+const back = (companyId: string, q: string): never => { revalidatePath(`/admin/${companyId}/litmus`); redirect(`/admin/${companyId}/litmus?${q}`); };
 
 const mark = (s: string) => (["0", "1", "2", "3"].includes(s) ? Number(s) : null);
 
@@ -79,6 +80,9 @@ export async function confirmRanking(formData: FormData) {
   // 外した組・保留の組に残っている仮順位は数えない（重なりの判定や1位がずれないように）
   const active = new Set((rows ?? []).map((r) => r.id as string));
   const rankOf = new Map((ops ?? []).filter((o) => o.rank != null && active.has(o.row_id as string)).map((o) => [o.row_id as string, o.rank as number]));
+  // 画面に出ていた仮順位と、いまの仮順位が違えば確定しない（開いたままの画面から押して、見ていない順位がお客様のシートに出ないように）
+  const seen = formData.get("seen_ranks");
+  if (seen !== null && String(seen) !== rankKey([...rankOf])) return back(companyId, "error=" + encodeURIComponent("画面に出ていた一覧から、仮順位が変わったか、組が増減していたため、まだ確定していません。下の一覧に、いまの仮順位を出しています。確かめてから、もう一度「仮順位をお客様のシートに確定する」を押してください"));
   if (rankOf.size === 0) return back(companyId, "error=" + encodeURIComponent("いまある組に、仮順位がまだ1つも入っていません"));
   const nums = [...rankOf.values()];
   if (new Set(nums).size !== nums.length) return back(companyId, "error=" + encodeURIComponent("同じ順位が2つ以上あります。重ならないように直してから確定してください"));
@@ -135,12 +139,12 @@ export async function autoRank(formData: FormData) {
   ]);
   if (re || me || ne) return back(companyId, "error=" + encodeURIComponent("採点を読み込めませんでした。仮順位は変えていません。もう一度ボタンを押してください"));
   const op = new Map((market ?? []).filter((m) => m.scored_by === "operator").map((m) => [m.row_id as string, m.total as number | null]));
+  // 点を1つも入れずに文や仮順位だけを保存した組は、合計が0点で残っている。画面の一覧で「未」と出る組と同じ見方で、未採点として外す
+  const scored = new Set((market ?? []).filter((m) => m.scored_by === "operator" && marketTotal(m).filled > 0).map((m) => m.row_id as string));
   const cu = new Map((market ?? []).filter((m) => m.scored_by === "customer").map((m) => [m.row_id as string, (m.total as number | null) ?? 0]));
   const hold = new Set((niche ?? []).filter((n) => n.q1_pain_urgency === false && n.q2_actively_seeking === false).map((n) => n.row_id as string));
   const ranked = (rows ?? [])
     .filter((r) => scored.has(r.id) && op.get(r.id) != null && !hold.has(r.id))
-  // 点を1つも入れずに文や仮順位だけを保存した組は、合計が0点で残っている。画面の一覧で「未」と出る組と同じ見方で、未採点として外す
-  const scored = new Set((market ?? []).filter((m) => m.scored_by === "operator" && marketTotal(m).filled > 0).map((m) => m.row_id as string));
     .sort((a, b) => (op.get(b.id)! - op.get(a.id)!) || ((cu.get(b.id) ?? 0) - (cu.get(a.id) ?? 0)) || a.seq - b.seq);
   if (!ranked.length) return back(companyId, "error=" + encodeURIComponent("ベレネッツの採点が入った組がまだありません"));
   const pos = new Map(ranked.map((r, i) => [r.id, i + 1]));
