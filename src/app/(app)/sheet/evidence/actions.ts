@@ -86,6 +86,10 @@ export async function decideEvidence(formData: FormData): Promise<Result> {
   // 画面で見ていた状態と違う（候補を別の画面で先に採用した）ときは、古い画面の「見送る」で採用済みの証拠を消さない
   if (String(formData.get("seen") ?? "") !== ev.status) return failed(CHANGED);
   if (action === "accept" && ev.status === "candidate") {
+    // 画面を開いたあとに、組が保留・却下になった、または裏づける「なぜなら」が書き直された・外されたときは、見ていない文への証拠として採用しない
+    //（「書き直す前の文」と出ている候補は、承知のうえの採用なので止めない）
+    if (!(await ownRow(supabase, company.id, ev.row_id))) return failed("この候補の組は、別の画面で保留・却下になったか、いまの内容を確かめられなかったため、まだ採用していません。画面を確かめてから、もう一度お試しください。");
+    if (formData.get("fits") === "1" && ev.claim_ref && !(await claimsOf(supabase, company.id, ev.row_id)).some((c) => claimKey(c.ref, c.text) === ev.claim_ref)) return failed("この候補が裏づける「なぜなら」が、別の画面で変わっていたか、いまの内容を確かめられなかったため、まだ採用していません。いまの「なぜなら」を確かめてから、もう一度お選びください。");
     const kind = String(formData.get("kind") ?? "");
     // 保存できなかったとき（失敗、または1行も変わらなかった）は、採用したことにしない（操作の記録も残さない）
     const { data: saved, error: saveErr } = await supabase.from("evidences").update({ status: "adopted", ...(KIND_SET.has(kind) ? { kind, strength: STRENGTH_OF[kind] } : {}) }).eq("id", id).select("id");

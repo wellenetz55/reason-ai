@@ -14,7 +14,7 @@ const tagText: Record<string, string> = { fact: "text-fact", verify: "text-verif
 const OPT = "rounded-[var(--radius)] border px-3 py-1.5 text-[13px] font-medium transition-colors";
 
 /** 1件の証拠（採用済み）または候補 */
-function EvItem({ e, claimLabel }: { e: Ev; claimLabel: string | null }) {
+function EvItem({ e, claimLabel, fits = false }: { e: Ev; claimLabel: string | null; /** いまの「なぜなら」の文への候補か（書き直す前の文への候補ではないか） */ fits?: boolean }) {
   const cand = e.status === "candidate";
   return (
     <li className={`rounded-[var(--radius)] border px-4 py-3 ${cand ? "border-navy/40 bg-navy-soft" : "hairline bg-paper"}`}>
@@ -30,7 +30,7 @@ function EvItem({ e, claimLabel }: { e: Ev; claimLabel: string | null }) {
       {cand ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <ResultForm action={decideEvidence} done="採用しました。この組の「ついている証拠」に移しました。" className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="accept" />
+            <input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.status} /><input type="hidden" name="action" value="accept" />{fits && <input type="hidden" name="fits" value="1" />}
             <select name="kind" defaultValue={e.kind === "named_voice" ? "public_voice" : e.kind} className="border-b hairline py-1 text-[13px] bg-transparent" aria-label="証拠の種類">
               {EVIDENCE_KINDS.map((k) => <option key={k.key} value={k.key}>{k.short}</option>)}
             </select>
@@ -111,7 +111,7 @@ export function EvidenceBoard({ rows, evidences }: { rows: EvRow[]; evidences: E
                 {cands.length > 0 && (
                   <div>
                     <p className="text-[12px] font-semibold text-navy">候補（担当者が採用するまで証拠になりません）</p>
-                    <ul className="mt-2 space-y-2">{cands.map((e) => <EvItem key={e.id} e={e} claimLabel={label(e.claim_ref)} />)}</ul>
+                    <ul className="mt-2 space-y-2">{cands.map((e) => <EvItem key={e.id} e={e} claimLabel={label(e.claim_ref)} fits={r.claims.some((c) => claimKey(c.ref, c.text) === e.claim_ref)} />)}</ul>
                   </div>
                 )}
 
