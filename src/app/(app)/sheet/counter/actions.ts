@@ -32,6 +32,9 @@ async function loadOpenBrakes(supabase: Awaited<ReturnType<typeof requireStage>>
   return (data ?? []) as unknown as (BrakeRow & { created_at: string })[];
 }
 
+/** AIに渡した組の文（提供価値・体験価値）が、頼んだあとで直されたか */
+const pairMoved = (a: BrakeRow, b: BrakeRow) => nl(a.sheet_rows.value_raw) !== nl(b.sheet_rows.value_raw) || nl(a.sheet_rows.experience_value ?? a.sheet_rows.experience_value_v1) !== nl(b.sheet_rows.experience_value ?? b.sheet_rows.experience_value_v1);
+
 const toIn = (b: BrakeRow): CounterIn => ({
   id: b.id, kind: b.kind, words: b.customer_words ?? "", value: b.sheet_rows.value_raw ?? "",
   experience: b.sheet_rows.experience_value ?? b.sheet_rows.experience_value_v1, avoid: (b.counter_history ?? []).slice(-5).map((h) => decodeCounter(h).c),
@@ -59,15 +62,18 @@ export async function requestCounterDrafts() {
   const drafts = await aiGuard(supabase, company.id, user.id, "counter.draft", () => draftCounters({ companyName: company.name, profile, items: targets.map(toIn) }));
   if (!drafts) { revalidatePath("/sheet/counter"); return; }
   const ids = new Set(targets.map((t) => t.id));
-  // 待つ間に組の提供価値が直されたブレーキにも入れない（直す前の文を前提にした答えなので）。読み直せなかったときは、これまでどおり入れる
-  const nowValue = new Map(((await loadOpenBrakes(supabase, company.id)) ?? []).map((b) => [b.id, b.sheet_rows.value_raw]));
+  // 待つ間に組の提供価値・体験価値が直されたブレーキにも入れない（直す前の文を前提にした答えなので）。読み直せなかったときは、これまでどおり入れる
+  const reread = await loadOpenBrakes(supabase, company.id);
+  const nowById = new Map((reread ?? []).map((b) => [b.id, b]));
+  const gone = new Set(reread ? targets.filter((t) => !nowById.has(t.id)).map((t) => t.id) : []); // 待つ間に外されたブレーキと、保留・却下にされた組のブレーキ（一覧に出ないので、入れずに、入った数にも入らなかった数にも数えない）
   let n = 0, tried = 0, failed = 0;
-  const ok = new Set<string>(); // 保存の失敗なしに終わったもの（待つ間に御社が書いた分を含む）
+  const ok = new Set<string>(gone); // 保存の失敗なしに終わったもの（待つ間に御社が書いた分・外された分を含む）
   for (const d of drafts) {
-    if (!ids.has(d.id)) continue;
+    if (!ids.has(d.id) || gone.has(d.id)) continue;
     tried++;
     const sent = targets.find((t) => t.id === d.id)!;
-    const stale = nowValue.has(d.id) && nl(nowValue.get(d.id)) !== nl(sent.sheet_rows.value_raw);
+    const now0 = nowById.get(d.id);
+    const stale = !!now0 && pairMoved(now0, sent);
     // AIを待つ間にお客様が書いた答えは上書きしない（空のままのものだけに入れる）
     // 入った数は select ではなく count で見る。「空なら」の条件（or）と select を一緒に使うと、DB の窓口（PostgREST）が 400 を返すか、保存できても 0件と返す
     const { count: upd, error: updErr } = stale ? { count: 0, error: null } : await supabase.from("brakes")
@@ -83,11 +89,12 @@ export async function requestCounterDrafts() {
     }
   }
   const got = new Set(drafts.map((d) => d.id));
-  const skippedNow = targets.map((t) => t.id).filter((id) => !got.has(id));
+  const skippedNow = targets.map((t) => t.id).filter((id) => !got.has(id) && !gone.has(id));
   // 1件も入らなかったとき：AIが答えを返さなかった（empty）か、保存に失敗した（save）なら、画面で知らせる。
   // AIを待つ間に御社がその答えを書いていただけのときは、失敗と出さない（一覧にはもう答えが入っている）
+  const allGone = gone.size === targets.length; // 黙って終わらせない
   const bad = n === 0 && (tried === 0 || failed > 0);
-  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: bad ? "counter.draft.error" : "counter.draft", payload: bad ? { msg: tried === 0 ? "empty" : "save", skipped: skippedNow } : { n, asked: targets.length, left: targets.length - ok.size, skipped: skippedNow } });
+  await supabase.from("activity_log").insert({ company_id: company.id, user_id: user.id, event: bad ? "counter.draft.error" : "counter.draft", payload: bad ? { msg: allGone ? "gone" : tried === 0 ? "empty" : "save", skipped: skippedNow } : { n, asked: targets.length, left: targets.length - ok.size, skipped: skippedNow } });
   revalidatePath("/sheet/counter");
 }
 
@@ -112,6 +119,18 @@ export async function redraftCounter(formData: FormData): Promise<Result> {
     // AIの失敗そのもの（drafts が無い）は、画面の上と同じ理由を出す。AIは答えたがこの1枚の答えが無かったときも、黙って終わらせない
     const why = drafts ? null : await lastAiError(supabase, company.id, "counter.draft");
     return { ok: false, error: why ?? "AIに頼みましたが、別の答えが返りませんでした。いまの答えはそのままです。もう一度お試しください。" };
+  }
+  // AIを待つ間に、ブレーキの言葉（STEP 3）や提供価値・体験価値が直されていたら入れない（直す前の文への答えなので、「前に出た答え」にも入れない）
+  const latest = await loadOpenBrakes(supabase, company.id);
+  if (!latest) { revalidatePath("/sheet/counter"); return { ok: false, error: SAVE_FAILED }; }
+  const cur = latest.find((x) => x.id === id);
+  if (!cur) { revalidatePath("/sheet/counter"); return { ok: false, gone: true, error: "AIを待つあいだに、このブレーキか組が別の画面で外されたため、AIの答えは入れていません。" }; }
+  if (nl(cur.customer_words) !== nl(b.customer_words) || pairMoved(cur, b)) {
+    revalidatePath("/sheet/counter");
+    // 言葉が直されると前の答えは外れて空になり、この場所に「AIに別の答えを頼む」が出ない。次に押すものを分けて伝える
+    return { ok: false, error: cur.counter_message?.trim()
+      ? "AIを待つあいだに、ブレーキの言葉か、組の文が別の画面で直されたため、AIの答えは入れていません。いまの文を確かめて、もう一度頼んでください。"
+      : "AIを待つあいだに、ブレーキの言葉が別の画面で直されたため、AIの答えは入れていません。前の答えは「前に出た答えから選ぶ」に移っています。新しい答えは、ここに書くか、画面の上の「AIの下書きを付ける」ボタンで頼めます。" };
   }
   // AIを待つ間に答えが直されていたら上書きしない（そのときはAIの答えを「前に出た答え」に入れて選べるようにする）
   let q = supabase.from("brakes").update({ counter_message: d.counter, because: d.because || null, because_tag: d.tag, counter_by: "ai", counter_approved_at: null, counter_history: history }).eq("id", id);
