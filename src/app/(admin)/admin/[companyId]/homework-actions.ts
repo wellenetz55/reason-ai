@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOperator } from "@/lib/session";
+import { fateOf } from "@/lib/editBase";
+import { toLocalInput } from "@/lib/meetings";
 
 function back(companyId: string, q: string): never {
   redirect(`/admin/${companyId}?${q}#homework`);
@@ -37,19 +39,35 @@ export async function createHomework(formData: FormData) {
   back(companyId, "hw_ok=created");
 }
 
-/** 未回答の宿題の内容・期限を直す */
-export async function updateHomework(formData: FormData) {
+type HwNow = { title: string; why: string; ask_whom_hint: string; due_at: string; priority: string };
+
+/** 未回答の宿題の内容・期限を直す。できなかったときは理由を返し、書いた文は欄に残す（HomeworkEdit）。now：別の画面で直されていて保存しなかったとき、いまの内容 */
+export async function updateHomework(formData: FormData): Promise<{ ok: boolean; error?: string; now?: HwNow; done?: string }> {
   const { supabase } = await requireOperator();
   const id = String(formData.get("id"));
   const companyId = String(formData.get("company_id"));
   const f = readFields(formData);
-  if (!f.title) back(companyId, `hw_error=${encodeURIComponent("宿題の内容は空にできません")}`);
-  const { data: upd, error } = await supabase.from("homeworks").update(f).eq("id", id).eq("company_id", companyId).eq("status", "open").select("id");
-  if (error || !upd?.length) back(companyId, `hw_error=${encodeURIComponent(error ? "保存できませんでした：" + error.message : "直せませんでした。お客様がすでに回答した可能性があります。画面を確かめてください")}`);
+  if (!f.title) return { ok: false, error: "宿題の内容は空にできません。まだ保存していません。" };
+  const NOT_SAVED = "宿題を保存できませんでした。書いた文は欄に残しています。少し待って、もう一度お試しください。";
+  const CLOSED = "直せませんでした。お客様がすでに回答したか、別の画面で取り下げられた可能性があります。必要なら書いた文を写してから、画面を読み込み直してください。";
+  const { data: cur, error: curErr } = await supabase.from("homeworks").select("title, why, ask_whom_hint, due_at, priority, status").eq("id", id).eq("company_id", companyId).maybeSingle();
+  if (curErr) { console.error("updateHomework.read", curErr.code); return { ok: false, error: NOT_SAVED }; }
+  if (cur?.status !== "open") return { ok: false, error: CLOSED };
+  // 書き換えた欄だけを書く（開いたままの画面の古い内容で、別の画面で直した文や期限を元に戻さないため）
+  const now: HwNow = { title: cur.title, why: cur.why ?? "", ask_whom_hint: cur.ask_whom_hint ?? "", due_at: cur.due_at ? toLocalInput(cur.due_at).slice(0, 10) : "", priority: String(cur.priority) };
+  const keys = Object.keys(now) as (keyof HwNow)[];
+  const fate = (k: keyof HwNow) => fateOf(formData.get(`seen_${k}`), now[k], String(formData.get(k) ?? ""));
+  if (keys.some((k) => fate(k) === "moved")) return { ok: false, now, error: `この画面を開いたあとに、この宿題が別の画面で直されていたため、まだ保存していません。\nいまの宿題：「${now.title}」　効く場所：${now.why || "（なし）"}　誰に聞くか：${now.ask_whom_hint || "（なし）"}　期限：${now.due_at || "なし"}　大事さ：${"★".repeat(cur.priority)}\n書いた内容は欄に残しています（手を付けていない欄は、いまの内容に入れ替えました）。欄の内容でよければ、もう一度押してください。` };
+  const patch = Object.fromEntries(keys.filter((k) => fate(k) === "write").map((k) => [k, f[k]]));
+  if (Object.keys(patch).length) {
+    const { data: upd, error } = await supabase.from("homeworks").update(patch).eq("id", id).eq("company_id", companyId).eq("status", "open").select("id");
+    if (error) { console.error("updateHomework", error.code); return { ok: false, error: NOT_SAVED }; }
+    if (!upd?.length) return { ok: false, error: CLOSED };
+  }
   revalidatePath(`/admin/${companyId}`);
   revalidatePath("/homework");
   revalidatePath("/", "layout");
-  back(companyId, "hw_ok=updated");
+  return { ok: true, done: Object.keys(patch).length ? "宿題を直しました。" : "書き換えた所が無いため、宿題は変えていません。いまの内容を出しています。" };
 }
 
 /** 未回答の宿題を取り下げる（回答済み・パス済みは記録として残すので取り下げない） */

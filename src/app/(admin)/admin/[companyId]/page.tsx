@@ -8,16 +8,17 @@ import { requireOperator } from "@/lib/session";
 import { STATUS_LABEL } from "@/lib/stages";
 import { setStatus, setReaccess, setPhaseEnd, resolveAlert, createMeeting, answerQuestion, resolveErrorReport, issueSignInLink, setContractStep, inviteCustomer, disableCustomer, setMainContact } from "../actions";
 import { MEETING_LABEL, ADVANCE_AFTER_MEETING, fmtMeeting, toLocalInput } from "@/lib/meetings";
-import { createHomework, updateHomework, withdrawHomework, reopenHomework } from "./homework-actions";
+import { createHomework, withdrawHomework, reopenHomework } from "./homework-actions";
 import { ResultForm } from "@/components/ResultForm";
 import { MeetingForm } from "@/components/MeetingForm";
+import { HomeworkEdit } from "@/components/HomeworkEdit";
 import { becauseBody } from "@/lib/because";
 import { ClearQuery } from "@/components/ClearQuery";
 import { loadKickoff } from "@/server/kickoff";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadIntake, describeTarget, VERDICT_LABEL, inviteGate } from "@/server/intake";
 
-const HW_OK: Record<string, string> = { created: "宿題を出しました。お客様の左メニューと「宿題」画面に表示されます。", updated: "宿題を直しました。", withdrawn: "宿題を取り下げました。", reopened: "宿題をもう一度出しました（前の回答は残しています）。" };
+const HW_OK: Record<string, string> = { created: "宿題を出しました。お客様の左メニューと「宿題」画面に表示されます。", withdrawn: "宿題を取り下げました。", reopened: "宿題をもう一度出しました（前の回答は残しています）。" };
 const toDateInput = (iso: string) => toLocalInput(iso).slice(0, 10);
 
 export default async function CompanyAdmin({ params, searchParams }: PageProps<"/admin/[companyId]">) {
@@ -204,19 +205,7 @@ export default async function CompanyAdmin({ params, searchParams }: PageProps<"
                         <span className={`num text-xs ${overdueHw ? "text-warm font-semibold" : "text-ink-3"}`}>{h.due_at ? `期限 ${toDateInput(h.due_at)}${overdueHw ? "（過ぎています）" : ""}` : "期限なし"}</span>
                         <span className="text-xs text-ink-3">未回答 · 直す ▾</span>
                       </summary>
-                      <form action={updateHomework} className="mt-2 grid gap-2 max-w-[44em]">
-                        <input type="hidden" name="id" value={h.id} /><input type="hidden" name="company_id" value={c.id} />
-                        <input name="title" required defaultValue={h.title} className="border-b hairline py-1" />
-                        <input name="why" defaultValue={h.why ?? ""} placeholder="効く場所（任意）" className="border-b hairline py-1" />
-                        <input name="ask_whom_hint" defaultValue={h.ask_whom_hint ?? ""} placeholder="誰に聞くか（任意）" className="border-b hairline py-1" />
-                        <div className="flex flex-wrap gap-4 items-center">
-                          <input type="date" name="due_at" defaultValue={h.due_at ? toDateInput(h.due_at) : ""} className="border-b hairline py-1 num" />
-                          <select key={`priority:${String(h.priority)}`} name="priority" defaultValue={String(h.priority)} className="border-b hairline py-1">
-                            <option value="3">★★★</option><option value="2">★★</option><option value="1">★</option>
-                          </select>
-                          <button className="btn-text" type="submit">保存</button>
-                        </div>
-                      </form>
+                      <HomeworkEdit id={h.id} companyId={c.id} now={{ title: h.title, why: h.why ?? "", ask_whom_hint: h.ask_whom_hint ?? "", due_at: h.due_at ? toDateInput(h.due_at) : "", priority: String(h.priority) }} />
                       <form action={withdrawHomework} className="mt-2">
                         <input type="hidden" name="id" value={h.id} /><input type="hidden" name="company_id" value={c.id} />
                         <button className="btn-text text-xs text-ink-3" type="submit" data-confirm="この宿題を取り下げます（元に戻せません）。よろしいですか？">この宿題を取り下げる</button>
