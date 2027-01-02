@@ -139,8 +139,10 @@ export async function publishDiagnosis(formData: FormData) {
     }
   }
   const nowIso = new Date().toISOString();
-  const { data: pub, error: pubErr } = await supabase.from("diagnosis_results").update({ published_at: nowIso }).eq("company_id", companyId).select("company_id");
-  if (pubErr || !pub?.length) back(`${email ? "招待メールは送りましたが、" : ""}結果の公開を記録できませんでした。診断結果が保存されているか確かめて、同じボタンをもう一度押してください（招待メールを送り直さないときは、メールアドレスは空のままで構いません）`);
+  // 公開中の結果に担当者を足すだけのときは、公開日を変えない（お客様の画面の「◯月◯日 公開」が、招待のたびに今日に変わるため）
+  const { data: pub, error: pubErr } = await supabase.from("diagnosis_results").update({ published_at: nowIso }).eq("company_id", companyId).is("published_at", null).select("company_id");
+  const { count: already, error: alErr } = pubErr || pub?.length ? { count: 0, error: null } : await supabase.from("diagnosis_results").select("company_id", { count: "exact", head: true }).eq("company_id", companyId).not("published_at", "is", null);
+  if (pubErr || alErr || (!pub?.length && !already)) back(`${email ? "招待メールは送りましたが、" : ""}結果の公開を記録できませんでした。診断結果が保存されているか確かめて、同じボタンをもう一度押してください（招待メールを送り直さないときは、メールアドレスは空のままで構いません）`);
   // 申し込み・閲覧の期限が空か過ぎていれば、公開から1か月（日本時間のその日の23:59）を入れる。画面の「◯月◯日まで」と、申し込みの締め切りを同じ日にするため
   // 空、または過ぎている（いったん非公開にして公開し直した等）ときは入れ直す。開いた瞬間に締め切り、を防ぐ
   const { error: exErr } = await supabase.from("diagnosis_results").update({ expires_at: oneMonthLaterJst(nowIso) }).eq("company_id", companyId).or(`expires_at.is.null,expires_at.lt.${nowIso}`);
@@ -153,7 +155,7 @@ export async function publishDiagnosis(formData: FormData) {
   }
   revalidatePath(`/admin/${companyId}/diagnosis`);
   revalidatePath(`/admin/${companyId}`);
-  redirect(`/admin/${companyId}/diagnosis?notice=${encodeURIComponent(email ? "公開しました。招待メールを送りました" : "公開しました")}`);
+  redirect(`/admin/${companyId}/diagnosis?notice=${encodeURIComponent(already ? (email ? "招待メールを送りました（診断結果は公開中のままです）" : "診断結果は、すでに公開中です（公開日は変えていません）") : email ? "公開しました。招待メールを送りました" : "公開しました")}`);
 }
 
 /** 「結果を書く」から判定を決める（記録ページと同じ値。適合にすると公開・招待の欄が開く） */
